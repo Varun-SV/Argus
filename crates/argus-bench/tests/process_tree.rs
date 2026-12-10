@@ -50,6 +50,46 @@ fn as_u64(v: &Value) -> u64 {
     v.as_u64().unwrap_or_else(|| panic!("not a u64: {v}"))
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn tracked_process_name_follows_exec_without_changing_identity() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    // Force the first sample to see the shell before it replaces its executable.
+    let mut child = Command::new("sh")
+        .args(["-c", "read -r ready; exec sleep 10"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut source = SysinfoSource::new();
+    let pid = child.id();
+    let before = source.snapshot().into_iter().find(|p| p.pid == pid);
+    let ready = child.stdin.take().unwrap().write_all(b"ready\n");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut after = None;
+    let executable = format!("/proc/{pid}/exe");
+    while Instant::now() < deadline {
+        // Read the kernel link independently of sysinfo's cached process names.
+        if std::fs::read_link(&executable)
+            .is_ok_and(|path| path.file_name().is_some_and(|name| name == "sleep"))
+        {
+            after = source.snapshot().into_iter().find(|p| p.pid == pid);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+
+    ready.unwrap();
+    let before = before.expect("did not observe the waiting shell");
+    let after = after.expect("did not observe exec into sleep");
+    assert_ne!(before.name, "sleep");
+    assert_eq!(before.id(), after.id(), "exec keeps the process identity");
+    assert_eq!(after.name, "sleep", "the executable display name was stale");
+}
+
 #[test]
 fn tracker_sees_shell_and_both_background_children() {
     let mut child = Command::new("sh")

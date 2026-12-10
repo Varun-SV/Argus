@@ -33,7 +33,8 @@ publish = false
 [workspace.dependencies]
 anyhow = "=1.0.104"
 clap = { version = "=4.6.7", features = ["derive"] }
-humantime = "=2.4.0"
+# Only UTC timestamps; no timezone database or local-time discovery.
+jiff = { version = "=1.0.3", default-features = false, features = ["std"] }
 # `extension-module` stops the cdylib from linking libpython; `abi3-py310` builds one wheel
 # for CPython 3.10+ (the Python line's minimum, pyproject.toml).
 pyo3 = { version = "=0.29.3", features = ["abi3-py310", "extension-module"] }
@@ -41,8 +42,8 @@ pyo3 = { version = "=0.29.3", features = ["abi3-py310", "extension-module"] }
 # Python extension needs when it is built by plain `cargo build` instead of maturin.
 pyo3-build-config = "=0.29.3"
 regex = "=1.13.1"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.151"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 # sysinfo 0.37 and later require Rust 1.88+ (0.39 requires 1.95), above the workspace
 # rust-version. 0.36.1 is the newest release compatible with Rust 1.85.
 sysinfo = "=0.36.1"
