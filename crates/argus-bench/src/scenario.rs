@@ -200,7 +200,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn parse_duration(field: &str, value: &str) -> Result<Duration, ScenarioError> {
-    let parsed = humantime::parse_duration(value)
+    let parsed = crate::duration::parse_duration(value)
         .map_err(|e| field_err(field, format!("`{value}` is not a duration: {e}")))?;
     if parsed.is_zero() {
         return Err(field_err(field, "must be greater than zero"));

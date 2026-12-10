@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod attach;
+pub mod duration;
 pub mod env_meta;
 pub mod process;
 pub mod report;
