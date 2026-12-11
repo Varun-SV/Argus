@@ -45,6 +45,25 @@ def _session_argv(argv: List[str]) -> List[str]:
     return list(argv)
 
 
+def _split_session_command(command: str, *, windows: Optional[bool] = None) -> List[str]:
+    """Split a session command line into argv.
+
+    POSIX quoting treats a backslash as an escape, which turns a Windows path
+    such as ``C:\\Tools\\python.exe`` into ``C:Toolspython.exe``. On Windows
+    the command is split without escapes and surrounding quotes are removed,
+    so a quoted path with spaces stays one argument.
+    """
+    if windows is None:
+        windows = os.name == "nt"
+    if not windows:
+        return shlex.split(command)
+    argv = shlex.split(command, posix=False)
+    return [
+        arg[1:-1] if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in "\"'" else arg
+        for arg in argv
+    ]
+
+
 def _preview(text: str, limit: int = 80) -> str:
     return " ".join(text.split())[:limit]
 
@@ -142,7 +161,7 @@ class CLIAdapter(Adapter):
         self._command = target
         if not self._shell:
             try:
-                argv = shlex.split(target)
+                argv = _split_session_command(target)
             except ValueError:
                 argv = []
             if len(argv) == 1:
@@ -166,7 +185,7 @@ class CLIAdapter(Adapter):
         if kind in ("run", "execute"):
             if action.get("interactive"):
                 try:
-                    argv = shlex.split(action["command"])
+                    argv = _split_session_command(action["command"])
                 except ValueError as exc:
                     raise AdapterError(f"CLI adapter: cannot parse command: {exc}") from exc
                 if not argv:

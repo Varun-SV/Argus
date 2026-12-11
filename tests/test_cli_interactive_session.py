@@ -14,7 +14,7 @@ import time
 import pytest
 
 from argus.adapters.base import AdapterError, PolicyAdapter
-from argus.adapters.cli_adapter import CLIAdapter, _session_argv
+from argus.adapters.cli_adapter import CLIAdapter, _session_argv, _split_session_command
 from argus.adapters.cli_session import MAX_RETAINED_CHARS
 from argus.engine.agent import observation_prompt
 
@@ -88,6 +88,17 @@ def test_bare_interpreters_get_the_pipe_repl_flag_and_others_are_untouched():
     assert _session_argv(["cmd.exe"]) == ["cmd.exe"]
     assert _session_argv(["python", "app.py"]) == ["python", "app.py"]
     assert _session_argv(["pythonw"]) == ["pythonw"]
+
+
+def test_windows_session_commands_keep_backslashes_and_quoted_spaces():
+    split = _split_session_command
+    python = r"C:\Tools\Python312\python.exe"
+    assert split(python, windows=True) == [python]
+    assert split(r'"C:\Program Files\App\app.exe" --repl', windows=True) == [
+        r"C:\Program Files\App\app.exe",
+        "--repl",
+    ]
+    assert split("python3 -c 'print(1)'", windows=False) == ["python3", "-c", "print(1)"]
 
 
 def test_prompt_wait_send_and_eof_with_exit_code(adapter, prompt_fixture):
@@ -200,11 +211,14 @@ def test_interrupt_stops_running_work_and_keeps_the_repl(adapter):
     assert adapter.observe().process_alive is True
 
 
-def test_output_flood_is_bounded_and_close_is_prompt(adapter):
-    code = "import sys\nwhile True:\n    sys.stdout.write('x' * 4096)"
+def test_output_flood_is_bounded_and_close_is_prompt(adapter, tmp_path):
+    script = tmp_path / "flood.py"
+    script.write_text(
+        "import sys\nwhile True:\n    sys.stdout.write('x' * 4096)\n", encoding="utf-8"
+    )
     adapter.act({
         "action": "run",
-        "command": f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}",
+        "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}",
         "interactive": True,
     })
     time.sleep(0.5)
