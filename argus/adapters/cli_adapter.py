@@ -1,20 +1,74 @@
-"""CLI/terminal adapter — runs commands and observes stdout/stderr/exit code."""
+"""CLI/terminal adapter — command mode plus an owned interactive session mode.
+
+Command mode runs one command to completion and observes stdout, stderr and
+exit code. Interactive mode (ARG-04) keeps one target process alive so the
+model can type into it, wait for a prompt or expected text, and read its
+output as it arrives. See :mod:`argus.adapters.cli_session` for the
+transport and its limits.
+"""
 from __future__ import annotations
 
+import os
+import re
 import shlex
 import subprocess
-from typing import Optional
+import time
+from typing import List, Optional
 
 from argus.adapters.base import Adapter, AdapterError, Observation
+from argus.adapters.cli_session import CLISession, CLISessionError
+
+# Keys an interactive session understands. Anything else is rejected before
+# dispatch so the model never believes an unsupported key took effect.
+SESSION_KEYS = ("enter", "ctrl+c", "ctrl+d")
+
+# Interpreters that only run a REPL on piped stdin when asked explicitly.
+_PIPE_REPL_NEEDS_I = re.compile(r"^(?:python(?:\d+(?:\.\d+)*)?|py|node)$", re.IGNORECASE)
+
+
+def _program_name(argv0: str) -> str:
+    name = os.path.basename(argv0.replace("\\", "/"))
+    if name.lower().endswith(".exe"):
+        name = name[:-4]
+    return name
+
+
+def _session_argv(argv: List[str]) -> List[str]:
+    """Return the argv used to start an interactive session.
+
+    Sessions use pipes, not a terminal, so a bare Python or Node interpreter
+    would read its input as a script and print nothing until end of input.
+    ``-i`` asks it for the line-by-line REPL instead.
+    """
+    if len(argv) == 1 and _PIPE_REPL_NEEDS_I.match(_program_name(argv[0])):
+        return [argv[0], "-i"]
+    return list(argv)
+
+
+def _preview(text: str, limit: int = 80) -> str:
+    return " ".join(text.split())[:limit]
 
 
 class CLIAdapter(Adapter):
     """
     Runs shell commands; all assertions are text-based (stdout, stderr, exit code).
     No vision — screenshots are never captured.
+
+    A launch target with no arguments (for example ``python`` or ``cmd.exe``)
+    starts an interactive session. If that program finishes on its own while
+    the session is starting, it is reported as a completed command, exactly as
+    command mode would. A ``run``/``execute`` action with ``"interactive": true``
+    starts a session for a command that has arguments.
     """
 
     type_name = "cli"
+
+    # How long a no-argument launch may take to show it is interactive.
+    startup_wait_s = 3.0
+    # Output must be quiet this long before a launch/input is considered settled.
+    settle_idle_s = 0.4
+    # Upper bound on waiting for output after sending input.
+    input_settle_s = 3.0
 
     def __init__(self, timeout: int = 60, shell: bool = False) -> None:
         self._command: str = ""
@@ -22,24 +76,78 @@ class CLIAdapter(Adapter):
         self._shell = shell
         self._cwd: Optional[str] = None
         self._last_obs = Observation(window_title="")
+        self._session: Optional[CLISession] = None
+        self._session_command = ""
+        self._input_cursor: tuple[int, int] = (0, 0)
+        self._mode = "command"
 
     def set_working_directory(self, path: str) -> None:
         """Pin all subprocesses to an execution-environment-owned workspace."""
         self._cwd = str(path) if path else None
 
-    def capabilities(self) -> dict:
-        return {
-            "actions": {
-                "run": {"command": "required"},
-                "execute": {"command": "required"},
-                "wait": {},
-                "done": {},
-            },
-            "notes": ["Use run/execute with an explicit command; there is no GUI input."],
-        }
+    # ---------------------------------------------------------- contract
+    def _session_alive(self) -> bool:
+        return self._session is not None and self._session.alive
 
+    def capabilities(self) -> dict:
+        actions: dict = {
+            "run": {"command": "required"},
+            "execute": {"command": "required"},
+            "wait": {},
+            "done": {},
+        }
+        notes = [
+            "Use run/execute with an explicit command; there is no GUI input.",
+            (
+                'Add "interactive": true to run/execute to start a persistent session '
+                "(a REPL or shell) that you can then type into."
+            ),
+        ]
+        if self._session_alive():
+            actions["type"] = {"element_id": "none"}
+            actions["key"] = {"keys": list(SESSION_KEYS)}
+            notes = [
+                (
+                    "An interactive session is running: type sends one line to its input "
+                    '(Enter is added; set "enter": false to send text without it).'
+                ),
+                "key supports only enter, ctrl+c (interrupt) and ctrl+d (end of input).",
+                'wait accepts "until":"text" to wait for a prompt or expected output.',
+                "Text you type goes to the program's input, never to a host shell.",
+            ] + notes
+        return {"actions": actions, "notes": notes}
+
+    def validate_action(self, action: dict) -> None:
+        kind = action.get("action")
+        if kind in {"type", "key"} and not self._session_alive():
+            raise AdapterError(f"CLI adapter: '{kind}' needs a running interactive session")
+        if kind == "type" and not isinstance(action.get("enter", True), bool):
+            raise AdapterError("CLI adapter: type.enter must be true or false")
+        if kind == "key" and action.get("keys") not in SESSION_KEYS:
+            raise AdapterError(
+                f"CLI adapter: key '{action.get('keys')}' is not supported in a session "
+                f"(supported: {', '.join(SESSION_KEYS)})"
+            )
+        if kind in {"run", "execute"} and not isinstance(action.get("interactive", False), bool):
+            raise AdapterError(f"CLI adapter: {kind}.interactive must be true or false")
+        if kind == "wait" and "until" in action:
+            until = action.get("until")
+            if not isinstance(until, str) or not until:
+                raise AdapterError("CLI adapter: wait.until must be non-empty text")
+            if self._session is None:
+                raise AdapterError("CLI adapter: wait.until needs an interactive session")
+
+    # ------------------------------------------------------------ launch
     def launch(self, target: str) -> None:
         self._command = target
+        if not self._shell:
+            try:
+                argv = shlex.split(target)
+            except ValueError:
+                argv = []
+            if len(argv) == 1:
+                self._start_session(argv, target, classify_startup=True)
+                return
         self._run(target)
 
     def launch_literal(self, target: str) -> None:
@@ -48,23 +156,153 @@ class CLIAdapter(Adapter):
         self._run(str(target), literal=True)
 
     def observe(self, include_screenshot: bool = True) -> Observation:
+        if self._mode == "session" and self._session is not None:
+            return self._session_observation()
         return self._last_obs
 
+    # --------------------------------------------------------------- act
     def act(self, action: dict) -> str:
         kind = (action.get("action") or "").lower()
         if kind in ("run", "execute"):
+            if action.get("interactive"):
+                try:
+                    argv = shlex.split(action["command"])
+                except ValueError as exc:
+                    raise AdapterError(f"CLI adapter: cannot parse command: {exc}") from exc
+                if not argv:
+                    raise AdapterError("CLI adapter: interactive command is empty")
+                return self._start_session(argv, action["command"], classify_startup=False)
             return self._run(action["command"])
+        if kind == "type":
+            text = str(action.get("text", ""))
+            if action.get("enter", True) and not text.endswith("\n"):
+                text += "\n"
+            return self._send(text, f"typed {len(text)} chars")
+        if kind == "key":
+            return self._key(str(action.get("keys")))
         if kind == "done":
             return "done"
         if kind == "wait":
-            import time
-            time.sleep(min(float(action.get("seconds", 1)), 30))
+            seconds = min(float(action.get("seconds", 1)), 30)
+            until = action.get("until")
+            if until and self._session is not None:
+                self._mode = "session"
+                found = self._session.wait_for_text(until, seconds, self._input_cursor)
+                return f"saw {until!r}" if found else f"did not see {until!r} within {seconds:g}s"
+            time.sleep(seconds)
             return "waited"
         raise AdapterError(f"CLI adapter: unknown action '{kind}' — use run/execute/done")
 
+    # ---------------------------------------------------------- sessions
+    def _start_session(self, argv: List[str], command: str, *, classify_startup: bool) -> str:
+        self._close_session()
+        env = dict(os.environ)
+        env.setdefault("PYTHONUNBUFFERED", "1")
+        try:
+            session = CLISession(_session_argv(argv), cwd=self._cwd, env=env)
+        except FileNotFoundError:
+            self._mode = "command"
+            self._last_obs = Observation(
+                window_title=f"cli: {command[:60]}",
+                stderr=f"command not found: {argv[0]}",
+                exit_code=127,
+                process_alive=False,
+            )
+            return f"command not found: {command!r}"
+        except Exception as exc:  # same contract as command mode
+            raise AdapterError(f"CLI session failed to start: {exc}") from exc
+
+        self._session = session
+        self._session_command = command
+        self._input_cursor = session.position()
+        session.settle(idle=self.settle_idle_s, timeout=self.startup_wait_s)
+
+        if classify_startup and not session.alive:
+            # It finished on its own: report it as the completed command it was.
+            code = session.wait_exit(1.0)
+            out, err = session.stdout(), session.stderr()
+            self._close_session()
+            self._mode = "command"
+            self._last_obs = Observation(
+                window_title=f"cli: {command[:60]}",
+                stdout=out,
+                stderr=err,
+                exit_code=code,
+                process_alive=True,
+            )
+            preview = _preview(out) or _preview(err)
+            return f"exit {code} | {preview!r}"
+
+        self._mode = "session"
+        preview = _preview(session.output_since((0, 0)))
+        return f"interactive session started | {preview!r}"
+
+    def _send(self, text: str, note: str) -> str:
+        session = self._require_session()
+        before = session.position()
+        try:
+            session.send(text)
+        except CLISessionError as exc:
+            raise AdapterError(f"CLI session: {exc}") from exc
+        self._input_cursor = before
+        session.settle(idle=self.settle_idle_s, timeout=self.input_settle_s)
+        self._mode = "session"
+        return f"{note} | {_preview(session.output_since(before))!r}"
+
+    def _key(self, keys: str) -> str:
+        if keys == "enter":
+            return self._send("\n", "pressed enter")
+        session = self._require_session()
+        before = session.position()
+        try:
+            if keys == "ctrl+d":
+                session.close_input()
+                note = "sent end of input"
+            elif keys == "ctrl+c":
+                session.interrupt()
+                note = "sent interrupt"
+            else:  # validate_action already rejects anything else
+                raise AdapterError(f"CLI adapter: unsupported key {keys!r}")
+        except (CLISessionError, OSError) as exc:
+            raise AdapterError(f"CLI session: {exc}") from exc
+        self._input_cursor = before
+        session.settle(idle=self.settle_idle_s, timeout=self.input_settle_s)
+        self._mode = "session"
+        return f"{note} | {_preview(session.output_since(before))!r}"
+
+    def _require_session(self) -> CLISession:
+        if self._session is None or not self._session.alive:
+            raise AdapterError("CLI adapter: no interactive session is running")
+        return self._session
+
+    def _session_observation(self) -> Observation:
+        session = self._session
+        assert session is not None
+        code = session.returncode
+        title = f"cli session: {self._session_command[:60]}"
+        error = None
+        if code is not None:
+            title += f" (exited {code})"
+            error = f"interactive session ended with exit code {code}"
+        return Observation(
+            window_title=title,
+            stdout=session.stdout(),
+            stderr=session.stderr(),
+            exit_code=code,
+            process_alive=code is None,
+            error=error,
+        )
+
+    def _close_session(self) -> None:
+        session, self._session = self._session, None
+        if session is not None:
+            session.close()
+
+    # ----------------------------------------------------- command mode
     def _run(self, cmd: str, *, literal: bool = False) -> str:
         if not cmd:
             cmd = self._command
+        self._mode = "command"
         try:
             if literal:
                 args = [str(cmd)]
@@ -79,6 +317,10 @@ class CLIAdapter(Adapter):
                 timeout=self._timeout,
                 shell=use_shell,
                 cwd=self._cwd,
+                # Never hand Argus' own stdin to the target: a command that
+                # reads input gets end-of-input instead of hanging or reading
+                # the operator's terminal.
+                stdin=subprocess.DEVNULL,
             )
             self._last_obs = Observation(
                 window_title=f"cli: {cmd[:60]}",
@@ -109,4 +351,4 @@ class CLIAdapter(Adapter):
             raise AdapterError(f"CLI run failed: {exc}") from exc
 
     def close(self) -> None:
-        pass
+        self._close_session()
