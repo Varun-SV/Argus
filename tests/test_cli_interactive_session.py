@@ -1,0 +1,308 @@
+"""Interactive CLI sessions (ARG-04, local half on the Python line).
+
+Fixtures are owned and benign: the running Python interpreter, a small
+prompt-echo program written to ``tmp_path`` and POSIX ``sh``.
+"""
+from __future__ import annotations
+
+import os
+import shlex
+import sys
+import textwrap
+import time
+
+import pytest
+
+from argus.adapters.base import AdapterError, PolicyAdapter
+from argus.adapters.cli_adapter import CLIAdapter, _session_argv, _split_session_command
+from argus.adapters.cli_session import MAX_RETAINED_CHARS
+from argus.engine.agent import observation_prompt
+
+POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX fixture")
+
+PROMPT_FIXTURE = """
+import sys
+while True:
+    sys.stdout.write("fixture> ")
+    sys.stdout.flush()
+    line = sys.stdin.readline()
+    if not line:
+        print("bye: end of input")
+        sys.exit(3)
+    line = line.rstrip("\\n")
+    if line == "quit":
+        sys.exit(0)
+    print("ECHO " + line.upper())
+"""
+
+
+class FastCLIAdapter(CLIAdapter):
+    startup_wait_s = 2.0
+    settle_idle_s = 0.2
+    input_settle_s = 2.0
+
+
+@pytest.fixture
+def adapter():
+    cli = PolicyAdapter(FastCLIAdapter(timeout=10))
+    yield cli
+    cli.close()
+
+
+@pytest.fixture
+def prompt_fixture(tmp_path):
+    script = tmp_path / "prompt_fixture.py"
+    script.write_text(textwrap.dedent(PROMPT_FIXTURE), encoding="utf-8")
+    return f"{shlex.quote(sys.executable)} -u {shlex.quote(str(script))}"
+
+
+def _start_fixture(adapter, command):
+    note = adapter.act({"action": "run", "command": command, "interactive": True})
+    assert note.startswith("interactive session started")
+    assert adapter.act({"action": "wait", "seconds": 10, "until": "fixture> "}).startswith("saw")
+
+
+def test_bare_python_launch_is_a_live_repl_that_accepts_typed_input(adapter):
+    adapter.launch(sys.executable)
+
+    obs = adapter.observe()
+    assert obs.process_alive is True
+    assert obs.exit_code is None
+    caps = adapter.capabilities()["actions"]
+    assert caps["type"] == {"element_id": "none"}
+    assert "key" in caps
+
+    adapter.act({"action": "type", "text": "print(6 * 7)"})
+    assert adapter.act({"action": "wait", "seconds": 10, "until": "42"}) == "saw '42'"
+    adapter.act({"action": "type", "text": "x = 'kept'"})
+    adapter.act({"action": "type", "text": "print(x)"})
+    assert adapter.act({"action": "wait", "seconds": 10, "until": "kept"}) == "saw 'kept'"
+    assert "42" in adapter.observe().stdout
+
+
+def test_bare_interpreters_get_the_pipe_repl_flag_and_others_are_untouched():
+    assert _session_argv(["python"]) == ["python", "-i"]
+    assert _session_argv([r"C:\Python312\python.exe"]) == [r"C:\Python312\python.exe", "-i"]
+    assert _session_argv(["python3.12"]) == ["python3.12", "-i"]
+    assert _session_argv(["node"]) == ["node", "-i"]
+    assert _session_argv(["cmd.exe"]) == ["cmd.exe"]
+    assert _session_argv(["python", "app.py"]) == ["python", "app.py"]
+    assert _session_argv(["pythonw"]) == ["pythonw"]
+
+
+def test_windows_session_commands_keep_backslashes_and_quoted_spaces():
+    split = _split_session_command
+    python = r"C:\Tools\Python312\python.exe"
+    assert split(python, windows=True) == [python]
+    assert split(r'"C:\Program Files\App\app.exe" --repl', windows=True) == [
+        r"C:\Program Files\App\app.exe",
+        "--repl",
+    ]
+    assert split("python3 -c 'print(1)'", windows=False) == ["python3", "-c", "print(1)"]
+
+
+def test_prompt_wait_send_and_eof_with_exit_code(adapter, prompt_fixture):
+    _start_fixture(adapter, prompt_fixture)
+
+    adapter.act({"action": "type", "text": "hello"})
+    assert adapter.act({"action": "wait", "seconds": 10, "until": "ECHO HELLO"}).startswith("saw")
+
+    adapter.act({"action": "key", "keys": "ctrl+d"})
+    deadline = time.monotonic() + 10
+    while adapter.observe().process_alive and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    obs = adapter.observe()
+    assert obs.process_alive is False
+    assert obs.exit_code == 3
+    assert "bye: end of input" in obs.stdout
+    assert "exit code 3" in obs.error
+    # A finished session no longer advertises or accepts input.
+    assert "type" not in adapter.capabilities()["actions"]
+    with pytest.raises(AdapterError):
+        adapter.act({"action": "type", "text": "too late"})
+
+
+def test_wait_until_reports_a_timeout_without_failing(adapter, prompt_fixture):
+    _start_fixture(adapter, prompt_fixture)
+    note = adapter.act({"action": "wait", "seconds": 0.3, "until": "never printed"})
+    assert note == "did not see 'never printed' within 0.3s"
+    assert adapter.observe().process_alive is True
+
+
+def test_typed_text_goes_to_target_stdin_not_a_host_shell(adapter, prompt_fixture, tmp_path):
+    marker = tmp_path / "pwned"
+    _start_fixture(adapter, prompt_fixture)
+
+    adapter.act({"action": "type", "text": f"echo owned > {marker}; touch {marker}"})
+    adapter.act({"action": "wait", "seconds": 10, "until": "ECHO ECHO OWNED"})
+
+    assert not marker.exists()
+    assert adapter.observe().process_alive is True
+
+
+def test_enter_false_sends_text_without_submitting(adapter, prompt_fixture):
+    _start_fixture(adapter, prompt_fixture)
+    adapter.act({"action": "type", "text": "par", "enter": False})
+    adapter.act({"action": "type", "text": "tial"})
+    assert adapter.act({"action": "wait", "seconds": 10, "until": "ECHO PARTIAL"}).startswith("saw")
+
+
+def test_unsupported_input_is_rejected_before_dispatch(adapter, prompt_fixture):
+    _start_fixture(adapter, prompt_fixture)
+    with pytest.raises(AdapterError, match="not supported in a session"):
+        adapter.act({"action": "key", "keys": "ctrl+s"})
+    with pytest.raises(AdapterError, match="forbids element_id"):
+        adapter.act({"action": "type", "text": "x", "element_id": 1})
+    with pytest.raises(AdapterError, match="enter must be true or false"):
+        adapter.act({"action": "type", "text": "x", "enter": "yes"})
+    with pytest.raises(AdapterError, match="interactive must be true or false"):
+        adapter.act({"action": "run", "command": "x", "interactive": "yes"})
+
+
+def test_type_and_wait_until_need_a_session(adapter):
+    with pytest.raises(AdapterError, match="does not declare capability 'type'"):
+        adapter.act({"action": "type", "text": "hello"})
+    with pytest.raises(AdapterError, match="needs an interactive session"):
+        adapter.act({"action": "wait", "seconds": 1, "until": ">>> "})
+
+
+@POSIX_ONLY
+def test_no_argument_program_that_finishes_on_its_own_is_reported_as_a_command(adapter, tmp_path):
+    tool = tmp_path / "quick_tool"
+    tool.write_text("#!/bin/sh\necho quick-output\necho quick-err >&2\nexit 5\n", encoding="utf-8")
+    tool.chmod(0o755)
+
+    adapter.launch(str(tool))
+
+    obs = adapter.observe()
+    assert obs.stdout == "quick-output\n"
+    assert obs.stderr == "quick-err\n"
+    assert obs.exit_code == 5
+    assert obs.process_alive is True  # same convention as command mode
+    assert "type" not in adapter.capabilities()["actions"]
+
+
+def test_no_argument_launch_of_missing_program_is_command_not_found(adapter):
+    adapter.launch("argus_missing_interactive_program_xyz")
+    obs = adapter.observe()
+    assert obs.exit_code == 127
+    assert obs.process_alive is False
+    assert "command not found" in obs.stderr
+
+
+def test_command_mode_never_inherits_argus_stdin(adapter):
+    code = "import sys; print('read=' + repr(sys.stdin.read()))"
+    adapter.act({"action": "run", "command": f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"})
+    obs = adapter.observe()
+    assert obs.exit_code == 0
+    assert "read=''" in obs.stdout
+
+
+@POSIX_ONLY
+def test_interrupt_stops_running_work_and_keeps_the_repl(adapter):
+    adapter.launch(sys.executable)
+    adapter.act({"action": "type", "text": "while True: pass"})
+    note = adapter.act({"action": "key", "keys": "ctrl+c"})
+    assert note.startswith("sent interrupt")
+    adapter.act({"action": "wait", "seconds": 10, "until": "KeyboardInterrupt"})
+    adapter.act({"action": "type", "text": "print('after-interrupt')"})
+    assert adapter.act({"action": "wait", "seconds": 10, "until": "after-interrupt"}).startswith("saw")
+    assert adapter.observe().process_alive is True
+
+
+def test_output_flood_is_bounded_and_close_is_prompt(adapter, tmp_path):
+    script = tmp_path / "flood.py"
+    script.write_text(
+        "import sys\nwhile True:\n    sys.stdout.write('x' * 4096)\n", encoding="utf-8"
+    )
+    adapter.act({
+        "action": "run",
+        "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}",
+        "interactive": True,
+    })
+    time.sleep(0.5)
+    obs = adapter.observe()
+    assert obs.process_alive is True
+    assert 0 < len(obs.stdout) <= MAX_RETAINED_CHARS
+
+    started = time.monotonic()
+    adapter.close()
+    assert time.monotonic() - started < 10
+
+
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    status = f"/proc/{pid}/status"
+    if os.path.exists(status):
+        with open(status, encoding="utf-8") as handle:
+            return "zombie" in handle.read()  # killed; only the reaper is pending
+    return False
+
+
+@POSIX_ONLY
+def test_close_stops_owned_background_children(adapter):
+    # The leader (sh) is still running when close starts, so this holds with
+    # or without os.waitid.
+    adapter.act({
+        "action": "run",
+        "command": "sh -c 'sleep 300 & echo child=$!; cat'",
+        "interactive": True,
+    })
+    adapter.act({"action": "wait", "seconds": 10, "until": "child="})
+    child = int(adapter.observe().stdout.split("child=")[1].split()[0])
+    assert not _gone(child)
+
+    adapter.close()
+
+    deadline = time.monotonic() + 5
+    while not _gone(child) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _gone(child)
+
+
+def test_close_is_idempotent(adapter, prompt_fixture):
+    _start_fixture(adapter, prompt_fixture)
+    adapter.close()
+    adapter.close()
+
+
+def test_session_uses_the_pinned_working_directory(tmp_path):
+    cli = PolicyAdapter(FastCLIAdapter(timeout=10))
+    cli.set_working_directory(str(tmp_path))
+    try:
+        cli.launch(sys.executable)
+        cli.act({"action": "type", "text": "import os; print('cwd=' + os.getcwd())"})
+        cli.act({"action": "wait", "seconds": 10, "until": "cwd="})
+        cwd = cli.observe().stdout.split("cwd=")[1].splitlines()[0]
+        assert os.path.realpath(cwd) == os.path.realpath(str(tmp_path))
+    finally:
+        cli.close()
+
+
+def test_model_prompt_shows_bounded_terminal_output(adapter, prompt_fixture):
+    _start_fixture(adapter, prompt_fixture)
+    adapter.act({"action": "type", "text": "visible line"})
+    adapter.act({"action": "wait", "seconds": 10, "until": "ECHO VISIBLE LINE"})
+
+    prompt = observation_prompt(adapter.observe(), "Check the echo fixture", [])
+    assert "TERMINAL OUTPUT (most recent):" in prompt
+    assert "ECHO VISIBLE LINE" in prompt
+    assert '{"action":"type","text":"...","why":"..."}' in prompt
+    assert '{"action":"key","keys":"enter","why":"..."}' in prompt
+
+    from argus.adapters.base import Observation
+
+    huge = observation_prompt(Observation(window_title="cli", stdout="y" * 50_000), "g", [])
+    assert "earlier characters omitted" in huge
+    assert len(huge) < 10_000
+
+
+def test_gui_observations_get_no_terminal_section():
+    from argus.adapters.base import Observation
+
+    prompt = observation_prompt(Observation(window_title="Notepad"), "g", [])
+    assert "TERMINAL OUTPUT" not in prompt
