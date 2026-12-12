@@ -279,6 +279,8 @@ class CLIAdapter(Adapter):
         except CLISessionError as exc:
             raise AdapterError(f"CLI session: {exc}") from exc
         self._input_cursor = before
+        # The program took new input, so it outlived any earlier interrupt.
+        self._session_interrupted = False
         session.settle(idle=self.settle_idle_s, timeout=self.input_settle_s)
         self._mode = "session"
         return f"{note} | {_preview(session.output_since(before))!r}"
@@ -301,6 +303,8 @@ class CLIAdapter(Adapter):
         except (CLISessionError, OSError) as exc:
             raise AdapterError(f"CLI session: {exc}") from exc
         self._input_cursor = before
+        # The program took new input, so it outlived any earlier interrupt.
+        self._session_interrupted = False
         session.settle(idle=self.settle_idle_s, timeout=self.input_settle_s)
         self._mode = "session"
         return f"{note} | {_preview(session.output_since(before))!r}"
