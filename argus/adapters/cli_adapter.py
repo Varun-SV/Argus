@@ -64,6 +64,19 @@ def _split_session_command(command: str, *, windows: Optional[bool] = None) -> L
     ]
 
 
+def _is_crash_exit(code: int, *, windows: Optional[bool] = None) -> bool:
+    """True for exits that mean the process died rather than finished.
+
+    POSIX reports death by signal as a negative code. Windows reports
+    unhandled exceptions as NTSTATUS error values such as 0xC0000005.
+    """
+    if windows is None:
+        windows = os.name == "nt"
+    if code < 0:
+        return True
+    return bool(windows) and code >= 0xC0000000
+
+
 def _preview(text: str, limit: int = 80) -> str:
     return " ".join(text.split())[:limit]
 
@@ -97,6 +110,7 @@ class CLIAdapter(Adapter):
         self._last_obs = Observation(window_title="")
         self._session: Optional[CLISession] = None
         self._session_command = ""
+        self._session_interrupted = False
         self._input_cursor: tuple[int, int] = (0, 0)
         self._mode = "command"
 
@@ -233,6 +247,7 @@ class CLIAdapter(Adapter):
 
         self._session = session
         self._session_command = command
+        self._session_interrupted = False
         self._input_cursor = session.position()
         session.settle(idle=self.settle_idle_s, timeout=self.startup_wait_s)
 
@@ -279,6 +294,7 @@ class CLIAdapter(Adapter):
                 note = "sent end of input"
             elif keys == "ctrl+c":
                 session.interrupt()
+                self._session_interrupted = True
                 note = "sent interrupt"
             else:  # validate_action already rejects anything else
                 raise AdapterError(f"CLI adapter: unsupported key {keys!r}")
@@ -300,15 +316,21 @@ class CLIAdapter(Adapter):
         code = session.returncode
         title = f"cli session: {self._session_command[:60]}"
         error = None
+        crashed = False
         if code is not None:
             title += f" (exited {code})"
-            error = f"interactive session ended with exit code {code}"
+            # An exit, zero or not, is a result for the model to judge, as in
+            # command mode (CLI-07). Only a death the model did not cause by
+            # interrupting it is reported as a crash.
+            crashed = not self._session_interrupted and _is_crash_exit(code)
+            if crashed:
+                error = f"interactive session crashed with exit code {code}"
         return Observation(
             window_title=title,
             stdout=session.stdout(),
             stderr=session.stderr(),
             exit_code=code,
-            process_alive=code is None,
+            process_alive=not crashed,
             error=error,
         )
 

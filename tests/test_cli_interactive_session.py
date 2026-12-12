@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import signal
 import sys
 import textwrap
 import time
@@ -14,7 +15,12 @@ import time
 import pytest
 
 from argus.adapters.base import AdapterError, PolicyAdapter
-from argus.adapters.cli_adapter import CLIAdapter, _session_argv, _split_session_command
+from argus.adapters.cli_adapter import (
+    CLIAdapter,
+    _is_crash_exit,
+    _session_argv,
+    _split_session_command,
+)
 from argus.adapters.cli_session import MAX_RETAINED_CHARS
 from argus.engine.agent import observation_prompt
 
@@ -101,6 +107,38 @@ def test_windows_session_commands_keep_backslashes_and_quoted_spaces():
     assert split("python3 -c 'print(1)'", windows=False) == ["python3", "-c", "print(1)"]
 
 
+def test_only_signal_deaths_and_windows_fault_codes_count_as_crashes():
+    assert _is_crash_exit(0, windows=False) is False
+    assert _is_crash_exit(3, windows=False) is False
+    assert _is_crash_exit(-11, windows=False) is True
+    assert _is_crash_exit(0xC0000005, windows=True) is True
+    assert _is_crash_exit(0xC0000005, windows=False) is False
+    assert _is_crash_exit(1, windows=True) is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal semantics")
+def test_session_killed_by_a_signal_is_reported_as_a_crash(adapter, tmp_path):
+    script = tmp_path / "crash.py"
+    script.write_text(
+        "import os, signal, sys\n"
+        "sys.stdout.write('fixture> '); sys.stdout.flush()\n"
+        "sys.stdin.readline()\n"
+        "os.kill(os.getpid(), signal.SIGSEGV)\n",
+        encoding="utf-8",
+    )
+    command = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}"
+    _start_fixture(adapter, command)
+    adapter.act({"action": "type", "text": "go"})
+    deadline = time.monotonic() + 10
+    while adapter.observe().exit_code is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    obs = adapter.observe()
+    assert obs.exit_code == -signal.SIGSEGV
+    assert obs.process_alive is False
+    assert "crashed" in obs.error
+
+
 def test_prompt_wait_send_and_eof_with_exit_code(adapter, prompt_fixture):
     _start_fixture(adapter, prompt_fixture)
 
@@ -109,14 +147,17 @@ def test_prompt_wait_send_and_eof_with_exit_code(adapter, prompt_fixture):
 
     adapter.act({"action": "key", "keys": "ctrl+d"})
     deadline = time.monotonic() + 10
-    while adapter.observe().process_alive and time.monotonic() < deadline:
+    while adapter.observe().exit_code is None and time.monotonic() < deadline:
         time.sleep(0.05)
 
     obs = adapter.observe()
-    assert obs.process_alive is False
+    # A normal nonzero exit is a result to judge, not a crash (CLI-07), so the
+    # run keeps going and the model sees the exit code and final output.
+    assert obs.process_alive is True
+    assert obs.error is None
     assert obs.exit_code == 3
+    assert "(exited 3)" in obs.window_title
     assert "bye: end of input" in obs.stdout
-    assert "exit code 3" in obs.error
     # A finished session no longer advertises or accepts input.
     assert "type" not in adapter.capabilities()["actions"]
     with pytest.raises(AdapterError):
@@ -193,7 +234,8 @@ def test_no_argument_launch_of_missing_program_is_command_not_found(adapter):
 
 def test_command_mode_never_inherits_argus_stdin(adapter):
     code = "import sys; print('read=' + repr(sys.stdin.read()))"
-    adapter.act({"action": "run", "command": f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"})
+    command = f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
+    adapter.act({"action": "run", "command": command})
     obs = adapter.observe()
     assert obs.exit_code == 0
     assert "read=''" in obs.stdout
@@ -207,7 +249,8 @@ def test_interrupt_stops_running_work_and_keeps_the_repl(adapter):
     assert note.startswith("sent interrupt")
     adapter.act({"action": "wait", "seconds": 10, "until": "KeyboardInterrupt"})
     adapter.act({"action": "type", "text": "print('after-interrupt')"})
-    assert adapter.act({"action": "wait", "seconds": 10, "until": "after-interrupt"}).startswith("saw")
+    waited = adapter.act({"action": "wait", "seconds": 10, "until": "after-interrupt"})
+    assert waited.startswith("saw")
     assert adapter.observe().process_alive is True
 
 
