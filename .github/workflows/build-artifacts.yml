@@ -106,7 +106,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --console --onefile --name argus --icon "$icon" --collect-data argus.gui --collect-submodules argus --copy-metadata argus-app-testing --distpath build/pyi-dist --workpath build/pyi-work-cli --specpath build/spec-cli argus/__main__.py
       - name: Smoke-test frozen CLI
         shell: pwsh
-        run: build/pyi-dist/argus.exe --version
+        run: python packaging/check_cli_verdicts.py build/pyi-dist/argus.exe
       - name: Stage portable application
         shell: pwsh
         run: |
