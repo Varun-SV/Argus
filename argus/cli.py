@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 import time
+from codecs import lookup
+from io import TextIOWrapper
 from pathlib import Path
 from typing import Optional
 
@@ -29,6 +31,16 @@ _GLYPH = {"pass": "[green]✓[/green]", "fail": "[red]✗[/red]",
 @click.version_option(__version__, prog_name="argus")
 def main() -> None:
     """Argus — universal application testing driven by multimodal LLMs."""
+
+    # A redirected Windows console can use a legacy code page. A diagnostic
+    # glyph or user-supplied label must not turn a valid run into an error.
+    # Keep the caller's encoding and escape only unrepresentable characters.
+    if (
+        isinstance(sys.stdout, TextIOWrapper)
+        and sys.stdout.errors in {"strict", "surrogateescape"}
+        and lookup(sys.stdout.encoding).name != "utf-8"
+    ):
+        sys.stdout.reconfigure(errors="backslashreplace")
 
 
 # ---------------------------------------------------------------- init ----
