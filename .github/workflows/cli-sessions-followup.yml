@@ -1,0 +1,40 @@
+# Focused verification for the stacked ARG-04 follow-up, not a release workflow.
+name: ARG-04 follow-up checks
+
+on:
+  pull_request:
+    branches: [fix/cli-interactive-sessions]
+
+permissions:
+  contents: read
+
+jobs:
+  interactive-cli:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'codex/cli-sessions-followup'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        if: matrix.os != 'windows-11-arm'
+        run: python -m pip install -e ".[dev]" "networkx>=3.2"
+      - name: Install test dependencies on Windows ARM64
+        if: matrix.os == 'windows-11-arm'
+        run: python -m pip install -e ".[dev]" "cryptography==46.0.3" "networkx>=3.2"
+      - name: Run interactive CLI cases
+        run: python -m pytest -q tests/test_cli_interactive_session.py
+      - name: Run the full suite on Apple Silicon
+        if: matrix.os == 'macos-15'
+        run: python -m pytest -q
