@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import signal
 import subprocess
 import time
 from typing import List, Optional
@@ -77,6 +78,13 @@ def _is_crash_exit(code: int, *, windows: Optional[bool] = None) -> bool:
     return bool(windows) and code >= 0xC0000000
 
 
+def _is_interrupt_exit(code: int) -> bool:
+    if os.name == "nt":
+        # STATUS_CONTROL_C_EXIT, with or without signed conversion.
+        return (code & 0xFFFFFFFF) == 0xC000013A
+    return code == -signal.SIGINT
+
+
 def _preview(text: str, limit: int = 80) -> str:
     return " ".join(text.split())[:limit]
 
@@ -137,8 +145,14 @@ class CLIAdapter(Adapter):
             ),
         ]
         if self._session_alive():
-            actions["type"] = {"element_id": "none"}
-            actions["key"] = {"keys": list(SESSION_KEYS)}
+            actions = {
+                "type": {"element_id": "none"},
+                "key": {"keys": list(SESSION_KEYS)},
+                "wait": {"until": "optional"},
+                "run": actions["run"],
+                "execute": actions["execute"],
+                "done": actions["done"],
+            }
             notes = [
                 (
                     "An interactive session is running: type sends one line to its input "
@@ -146,8 +160,8 @@ class CLIAdapter(Adapter):
                 ),
                 "key supports only enter, ctrl+c (interrupt) and ctrl+d (end of input).",
                 'wait accepts "until":"text" to wait for a prompt or expected output.',
-                "Text you type goes to the program's input, never to a host shell.",
-            ] + notes
+                "Use type for input to the current program. Run and execute start other commands.",
+            ] + notes[1:]
         return {"actions": actions, "notes": notes}
 
     def validate_action(self, action: dict) -> None:
@@ -248,7 +262,8 @@ class CLIAdapter(Adapter):
         self._session = session
         self._session_command = command
         self._session_interrupted = False
-        self._input_cursor = session.position()
+        # Reader threads may already have captured the first prompt.
+        self._input_cursor = (0, 0)
         session.settle(idle=self.settle_idle_s, timeout=self.startup_wait_s)
 
         if classify_startup and not session.alive:
@@ -303,8 +318,6 @@ class CLIAdapter(Adapter):
         except (CLISessionError, OSError) as exc:
             raise AdapterError(f"CLI session: {exc}") from exc
         self._input_cursor = before
-        # The program took new input, so it outlived any earlier interrupt.
-        self._session_interrupted = False
         session.settle(idle=self.settle_idle_s, timeout=self.input_settle_s)
         self._mode = "session"
         return f"{note} | {_preview(session.output_since(before))!r}"
@@ -326,7 +339,8 @@ class CLIAdapter(Adapter):
             # An exit, zero or not, is a result for the model to judge, as in
             # command mode (CLI-07). Only a death the model did not cause by
             # interrupting it is reported as a crash.
-            crashed = not self._session_interrupted and _is_crash_exit(code)
+            requested_interrupt = self._session_interrupted and _is_interrupt_exit(code)
+            crashed = _is_crash_exit(code) and not requested_interrupt
             if crashed:
                 error = f"interactive session crashed with exit code {code}"
         return Observation(

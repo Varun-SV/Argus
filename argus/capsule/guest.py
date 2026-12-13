@@ -486,6 +486,12 @@ class GuestAdapterProxy(Adapter):
 
     def observe(self, include_screenshot: bool = True) -> Observation:
         obs = self.client.observe(include_screenshot=include_screenshot)
+        # Newer guest observations carry the current capabilities, including
+        # changes when an interactive process exits. Older guests omit them.
+        if isinstance(obs.action_capabilities, dict) and isinstance(
+            obs.action_capabilities.get("actions"), dict
+        ):
+            self._capabilities = obs.action_capabilities
         obs.action_capabilities = self.capabilities()
         return obs
 

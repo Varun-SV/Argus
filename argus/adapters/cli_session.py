@@ -258,8 +258,9 @@ class CLISession:
         deadline = time.monotonic() + max(0.0, timeout)
         with self._changed:
             while True:
-                seen = self._stdout.since(since[0]) + self._stderr.since(since[1])
-                if needle in seen:
+                stdout = self._stdout.since(since[0])
+                stderr = self._stderr.since(since[1])
+                if needle in stdout or needle in stderr:
                     return True
                 if self._peek_exit() is not None and self._readers_done():
                     return False
