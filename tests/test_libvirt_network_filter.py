@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+from argus.capsule.base import CapsuleError
 from argus.capsule.libvirt import LibvirtProvider
 
 HOST, GUEST, PORT = "10.250.77.1", "10.250.77.2", 8765
@@ -99,3 +100,19 @@ def test_filter_admits_address_assignment_and_control(capsule_filter, packet):
         "ping", "neighbour-to-control", "host-to-other-port"])
 def test_filter_drops_everything_else(capsule_filter, packet):
     assert not _accepted(capsule_filter, packet)
+
+
+@pytest.mark.parametrize("setting, isolated", [("1\n", True), ("0\n", False), (None, False)])
+def test_capsule_is_refused_when_the_host_does_not_filter_bridged_traffic(
+    tmp_path, monkeypatch, setting, isolated,
+):
+    switch = tmp_path / "bridge-nf-call-iptables"
+    if setting is not None:
+        switch.write_text(setting, encoding="ascii")
+    monkeypatch.setattr("argus.capsule.libvirt._BRIDGE_FILTER_SWITCH", switch)
+    provider = LibvirtProvider()
+    if isolated:
+        provider._require_packet_filtering()
+    else:
+        with pytest.raises(CapsuleError, match="would not be isolated"):
+            provider._require_packet_filtering()

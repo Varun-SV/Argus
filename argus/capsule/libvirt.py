@@ -51,6 +51,7 @@ from argus.capsule.provider_identity import (
 )
 
 
+_BRIDGE_FILTER_SWITCH = Path("/proc/sys/net/bridge/bridge-nf-call-iptables")
 # Target name of the empty CD-ROM drive that receives per-generation bootstrap media.
 _BOOTSTRAP_DRIVE = "sda"
 
@@ -527,6 +528,26 @@ class LibvirtProvider(CapsuleProvider):
         other_packets = ET.SubElement(root, "rule", {"action": "drop", "direction": "inout", "priority": "1000"})
         ET.SubElement(other_packets, "all")
         return root
+
+    def _require_packet_filtering(self) -> None:
+        """Fail closed when the kernel hides bridged packets from iptables.
+
+        libvirt only logs a warning in that case, and the packet layer of the filter then
+        has no effect: a guest could reach every service on the host. Loading the filter
+        for a running domain is what brings the setting into existence, so check after
+        the start, long before a guest finishes booting.
+        """
+        if self._runner is not None:
+            return
+        try:
+            enabled = _BRIDGE_FILTER_SWITCH.read_text(encoding="ascii").strip() == "1"
+        except OSError:
+            enabled = False
+        if not enabled:
+            raise CapsuleError(
+                "this host does not filter Capsule traffic, so a guest would not be isolated; "
+                "set net.bridge.bridge-nf-call-iptables=1 with sysctl and try again"
+            )
 
     @staticmethod
     def _domain_xml(
@@ -1066,6 +1087,7 @@ class LibvirtProvider(CapsuleProvider):
                 timeout=30,
             )
             self._virsh_cmd(uri, "start", vm_name, timeout=60)
+            self._require_packet_filtering()
 
             address = self._wait_for_guest_address(
                 uri,
@@ -1544,6 +1566,7 @@ class LibvirtProvider(CapsuleProvider):
             self._virsh_cmd(uri, "net-start", network_name, timeout=30)
         guest_ip = self._guest_ip_from_network_xml(Path(handle.root_dir))
         self._virsh_cmd(uri, "start", handle.vm_name, timeout=60)
+        self._require_packet_filtering()
         address = self._wait_for_guest_address(
             uri,
             handle.vm_name,

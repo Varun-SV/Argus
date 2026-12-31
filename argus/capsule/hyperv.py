@@ -105,6 +105,7 @@ class HyperVProvider(CapsuleProvider):
                 ],
                 capture_output=True,
                 text=True,
+                errors="replace",
                 timeout=timeout_seconds,
                 creationflags=flags,
                 check=False,
@@ -300,7 +301,9 @@ class HyperVProvider(CapsuleProvider):
             )
         raise CapsuleError(
             f"Capsule {vm_name!r} did not report an IPv4 address within "
-            f"{timeout_seconds:.0f}s. Ensure Hyper-V Key-Value Pair Exchange is enabled."
+            f"{timeout_seconds:.0f}s. An Internal switch you created hands out no addresses "
+            "on its own; use Windows' built-in 'Default Switch' or give the guest a static "
+            "address. The guest also needs the Hyper-V Data Exchange service."
         )
 
     def retain_failure(self, handle: CapsuleHandle, reason: str) -> FailureCapsule:
