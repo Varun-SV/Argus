@@ -91,7 +91,7 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | 15 | GAP-15 | **A visual record of each run** | Rivals show a video or a picture per step. Argus keeps a picture only on failure. | Devin, Cursor, testRigor, openQA, AskUI | M | ATES privacy rules |
 | 16 | GAP-16 | **Settings from the command line and the desktop app** | 78 of 84 cannot be changed there. PR #35 covers part. | – | M | PR #35 |
 | 17 | GAP-17 | **A published accuracy figure** ([ACC](trusted-verdicts.md#8-measured-accuracy)) | A claim of trustworthy verdicts needs a measured false-pass rate. | Papers | M | GAP-01 |
-| 18 | GAP-18 | **Merge the fixes that are already written**: #35, #38 with #41, #39 | Interactive commands, browser teardown, settings and correct verdicts on older Windows consoles wait in drafts. | – | S | Review |
+| 18 | GAP-18 | **Merge the fixes that are already written**: #36, #35, #38 with #41, #39 | The macOS package no longer builds from `main`: the build asks for an Intel PyYAML wheel that is not published for that macOS version. #36 and #35 both fix it; until one merges, that check fails on every pull request based on `main`. Interactive commands, browser teardown, settings and correct verdicts on older Windows consoles also wait in drafts. | – | S | Review |
 | 19 | GAP-19 | **Signed Windows and macOS installers** | Unsigned installers trigger a system warning. | Not checked | S | Paid certificates; operator decision |
 | 20 | GAP-20 | **Linux Capsules on a Windows PC** | Lets one Windows PC run both families. | App Sandbox | L | GAP-02; [specification §17](rearchitecture/specification.md#17-first-feature-after-the-switch-linux-capsules-on-windows-hosts) |
 
