@@ -14,7 +14,7 @@
     "type": "ScannerError"
   },
   "implementation": {
-    "loader_sources_sha256": "93bbf9f88da1466efeb3550bafb7a630c00067d90bc7574ad7165b5aa461541e",
+    "loader_sources_sha256": "838fc52ccc71be76a8e2e9ae89c6570e6d863343e0cedbe5154b638d91f5687b",
     "name": "argus (Python)"
   },
   "input": {

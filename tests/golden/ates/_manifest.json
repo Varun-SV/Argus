@@ -181,9 +181,9 @@
   "generated_with": {
     "_note": "informational; ignored by --check",
     "argus_package_version": "unknown",
-    "git_commit": "b9f29349afd676f892d6d35086d4902e5798aed6",
+    "git_commit": "e14ad2956e9ee139b1db022968d9d51728009cb6",
     "python": "3.13.18",
-    "sources_last_commit": "b9f29349afd676f892d6d35086d4902e5798aed6"
+    "sources_last_commit": "e14ad2956e9ee139b1db022968d9d51728009cb6"
   },
   "generator": "scripts/golden/export_ates.py",
   "implementation": {
