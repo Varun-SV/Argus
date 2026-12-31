@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Per-session provider, Local/Capsule environment, Failure Capsule retention and roam memory pickers in the desktop app (`.argus/config.yaml` is not modified)
 - Bundled SIL OFL fonts for the desktop app (Newsreader, IBM Plex Sans, IBM Plex Mono)
 - Redesigned project website (`index.html`) in the same design language
+- Watch the tests on several PCs from one Argus: a **PCs** screen in the desktop app, `argus fleet start|add|status|remove` on the PC that watches and `argus fleet join|connect|share|leave` on the others, and a read-only web page. PCs join with a single-use code over an encrypted link that only accepts that Argus. Each PC shares progress and results, and step text, errors and live pictures of Capsules or browser pages only if it opts in. Tests that ran while the PCs were out of contact arrive afterwards. Nothing can be started or changed on another PC
 ### Changed
 - Project website (`index.html`) rebuilt as a scroll-driven 3D experience: a dependency-free WebGL particle system morphs through one form per chapter (an iris that tracks the cursor, the observe/decide/act/verify loop, a Capsule VM, the three adapters, a roam graph whose findings light up, the ATES evidence helix, the Fleet constellation) and ends with a hundred eyes that follow the visitor. Includes reduced-motion support, a no-WebGL fallback, adaptive quality, keyboard-accessible tabs, and mobile layouts down to 320px
 ### Security

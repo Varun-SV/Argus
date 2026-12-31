@@ -136,6 +136,46 @@ def test_failed_knowledge_inspection_cannot_confirm_or_call_reset(desktop_browse
     page.get_by_text("No knowledge for typo", exact=False).wait_for()
 
 
+def test_the_pcs_screen_shows_another_pcs_test_and_its_text_as_plain_text(desktop_browser, monkeypatch, tmp_path):
+    from argus.fleet.host import FleetHost
+    from argus.gui import fleet_api
+    from tests.fleet_lab import PC, STEP_TEXT
+
+    page, api, _ = desktop_browser
+    desk, lab = PC(tmp_path, "desk", monkeypatch).use(), PC(tmp_path, "lab", monkeypatch)
+    lab.name = "<img src=x onerror=window.hacked=1>"
+    host = FleetHost(desk.root)
+    listen = host.watch
+    monkeypatch.setattr(host, "watch", lambda **options: listen(host="127.0.0.1", port=0, **options))
+    monkeypatch.setattr(fleet_api, "_host", host)
+    page.on("dialog", lambda dialog: dialog.accept())
+    try:
+        page.locator("#fleet-btn").click()
+        page.get_by_role("button", name="Start watching").click()
+        page.get_by_role("button", name="Add a PC").click()
+        page.locator("#fleet-new-code").wait_for()
+        assert page.locator("#fleet-new-code").input_value().startswith("argus-")
+        page.get_by_role("button", name="Done").click()
+
+        lab.join(host.center.issue_join_code(addresses=("127.0.0.1",))[0], details=True)
+        lab.connect()
+        lab.run(passes=False, during=lab.agent.step)
+        lab.agent.step()
+        desk.use()
+
+        page.locator('[data-key^="run:"]').first.click()
+        page.locator(".fleet-steps").get_by_text(STEP_TEXT).wait_for()
+        assert page.locator(".fleet-detail .fleet-badge").first.inner_text() == "Failed"
+        assert page.locator(".fleet-list").get_by_text(lab.name, exact=True).count() == 1
+        assert page.evaluate("window.hacked") is None
+        page.get_by_role("button", name="Stop watching").click()
+        page.get_by_role("button", name="Start watching").wait_for()
+    finally:
+        lab.disconnect()
+        desk.use()
+        host.stop()
+
+
 def test_known_knowledge_reset_confirms_and_deletes_real_graph(desktop_browser, monkeypatch):
     from argus.config import KnowledgeConfig
     page, api, project = desktop_browser

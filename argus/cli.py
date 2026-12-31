@@ -681,5 +681,12 @@ def knowledge_docker_status() -> None:
         console.print(f"  {glyph}  {name}: {state}")
 
 
+# ------------------------------------------------------------- fleet ----
+
+from argus.fleet.cli import fleet  # noqa: E402 - keep the group next to its command
+
+main.add_command(fleet)
+
+
 if __name__ == "__main__":
     main()

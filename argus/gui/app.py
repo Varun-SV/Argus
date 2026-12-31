@@ -35,6 +35,7 @@ from argus.gui.state import ProjectLease, ProjectInUse, gui_state_root, project_
 from argus.providers.base import ProviderError
 from argus.providers.registry import PROVIDER_TYPES
 from argus.tokens import Budget, TokenTracker
+from argus.gui.fleet_api import FleetAPI, fleet_host, resume_fleet
 
 WEB_DIR = Path(__file__).parent / "web"
 
@@ -81,7 +82,7 @@ class _StoppableBudget(Budget):
         return super().exhausted()
 
 
-class ArgusAPI:
+class ArgusAPI(FleetAPI):
     """Methods exposed to the web UI. Every public method returns JSON-safe data."""
 
     def __init__(self, project_dir: Optional[Path] = None, *, project_required=False,
@@ -1990,4 +1991,8 @@ def run_gui() -> None:
     except ProjectInUse as exc:
         launcher = create_project_window()
         launcher._js_api._startup_error = str(exc)
-    webview.start()
+    resume_fleet()
+    try:
+        webview.start()
+    finally:
+        fleet_host().stop()

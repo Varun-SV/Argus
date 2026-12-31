@@ -258,6 +258,33 @@ Supported assertions include `text_visible`, `window_title_contains`, `element_e
 
 ---
 
+## Watch several PCs
+
+See every PC you run Argus on, and the tests running on them, from one place.
+
+In the desktop app, open **PCs** on the PC you want to watch from and choose **Start watching**, then **Add a PC**. On each other PC, open **PCs** and paste the code. From a terminal it is:
+
+```bash
+# on the PC you watch from
+argus fleet start     # keep this open; it opens the page with all your PCs
+argus fleet add       # prints a join code: one PC, ten minutes, one use
+
+# on each other PC
+argus fleet join      # asks for the code, then reports until you press Ctrl+C
+argus fleet connect   # start reporting again later
+```
+
+Then run tests on any of them the way you always do. You see each PC (online, free memory, anything that needs attention), each test with its progress, result and findings, and the exact evidence log. The watching PC's own tests are listed too. `argus fleet status` prints the same overview.
+
+- **Watching only.** No PC can start, stop or change anything on another one, and the page can only be opened on the watching PC.
+- **You choose what each PC shares.** By default that is the test's name, step counts and results. `argus fleet share details`, or the checkbox when joining, adds step text, targets, error text, findings and live pictures. Pictures come only from tests in a Capsule or on a browser page, never from a PC's own desktop, and are deleted when the test ends.
+- **The link is encrypted.** Each PC accepts only the Argus its join code came from, and has its own identity that `argus fleet remove` takes away.
+- **Lost contact does no harm.** Tests carry on, and their results arrive once the PCs reach each other again.
+
+The PCs must reach each other over your network. The one that watches listens on port 47610, so allow Argus on private networks if a firewall asks, and use `argus fleet add --address <name-or-ip>` if the other PC should use a particular address, such as a VPN's.
+
+---
+
 ## Free-roam mode
 
 ```bash
@@ -352,7 +379,7 @@ Reports are derived from canonical evidence rather than becoming the source of t
 
 ### Argus Fleet
 
-**Fleet execution plane implemented; Fleet operations/Observer remain the next layer.**
+**Fleet execution plane and read-only watching implemented; starting work on other PCs remains the next layer.**
 
 [Argus Fleet](docs/fleet.md) extends the existing Capsule boundary across physical machines without inventing a second Capsule abstraction. The implemented execution plane includes Node enrollment and identity, authenticated heartbeats/capabilities and clock assessment, durable placement and fencing, remote Capsule execution, and canonical ATES transport/reconciliation.
 
@@ -368,7 +395,7 @@ Control Center
                    -> aggregation / reports / audit
 ```
 
-Fleet deliberately preserves `ExecutionEnvironment -> Capsule -> Adapter`. Scheduler/queue operations, matrix execution, timelines/indexes, and the strictly read-only Fleet Observer are separate follow-on work rather than capabilities claimed by the current execution-plane implementation.
+Fleet deliberately preserves `ExecutionEnvironment -> Capsule -> Adapter`. The strictly read-only Fleet Observer covers tests that were started on the PCs themselves ([Watch several PCs](#watch-several-pcs)). Scheduler/queue operations, matrix execution and timelines/indexes are separate follow-on work rather than capabilities claimed by the current implementation.
 
 ---
 
@@ -387,7 +414,7 @@ The dashboard can start programs on the host (the **Remote Roam** page launches 
 - **Loopback only.** `argus serve` refuses a non-loopback `--host` (for example `0.0.0.0`). To reach the dashboard from another machine, prefer an SSH tunnel (`ssh -L 5000:127.0.0.1:5000 host`). If you really need to bind a network address, pass `--allow-remote`; Argus prints a warning, and traffic is plain HTTP unless you put TLS in front of it.
 - **No debugger.** `--debug` only turns on verbose logging. The Werkzeug interactive debugger is never enabled, even if `FLASK_DEBUG` is set.
 
-The current dashboard shows run history and roam-session summaries. The Fleet Observer described above is a future architecture and should not be confused with the existing dashboard.
+The current dashboard shows run history and roam-session summaries. It covers one project on this PC; `argus fleet start` opens the separate, read-only page for [several PCs](#watch-several-pcs).
 
 ---
 
@@ -400,7 +427,7 @@ argus/
   execution/        execution-environment boundary
   capsule/          Capsule providers, guest control, isolation/transfer logic
   ates/             canonical evidence, artifacts, finalization, reports/audit
-  fleet/            distributed execution-plane identity, placement and transport
+  fleet/            several PCs: identity, encrypted link, watching, placement and transport
   engine/           spec parser, runner, free-roam explorer
   serve/            Flask web dashboard
   gui/              native desktop app
@@ -431,7 +458,7 @@ PRs #15–#22 built ATES from its core evidence model through durable event/acti
 
 PR #23 added the secure Fleet execution plane above the existing Capsule boundary: Node identity/enrollment, heartbeats and capabilities, placement/fencing, remote Capsule execution, and ATES transport.
 
-The next distributed layer is Fleet operations + the strictly read-only Observer experience, not a replacement for the execution/evidence authorities already implemented.
+The read-only Observer sits on top of that identity and evidence. The next distributed layer is Fleet operations (starting and scheduling work on other PCs), not a replacement for the execution/evidence authorities already implemented.
 
 ---
 

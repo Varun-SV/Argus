@@ -48,6 +48,7 @@ from argus.ates import (
     StepRecord,
     to_json_compatible,
 )
+from argus.engine.run_feed import current_feed
 from argus.engine.spec import ASSERTION_KINDS, STEP_KINDS, AssertStep, NLStep, TestSpec
 
 _IDENTITY_KEY_FILENAME = ".ates-runtime-identity.key"
@@ -434,6 +435,7 @@ class AtesRuntimeRecorder:
         self._failed = False
         self._failure: Optional[BaseException] = None
         self._store = AtesEventStore(project_dir, self.run_id)
+        self._feed = current_feed()
         self._append(
             EventType.RUN_STARTED,
             {
@@ -447,6 +449,19 @@ class AtesRuntimeRecorder:
                 "environment_type": run_record.environment_type,
                 "isolated": bool(environment.get("isolated", False)),
             },
+        )
+
+    def _publish(self, *, name: str, target: str, steps: Sequence[str] = ()) -> None:
+        """Let a Fleet Node Agent on this PC follow the run (see ``run_feed``)."""
+        self._feed.start(
+            run_id=str(self.run_id),
+            evidence_path=self._store.path,
+            kind=self.run_record.execution_kind.value,
+            name=name,
+            adapter_type=self.run_record.adapter_type,
+            environment_type=self.run_record.environment_type,
+            target=target,
+            steps=steps,
         )
 
     @classmethod
@@ -522,7 +537,7 @@ class AtesRuntimeRecorder:
             )
             for step in spec.steps
         )
-        return cls(
+        recorder = cls(
             project_dir,
             run_record,
             steps,
@@ -530,6 +545,15 @@ class AtesRuntimeRecorder:
             privacy_policy=privacy,
             target_value=spec.launch,
         )
+        recorder._publish(
+            name=spec.file_name,
+            target=spec.launch,
+            steps=[
+                step.describe() if isinstance(step, AssertStep) else step.text
+                for step in spec.steps
+            ],
+        )
+        return recorder
 
     @classmethod
     def for_roam(
@@ -601,7 +625,7 @@ class AtesRuntimeRecorder:
             ),
             kind="roam",
         )
-        return cls(
+        recorder = cls(
             project_dir,
             run_record,
             (roam_step,),
@@ -610,6 +634,8 @@ class AtesRuntimeRecorder:
             privacy_policy=privacy,
             target_value=target,
         )
+        recorder._publish(name="Free roam", target=target)
+        return recorder
 
     @property
     def failed(self) -> bool:
@@ -819,6 +845,7 @@ class AtesRuntimeRecorder:
             {"observation": to_json_compatible(record)},
         )
         self._latest_observation_id = record.observation_id
+        self._feed.frame(obs.screenshot_png, str(record.observation_id))
         return record.observation_id
 
     def _project_action_record(
@@ -970,6 +997,7 @@ class AtesRuntimeRecorder:
             EventType.FINDING_RECORDED,
             {"finding": to_json_compatible(record)},
         )
+        self._feed.finding(str(record.finding_id), title, description)
         return record.finding_id
 
     def mark_incomplete(self, reason: str, *, execution_result: Optional[str] = None) -> None:
