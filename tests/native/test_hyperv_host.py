@@ -20,6 +20,7 @@ from argus.capsule.base import CapsuleError, CapsuleRequest, CapsuleSettings
 from argus.capsule.bootstrap import create_bootstrap_attempt
 from argus.capsule.bootstrap_service import prepare_bootstrap_service
 from argus.capsule.control import new_capsule_id
+from argus.capsule.windows_bootstrap import create_windows_bootstrap_disk
 from argus.capsule.hyperv_isolated import (
     _GUEST_SERVICE_INTERFACE_ID, _KVP_EXCHANGE_ID, IsolatedHyperVProvider,
 )
@@ -87,13 +88,26 @@ def _service_enabled(provider, handle, service_id: str) -> str:
     )
 
 
+def _reporting(run):
+    """Argus hides why building the disk failed, because the payload is secret. Show it here."""
+    def wrapped(script, timeout):
+        try:
+            return run(script, timeout)
+        except CapsuleError as exc:
+            print("PowerShell:", exc)
+            raise
+    return wrapped
+
+
 @pytest.fixture
 def media(provider, workspace):
     attempt = create_bootstrap_attempt(
         workspace / "attempts", capsule_id=new_capsule_id(), control_generation=1,
         execution_mode="isolated", runtime_identity=RUNTIME,
     )
-    disk = provider.create_bootstrap_media(attempt.root, workspace / "bootstrap.vhdx")
+    disk = create_windows_bootstrap_disk(
+        attempt.root, workspace / "bootstrap.vhdx", _reporting(provider._run_ps),
+    )
     yield attempt, disk
     provider.destroy_bootstrap_media(disk)
     attempt.destroy()
