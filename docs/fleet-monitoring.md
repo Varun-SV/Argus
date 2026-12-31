@@ -59,8 +59,8 @@ FMN-06. An error is a JSON object with `code` and `error`. The Node acts on the 
 | `removed` | Stop for good |
 | `gap` | Send again from `committed_sequence` |
 | `session`, `challenge` | Sign in again |
-| `rejected`, `conflict`, `too_large`, `internal` | This run was not taken; go on with the others. Try it again, and give it up after several tries once it has ended |
-| `identity`, `busy`, `unknown` | Not accepted now: the PC could not be verified, too many PCs are connecting, or the address is wrong. Show the reason and try again with a growing pause |
+| `rejected`, `conflict`, `too_large`, `internal` on a `runs/` call | This run was not taken; go on with the others. Try it again, and give it up after several tries once it has ended |
+| The same codes on any other call, and `identity`, `busy`, `unknown` (no such call), `length_required`, `truncated` or a code not listed here | Show the reason and try again with a growing pause. Two exceptions: a rejected clock answer is dropped, and a rejected enrollment ends the join |
 | `malformed` | Show "different versions of Argus, update both" |
 
 ## 4. Run feed `argus-run-feed-v1`

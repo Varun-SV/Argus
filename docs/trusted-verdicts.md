@@ -48,7 +48,7 @@ A step written as a plain sentence keeps its meaning (C-01). A sentence directly
 - A sentence whose check fails is shown as failed, although the model reported success. A sentence whose check ends in an error is shown as error.
 - The model's `success` counts only when it is true. Any other value fails the step.
 - When one check after a sentence fails and another ends in an error, the sentence is shown as error.
-- On the command line, `process_running`, `window_title_contains` and `page_title_contains` prove nothing: the title repeats the command, and that a command ran says nothing about what it did. `text_visible` looks only at what the command printed. A sentence followed by nothing but such checks stays unproven, also when they hold.
+- On the command line, `process_running`, `window_title_contains` and `page_title_contains` prove nothing: the title repeats the command, and that a command ran says nothing about what it did. A sentence followed by nothing but such checks stays unproven, also when they hold. `text_visible` can prove a sentence, and looks only at what the command printed.
 
 VER-04. Argus SHOULD propose conditions for a step that has none. The proposal MUST be derived from the wording of the step and the state before it runs, not from the run that is being judged. A proposal is shown for review and enters the test file only when the operator accepts it.
 

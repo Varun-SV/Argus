@@ -116,7 +116,7 @@ A ChatGPT sign-in for the model provider, and possibly other changes, may exist 
 
 | Step | Gaps | Where |
 |---|---|---|
-| 1. Correct the verdicts | Done: GAP-01 for the outcome and the waiting part of GAP-04 (PR #44), and the Capsule security fix (PR #46). Next, once the operator accepts each: the step counts in the evidence reports ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)) and the limit on actions from GAP-08 ([R-10](rearchitecture/specification.md#193-rules-proposed)). Also the rest of GAP-18 | Python line, as critical fixes |
+| 1. Correct the verdicts | Done: GAP-01 for the outcome and the waiting part of GAP-04 (PR #44), and the Capsule security fix (PR #46). Next, once the operator accepts each: the step counts in the evidence reports ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)) and the limit on actions from GAP-08 ([R-10](rearchitecture/specification.md#193-rules-proposed)). Also the rest of GAP-18: #39 is critical, and #38 with #41 is an exception that the operator asked for | Python line |
 | 2. Rust core and the reading half of the evidence | Ground for everything below | P1, start of P2 |
 | 3. One live view of several PCs | GAP-03. It only reads runs, so it can come [before the other Fleet work](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) and can watch PCs that still run the Python version | P7a |
 | 4. Signed results | GAP-05 | P2 |

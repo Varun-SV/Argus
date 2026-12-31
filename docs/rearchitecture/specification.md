@@ -259,7 +259,7 @@ If a target proves impossible, the gate report MUST state the measured value and
 
 ## 12. Migration plan
 
-The Python release line stays the shipped product until G-SWITCH and receives only **critical** fixes until then. A fix is critical when the defect is a security vulnerability, or can produce a false pass or wrong verdict (evidence or UI says an effect happened when it did not). The fixes backported now, and the rule for everything else, are in §18 (R-7). Rust components are built in `crates/` alongside it and released as a **preview** binary (`argus-next`) for operator testing. Each phase ends with a gate report: implemented requirements, tests, measured results and remaining gaps (same rule as the stabilization specification). The features that Amendment C adds to each phase are listed in [§19.4](#194-which-phase-each-gap-belongs-to).
+The Python release line stays the shipped product until G-SWITCH and receives only **critical** fixes until then. A fix is critical when the defect is a security vulnerability, or can produce a false pass or wrong verdict (evidence or UI says an effect happened when it did not). The fixes backported now, and the rule for everything else, are in §18 (R-7). Rust components are built in `crates/` alongside it and released as a **preview** binary (`argus-next`) for operator testing. Each phase ends with a gate report: implemented requirements, tests, measured results and remaining gaps (same rule as the stabilization specification). The features that Amendment C proposes for each phase are listed in [§19.4](#194-which-phase-each-gap-belongs-to).
 
 | Phase | Scope | Exit gate |
 |---|---|---|

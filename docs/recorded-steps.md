@@ -2,7 +2,7 @@
 
 Version: **v0.1 / DRAFT for operator review.** Date: 2026-12-31.
 
-**Status: proposed. Nothing in this document is implemented.** It covers GAP-06 of the [gap analysis](gap-analysis.md) and depends on [trusted verdicts](trusted-verdicts.md). It is built in the Rust version, in phase P4 ([Amendment C](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to)).
+**Status: proposed. Nothing in this document is implemented.** It covers GAP-06 of the [gap analysis](gap-analysis.md) and depends on [trusted verdicts](trusted-verdicts.md). It is proposed for the Rust version, in phase P4 ([Amendment C](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to)).
 
 Keywords MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 

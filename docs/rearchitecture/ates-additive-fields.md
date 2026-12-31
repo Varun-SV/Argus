@@ -40,12 +40,15 @@ RPT-01. Reports gain version `ates-report-v2`, with its own renderer identity. I
 | unproven | The last attempt passed, and nothing above applies: no check follows directly, one was not reached, or none of them counts as proof |
 | not run | The step has no attempt |
 
-The rows are applied from the top; the first that fits decides. This is the order of `argus/engine/verdicts.py`, and the two MUST give the same result for the same run.
+The rows are applied from the top; the first that fits decides. This is the order of `argus/engine/verdicts.py`. The result of a check is the one in its `ASSERTION_EVALUATED` event. A check without that event counts as not reached, also when its own attempt ended in an error.
+
+For the same run, reports and `result.json` MUST give the same result for every step that has a verdict in `result.json`, except the teardown steps of RPT-02. A step that stopped the run with an exception is not listed in `result.json`; the report shows it as error.
 
 **What counts as proof** depends on the adapter in `RUN_STARTED` and the kind in `ASSERTION_EVALUATED`:
 
-- On the command line, `process_running`, `window_title_contains` and `page_title_contains` never count. The title repeats the command, and that a command ran says nothing about what it did.
+- On the command line, `process_running`, `window_title_contains` and `page_title_contains` never count. That includes runs whose adapter is recorded as `custom-adapter`, because a Capsule run with `adapter: terminal` or `shell` is recorded that way. The title repeats the command, and that a command ran says nothing about what it did.
 - In a run written by version 0.1.8 or earlier, a command-line `text_visible` does not count either. It also matched the title there. `argus_version` in `RUN_STARTED` tells them apart; when it is missing or not a release number, the check does not count.
+- Version 0.1.8 and earlier also accepted checks that cannot decide anything, such as a text check with no text (CHK-03). The expected value is redacted, so a report cannot see that. For such runs it MUST say that "proven" means only that a check after the step passed.
 
 RPT-02. A `teardown` step without a check is counted as "not classified". The built-in `close` and a sentence look the same in the evidence, because the wording of steps is redacted. Section 4 removes this limit for new runs.
 
@@ -88,6 +91,6 @@ The specification already assigns these to this amendment. They are not designed
 | Gate | Mandatory check |
 |---|---|
 | F01 | Every golden store keeps its evidence, manifest and version 1 report bytes, and still verifies |
-| F02 | The ARG-14 reproduction shows one unproven step in all four reports, and its evidence still verifies under the last release without Part 1. A command-line step followed only by a passing `process_running` shows as unproven. For every run written by a release with PR #44, the reports and `result.json` agree on each step |
+| F02 | The ARG-14 reproduction shows one unproven step in all four reports, and its evidence still verifies under the last release without Part 1. A command-line step followed only by a passing `process_running` shows as unproven. For every run written by a release with PR #44, the reports and `result.json` agree as section 3 says |
 | F03 | A run without a `verdicts` block writes no new key. A run with one is rejected by a reader that does not know the schema, with a message that names it |
 | F04 | A malformed or unknown value in the new block is rejected |
