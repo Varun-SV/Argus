@@ -62,7 +62,7 @@ jobs:
         env:
           ARGUS_NATIVE_CAPSULE: "1"
           ARGUS_NATIVE_GUESTS: /var/lib/libvirt/images/argus-guests
-        run: sudo -E "$(which python)" -m pytest tests/native -v -rA -p no:cacheprovider
+        run: sudo -E "$(which python)" -m pytest tests/native -v -rA -o faulthandler_timeout=240 -p no:cacheprovider
 
   hyperv:
     name: Hyper-V host
@@ -84,14 +84,14 @@ jobs:
       - name: Run host checks
         env:
           ARGUS_NATIVE_CAPSULE: "1"
-        run: python -m pytest tests/native -v -rA
+        run: python -m pytest tests/native -v -rA -o faulthandler_timeout=240
 
   hyperv-guest:
     name: Hyper-V with a real guest
     needs: kvm
     if: ${{ !cancelled() }}
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -107,4 +107,4 @@ jobs:
         env:
           ARGUS_NATIVE_CAPSULE: "1"
           ARGUS_NATIVE_GUESTS: ${{ github.workspace }}\guests
-        run: python -m pytest tests/native/test_capsule_guest.py -v -rA -p no:cacheprovider
+        run: python -m pytest tests/native/test_capsule_guest.py -v -rA -o faulthandler_timeout=240 -p no:cacheprovider
