@@ -173,21 +173,21 @@
   "generated_with": {
     "_note": "informational; ignored by --check",
     "argus_package_version": "unknown",
-    "git_commit": "b5b7dc9fe851efb247bb24ad048e26e4f9cecb6d",
-    "loader_sources_last_commit": "e14ad2956e9ee139b1db022968d9d51728009cb6",
+    "git_commit": "615807d0127dc3b3c80ae7dee79bbea7aab95a7c",
+    "loader_sources_last_commit": "615807d0127dc3b3c80ae7dee79bbea7aab95a7c",
     "python": "3.13.18",
     "pyyaml": "6.0.3"
   },
   "generator": "scripts/golden/export_config.py",
   "implementation": {
-    "loader_sources_sha256": "838fc52ccc71be76a8e2e9ae89c6570e6d863343e0cedbe5154b638d91f5687b",
+    "loader_sources_sha256": "356b673f2e1e3fa06e1e2c9e20c0f2649455e0ca0651eeece25913f28c351655",
     "name": "argus (Python)",
     "sources": {
       "argus/adapters/base.py": "3372f8570f04f8957b8e14c24631a9a173d762fb3ce7713d521329d637bff568",
       "argus/capsule/base.py": "5031df5bebe33b6b70f85638fd0e5d92fe60c76ef74c01f573ac2bd8f24e175c",
       "argus/capsule/files.py": "41a257b95994a7b0145496cc6a3cbd0516750e533040f02168a776d8521c2ca6",
-      "argus/config.py": "2917a167ce802f3cd49a68868165f47e9a1b74061639ca618416aed0eb10c2e6",
-      "argus/engine/spec.py": "174ff6e9ca1a36fd5b2866da7187d8ca20472a56b7217e916a4b51f09a9b8892",
+      "argus/config.py": "a41fbd8b41a596eb985d72cd5f08731ef49b55494a4d2cc7b814c30518b7ab04",
+      "argus/engine/spec.py": "6b024867cef708b318cb32a7a9ee752c3a933233cb9de7b7491f5dc598e34927",
       "argus/engine/verdicts.py": "b710917e49f35487a5370667cb5eabdb51104a5bee30596d4a45247848c765e7",
       "argus/secrets.py": "56bcf09ac7c6c99d7b318cd256e33e1041a1658c80cef42432143f86884a5db8",
       "argus/tokens.py": "06d66cc08e4aee94ca7e2b524ebc370fbdd81caf2be1466dfba3534942de96c6"
