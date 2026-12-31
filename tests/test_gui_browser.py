@@ -470,6 +470,72 @@ def test_workspace_creates_edits_runs_and_verifies_command_test(desktop_browser)
     assert dialog.get_by_label("Expected value for step 2").input_value() == "Workspace ready"
 
 
+def test_workspace_editor_shows_and_keeps_what_the_file_says(desktop_browser):
+    page, api, project = desktop_browser
+    path = project / ".argus" / "hand-written.test.yaml"
+    path.write_text("""# Written by hand
+name: Hand written
+target: {adapter: terminal, launch: "echo ready"}
+steps:
+  - assert: {within: 60, exit_code_is: 0}
+  - assert: {process_running: true}
+  - assert: {stdout_contains: ready}
+""")
+    page.evaluate("refreshTests()")
+    page.wait_for_function("state.tests.some(t => t.file === 'hand-written.test.yaml')")
+    page.locator('[data-nav="tests"]').click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Edit Hand written").click()
+    assert dialog.get_by_label("Test type").input_value() == "cli"
+    assert dialog.get_by_label("Check 1", exact=True).input_value() == "exit_code_is"
+    assert dialog.get_by_label("Seconds to wait for check 1").input_value() == "60"
+    assert dialog.get_by_label("Check 2", exact=True).input_value() == "process_running"
+    # An edit is not thrown away by closing the window by accident.
+    dialog.get_by_label("Seconds to wait for check 3").fill("9")
+    page.evaluate("() => { window.asked = 0; window.confirm = () => { window.asked++; return false; }; }")
+    page.locator("#workspace-close").click()
+    assert page.evaluate("window.asked") == 1
+    assert page.evaluate("flushConversationsForClose()") == {"ok": False}
+    page.evaluate("resumeAfterCloseFailure()")
+    dialog.get_by_text("this test has unsaved changes", exact=False).wait_for()
+    dialog.get_by_role("button", name="Save test", exact=True).click()
+    dialog.get_by_text("The form can't keep comments", exact=False).wait_for()
+    saved = yaml.safe_load(path.read_text())
+    assert saved["target"]["adapter"] == "terminal"
+    assert saved["steps"] == [
+        {"assert": {"within": 60, "exit_code_is": 0}}, {"assert": {"process_running": True}},
+        {"assert": {"stdout_contains": "ready", "within": 9}},
+    ]
+    page.locator("#workspace-close").click()
+    assert page.evaluate("window.asked") == 1 and not page.locator("#workspace-dialog").is_visible()
+
+
+def test_reviewing_the_latest_draft_opens_that_draft(desktop_browser):
+    page, _, _ = desktop_browser
+    page.evaluate("execute(I('write_test', {description: 'echo'}))")
+    page.wait_for_function("state.conv.msgs.some(m => m.kind === 'spec')")
+    page.evaluate("execute(I('dry_run', {tests: 'draft'}))")
+    page.wait_for_function("state.conv.msgs.some(m => m.kind === 'dry')")
+    assert page.evaluate("state.conv.followups[0].label") == "Review draft"
+    page.evaluate("execute(state.conv.followups[0].intent)")
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_text("Review test draft", exact=True).wait_for()
+    name = page.evaluate("state.conv.msgs.find(m => m.kind === 'spec').draft.name")
+    page.wait_for_function("document.querySelector('#workspace-content [name=name]')")
+    assert name and dialog.get_by_label("Test name").input_value() == name
+
+
+def test_workspace_history_counts_unproven_steps(desktop_browser, monkeypatch):
+    page, api, _ = desktop_browser
+    monkeypatch.setattr(api, "recent_runs", lambda limit=20: [
+        {"id": "history:x.json", "test": "x.test.yaml", "status": "pass", "steps": "2/2", "duration": 1,
+         "tokens": 5, "provider": "p", "started_at": 1, "evidence_key": None, "retained": False, "unproven": 1}])
+    page.locator('[data-nav="history"]').click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_text("Passed · 1 unproven", exact=True).wait_for()
+    dialog.get_by_text("2/2 steps passed", exact=False).wait_for()
+
+
 def test_workspace_configuration_and_capsule_preflight(desktop_browser):
     page, api, _ = desktop_browser
     page.locator("#settings-btn").click()

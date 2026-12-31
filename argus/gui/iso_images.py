@@ -31,7 +31,7 @@ def host_blocker(profile: str) -> str:
             return "Ubuntu ISO builds require an x86-64 Linux host with KVM."
         if not LibvirtProvider.provider_capabilities.protected_bootstrap_media:
             return "This build does not support protected libvirt bootstrap media."
-        missing = [command for command in ("virsh", "qemu-img", "setfacl") if not shutil.which(command)]
+        missing = [command for command in ("virsh", "qemu-img", "setfacl", "xorriso") if not shutil.which(command)]
         if missing:
             return "Host tools needed: " + ", ".join(missing) + "."
         if not os.access("/dev/kvm", os.R_OK | os.W_OK):

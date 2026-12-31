@@ -1,0 +1,62 @@
+{
+  "case": "spec/assert-within",
+  "category": "spec",
+  "diagnostics": {
+    "log_records": [],
+    "stderr": "",
+    "stdout": "",
+    "warnings": []
+  },
+  "error": null,
+  "implementation": {
+    "loader_sources_sha256": "356b673f2e1e3fa06e1e2c9e20c0f2649455e0ca0651eeece25913f28c351655",
+    "name": "argus (Python)"
+  },
+  "input": {
+    "files": [
+      {
+        "path": "cases/spec/assert-within.test.yaml",
+        "sha256": "535f56fd394f3097fc640fedfbb500355499545ca44002aeae026a39cbda0cbf"
+      }
+    ]
+  },
+  "loader": "argus.engine.spec.load_spec",
+  "outcome": "loaded",
+  "schema": "argus-golden-config-v1",
+  "value": {
+    "adapter": "cli",
+    "collect": [],
+    "continue_on_failure": false,
+    "file_name": "assert-within.test.yaml",
+    "launch": "tool",
+    "name": "within beside a check",
+    "path": "<PROJECT>/.argus/assert-within.test.yaml",
+    "retries": 0,
+    "staging": [],
+    "steps": [
+      {
+        "assertion": "stdout_contains",
+        "class": "AssertStep",
+        "describe": "stdout_contains: 'ready' (within 20s)",
+        "expected": "ready",
+        "kind": "assert",
+        "within": 20.0
+      },
+      {
+        "assertion": "exit_code_is",
+        "class": "AssertStep",
+        "describe": "exit_code_is: 0 (within 0s)",
+        "expected": 0,
+        "kind": "assert",
+        "within": 0.0
+      },
+      {
+        "assertion": "stdout_contains",
+        "class": "AssertStep",
+        "describe": "stdout_contains: 'ready'",
+        "expected": "ready",
+        "kind": "assert"
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "case": "config/verdicts-not-a-mapping",
+  "category": "config",
+  "diagnostics": {
+    "log_records": [],
+    "stderr": "",
+    "stdout": "",
+    "warnings": []
+  },
+  "error": {
+    "category": "value_error",
+    "message": "verdicts must be a mapping, for example verdicts: {policy: strict}",
+    "module": "builtins",
+    "type": "ValueError"
+  },
+  "implementation": {
+    "loader_sources_sha256": "356b673f2e1e3fa06e1e2c9e20c0f2649455e0ca0651eeece25913f28c351655",
+    "name": "argus (Python)"
+  },
+  "input": {
+    "config_file": "present",
+    "env": {},
+    "files": [
+      {
+        "path": "cases/config/verdicts-not-a-mapping.yaml",
+        "sha256": "f1699b9d428d0aac1314ef9d1cc65a92b2b240634590dde2c8f04f8cf9d0e05d"
+      }
+    ],
+    "provider_argument": null
+  },
+  "loader": "argus.config.load_config",
+  "outcome": "error",
+  "schema": "argus-golden-config-v1",
+  "value": null
+}

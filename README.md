@@ -52,7 +52,9 @@ ExecutionEnvironment
 
 Use a **Capsule** for production, destructive, exploratory, or otherwise high-risk testing. Capsules execute inside disposable virtual machines and preserve the isolation boundary between Argus-driven input and the operator's desktop.
 
-Implemented Capsule providers:
+> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See the [issue register](docs/usability-issues.md#added-on-2026-12-31).
+
+Capsule providers in the code:
 
 | Provider | Host | Guest | Notes |
 |---|---|---|---|
@@ -232,6 +234,8 @@ steps:
   - assert:
       url_contains: "example.com"
   - "Click the first link"
+  - assert:
+      url_contains: "iana.org"
 
 teardown:
   - close
@@ -254,7 +258,37 @@ steps:
 
 Supported assertions include `text_visible`, `window_title_contains`, `element_exists`, `process_running`, `dialog_open`, `stdout_contains`, `stderr_contains`, `exit_code_is`, `url_contains`, and `page_title_contains`.
 
-**Exit codes:** `0` all pass · `1` failure · `2` error/crash
+### What a pass means
+
+The model that carries out a sentence also says whether it worked. Argus does not take its word for it:
+
+- **Proven:** one or more asserts directly after the sentence, and all of them held.
+- **Unproven:** nothing but the model's own report says the sentence worked.
+
+`verdicts.policy` in `.argus/config.yaml` decides what an unproven sentence does to the run:
+
+| Policy | A run with an unproven sentence |
+|---|---|
+| `strict` | Does not pass. It ends as an error, exit code 2, and says how many sentences are unproven. New projects start with this. |
+| `report` | Can still pass, and the unproven sentences are counted beside the result. |
+
+A project without the setting gets `report` with a warning until Argus 0.2.0, and `strict` from then on. Set it yourself to start earlier, or to keep `report`.
+
+A proven sentence is only as good as its assert, so assert what should have changed. In a command-line test, `process_running` and the window title say nothing about what the command did, so they prove no sentence, and `text_visible` looks only at what the command printed. A program that is missing or runs out of time counts as having printed nothing.
+
+### Waiting for the app
+
+An assert waits up to 5 seconds for its condition. `within` changes that, and `within: 0` looks exactly once:
+
+```yaml
+  - assert:
+      text_visible: "Export finished"
+      within: 60
+```
+
+A test does not start if one of its asserts could never work: no text to look for, an unknown `element_exists` field, `process_running` in quotes, or something the adapter can't see, such as program output in a browser test.
+
+**Exit codes:** `0` all pass · `1` failure · `2` error/crash, or unproven under `strict`
 
 ---
 
@@ -352,9 +386,9 @@ Reports are derived from canonical evidence rather than becoming the source of t
 
 ### Argus Fleet
 
-**Fleet execution plane implemented; Fleet operations/Observer remain the next layer.**
+**Building blocks implemented; not usable yet.**
 
-[Argus Fleet](docs/fleet.md) extends the existing Capsule boundary across physical machines without inventing a second Capsule abstraction. The implemented execution plane includes Node enrollment and identity, authenticated heartbeats/capabilities and clock assessment, durable placement and fencing, remote Capsule execution, and canonical ATES transport/reconciliation.
+[Argus Fleet](docs/fleet.md) extends the existing Capsule boundary across physical machines without inventing a second Capsule abstraction. Tested Python modules exist for Node enrollment and identity, authenticated heartbeats/capabilities and clock assessment, durable placement and fencing, Node execution, and canonical ATES transport/reconciliation. The network channel, the Control Center and Node programs, commands and screens do not exist yet, so no run can be started or watched on another PC.
 
 ```text
 Control Center
@@ -368,7 +402,7 @@ Control Center
                    -> aggregation / reports / audit
 ```
 
-Fleet deliberately preserves `ExecutionEnvironment -> Capsule -> Adapter`. Scheduler/queue operations, matrix execution, timelines/indexes, and the strictly read-only Fleet Observer are separate follow-on work rather than capabilities claimed by the current execution-plane implementation.
+Fleet deliberately preserves `ExecutionEnvironment -> Capsule -> Adapter`. Scheduler/queue operations, matrix execution, timelines/indexes, and the strictly read-only Fleet Observer are separate follow-on work.
 
 ---
 
@@ -429,7 +463,7 @@ PRs #8–#14 established the safety/execution foundation: policy-constrained loc
 
 PRs #15–#22 built ATES from its core evidence model through durable event/action boundaries, runtime evidence, privacy/protected artifacts, and the v0.1 transactional finalization/report/audit layer.
 
-PR #23 added the secure Fleet execution plane above the existing Capsule boundary: Node identity/enrollment, heartbeats and capabilities, placement/fencing, remote Capsule execution, and ATES transport.
+PR #23 added the secure Fleet execution plane above the existing Capsule boundary: Node identity/enrollment, heartbeats and capabilities, placement/fencing, remote Capsule execution, and ATES transport. These are tested modules; the network channel and the programs that use them do not exist yet.
 
 The next distributed layer is Fleet operations + the strictly read-only Observer experience, not a replacement for the execution/evidence authorities already implemented.
 

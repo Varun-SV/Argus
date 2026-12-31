@@ -15,6 +15,7 @@ from typing import Mapping, Optional
 
 import yaml
 
+from argus.engine.verdicts import check_policy
 from argus.providers import LLMProvider, create_provider
 from argus.secrets import ArgusSecretStore, SecretStoreError
 from argus.tokens import Budget, TokenTracker
@@ -52,6 +53,11 @@ providers:
 budgets:
   time_minutes: 10
   max_tokens: null
+
+# A plain-language step is proven only when an assert directly after it holds.
+verdicts:
+  policy: strict                # strict: a run with an unproven step does not pass
+                                # report: it can pass, and the unproven steps are counted
 
 # Execution location. "local" preserves normal host execution.
 execution:
@@ -183,6 +189,7 @@ class ArgusConfig:
     time_minutes: Optional[float] = 10.0
     max_tokens: Optional[int] = None
     raw: dict = field(default_factory=dict)
+    verdict_policy: Optional[str] = None  # None: the project has not chosen
 
     @property
     def argus_dir(self) -> Path:
@@ -437,18 +444,29 @@ def desktop_secret_scope(project_dir: Path) -> str:
     return f"secret://argus/desktop/{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:24]}/"
 
 
+def _stored_api_key(entry: dict, *, project_dir: Path, provider: str) -> str:
+    """The key the desktop app saved on this computer for this project, if there is one.
+
+    Settings files are shared, so a reference made in another folder or on another
+    computer is normal. It resolves to nothing here, and the project's usual key
+    variable applies.
+    """
+    ref = entry.get("api_key_ref")
+    if not isinstance(ref, str) or not ref.startswith(desktop_secret_scope(project_dir) + f"model/{provider}/"):
+        return ""
+    try:
+        return ArgusSecretStore().get(ref)
+    except (SecretStoreError, OSError, ValueError, TypeError):
+        return ""
+
+
 def _resolve_api_key(entry: dict, allow_generic_env: bool = True, *,
                      project_dir: Path, provider: str) -> str:
     if allow_generic_env and os.environ.get("ARGUS_API_KEY"):
         return os.environ["ARGUS_API_KEY"]
-    if entry.get("api_key_ref"):
-        ref = entry["api_key_ref"]
-        if not isinstance(ref, str) or not ref.startswith(desktop_secret_scope(project_dir) + f"model/{provider}/"):
-            return ""
-        try:
-            return ArgusSecretStore().get(ref)
-        except (SecretStoreError, OSError, ValueError, TypeError):
-            return ""
+    stored = _stored_api_key(entry, project_dir=project_dir, provider=provider)
+    if stored:
+        return stored
     if entry.get("api_key"):
         return str(entry["api_key"])
     env_name = entry.get("api_key_env")
@@ -554,6 +572,16 @@ def config_from_mapping(project_dir: Path, raw: dict, provider: Optional[str] = 
     budgets = raw.get("budgets") or {}
     time_minutes = budgets.get("time_minutes", 10)
     max_tokens = budgets.get("max_tokens")
+
+    verdicts_raw = raw.get("verdicts")
+    if verdicts_raw is None:
+        verdicts_raw = {}
+    if not isinstance(verdicts_raw, dict):
+        raise ValueError("verdicts must be a mapping, for example verdicts: {policy: strict}")
+    unknown = sorted(str(key) for key in set(verdicts_raw) - {"policy"})
+    if unknown:  # a misspelled policy must not silently count as "not chosen"
+        raise ValueError(f"verdicts has no setting {', '.join(unknown)}; only policy is supported")
+    verdict_policy = check_policy(verdicts_raw["policy"]) if "policy" in verdicts_raw else None
 
     kc_raw = raw.get("knowledge") or {}
     knowledge = KnowledgeConfig(
@@ -673,6 +701,7 @@ def config_from_mapping(project_dir: Path, raw: dict, provider: Optional[str] = 
         time_minutes=float(time_minutes) if time_minutes else None,
         max_tokens=int(max_tokens) if max_tokens else None,
         raw=raw,
+        verdict_policy=verdict_policy,
     )
 
 

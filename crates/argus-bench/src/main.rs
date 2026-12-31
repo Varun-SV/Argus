@@ -109,10 +109,10 @@ struct AttachArgs {
     #[arg(long = "name")]
     names: Vec<String>,
     /// How long to sample, e.g. 60s or 5m.
-    #[arg(long, value_parser = humantime::parse_duration)]
+    #[arg(long, value_parser = argus_bench::duration::parse_duration)]
     duration: Duration,
     /// Samples taken before this offset do not count towards peaks, e.g. 5s.
-    #[arg(long, value_parser = humantime::parse_duration, default_value = "0s")]
+    #[arg(long, value_parser = argus_bench::duration::parse_duration, default_value = "0s")]
     measure_after: Duration,
     #[command(flatten)]
     output: OutputArgs,

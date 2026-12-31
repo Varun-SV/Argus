@@ -143,7 +143,9 @@ def test_backend_rejects_invalid_install_before_vm(tmp_path, monkeypatch, change
     assert not list(tmp_path.glob("Argus-install-*"))
 
 
-def test_installer_is_quarantined_and_never_published(tmp_path):
+def test_installer_is_quarantined_and_never_published(tmp_path, monkeypatch):
+    # The runner stands in for Hyper-V, so the check of the host has to see Windows too.
+    monkeypatch.setattr("argus.provisioning.planner.platform.system", lambda: "Windows")
     definition = _definition(tmp_path)
     definition = replace(definition, installation=replace(definition.installation, edition="core"))
     seen = []

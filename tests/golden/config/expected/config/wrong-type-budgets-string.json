@@ -14,7 +14,7 @@
     "type": "AttributeError"
   },
   "implementation": {
-    "loader_sources_sha256": "91d825de6af207361ade693625451dba912658345ef1fe453386424488db5006",
+    "loader_sources_sha256": "356b673f2e1e3fa06e1e2c9e20c0f2649455e0ca0651eeece25913f28c351655",
     "name": "argus (Python)"
   },
   "input": {

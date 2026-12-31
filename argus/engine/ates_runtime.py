@@ -299,6 +299,9 @@ def _scripted_source_shape(spec: TestSpec) -> dict[str, object]:
                     "type": "assertion",
                     "assertion": _trusted_assertion_kind(step),
                     "expected": step.expected,
+                    # Present only when the test sets it, so that the commitment of
+                    # every test written without it stays the same.
+                    **({} if step.within is None else {"within": step.within}),
                 }
             )
         else:
