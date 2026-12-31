@@ -272,7 +272,7 @@ The model that carries out a sentence also says whether it worked. Argus does no
 
 A project without the setting gets `report` with a warning until Argus 0.2.0, and `strict` from then on. Set it yourself to start earlier, or to keep `report`.
 
-A proven sentence is only as good as its assert, so assert what should have changed. In a command-line test, `process_running` and the window title say nothing about what the command did, so they prove no sentence, and `text_visible` looks only at what the command printed. A program that is missing or runs out of time printed nothing.
+A proven sentence is only as good as its assert, so assert what should have changed. In a command-line test, `process_running` and the window title say nothing about what the command did, so they prove no sentence, and `text_visible` looks only at what the command printed. A program that is missing or runs out of time counts as having printed nothing.
 
 ### Waiting for the app
 
