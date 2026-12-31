@@ -8,6 +8,7 @@ This directory separates **implemented behavior** from **planned architecture** 
 
 - [Desktop app: project setup, chat, model configuration, and recovery](desktop-app.md)
 - [ISO-backed OS provisioning: supported contracts and native validation gates](os-environment-provisioning.md)
+- [What Argus is missing: comparison with other tools and ranked gaps](gap-analysis.md)
 
 ### Execution environments
 
@@ -26,8 +27,8 @@ Current providers:
 
 | Provider | Host | Guest | Status |
 |---|---|---|---|
-| Hyper-V | Windows | Windows | Implemented |
-| libvirt/QEMU/KVM | Linux | Linux | Implemented |
+| Hyper-V | Windows | Windows | Implemented for images you prepare; images built by Argus are blocked ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)); no recorded acceptance on a real host |
+| libvirt/QEMU/KVM | Linux | Linux | Implemented; no recorded acceptance on a real host |
 | `auto` | Windows or Linux | matching supported guest | Implemented |
 | Apple Virtualization | macOS | macOS | Not implemented |
 
@@ -61,7 +62,7 @@ These capabilities are implemented today. Failure Capsule retention should not b
 
 ## Next architecture
 
-Two specifications are being designed as the next layer above Capsules:
+These specifications describe the layers above Capsules. Each one states what is implemented:
 
 ### [ATES — Argus Test Evidence Specification](ates.md)
 
@@ -71,9 +72,15 @@ ATES is the **implemented canonical evidence authority** for Argus runs. ATES v0
 
 ### [Argus Fleet](fleet.md)
 
-Argus Fleet extends the existing Capsule boundary across physical machines. The current execution plane implements Node enrollment/identity, authenticated heartbeats and capability advertisements, clock assessment, durable placement/fencing, remote Capsule execution, and canonical ATES transport/reconciliation.
+Argus Fleet extends the existing Capsule boundary across physical machines. Modules for Node enrollment and identity, signed heartbeats and capability advertisements, clock assessment, durable placement and fencing, Node execution, and ATES transport are implemented and tested. The network channel, the Control Center and Node programs, commands and screens are not.
 
-**Status: Fleet execution plane implemented. Fleet operations and the strictly read-only Observer are follow-on work.**
+**Status: building blocks implemented; not usable yet. A first slice, a read-only view of runs on several PCs, is being built ([observed runs](fleet.md#observed-runs)).**
+
+### [Trusted verdicts](trusted-verdicts.md) and [recorded steps](recorded-steps.md)
+
+A plain-language step passes today when the model says so. Trusted verdicts requires an independent check, marks what was not proven, lets Argus show that a test can fail, treats application content as untrusted, and adds signed result packages. Recorded steps replays a proven step without the model.
+
+**Status: draft specifications for review; nothing implemented. The first part fixes a critical defect (ARG-14).**
 
 ### [Environment Matrix and adaptive VM test lab](environment-matrix.md)
 
@@ -93,7 +100,7 @@ The [reproduction results](reproduction-results.md) document confirmed defects, 
 
 Argus will be rebuilt as a Rust workspace with a Tauri 2 desktop app, keeping every existing capability ([parity inventory](rearchitecture/parity-inventory.md)), the PR #28 design, `pip install argus-app-testing` (native binaries in platform wheels plus the documented Python API) and the `.argus/`, ATES and Fleet formats. `argus serve` will use the same UI as the desktop app. The decision, the measurements behind it and the options considered are in [ADR-001](rearchitecture/tech-stack-decision.md). The stabilization issues above become acceptance gates of the new implementation. Linux hosts, adapters, Capsules and packaging are specified in the [Linux platform specification](rearchitecture/linux-platform.md). The first feature planned after the switch is Linux Capsules on Windows hosts through Hyper-V ([specification §17](rearchitecture/specification.md#17-first-feature-after-the-switch-linux-capsules-on-windows-hosts)). Protected bootstrap delivery on Hyper-V, which native Capsule acceptance needs, is an open design in [ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md); it must be decided before Capsule phase P6 starts. The operator's reconciliation decisions are recorded as [Amendment B](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions). Phase P0 status, including what remains blocked, is in the [P0 gate report](rearchitecture/p0-gate-report.md); the wheel layout is in the [P0 packaging findings](rearchitecture/p0-packaging-findings.md).
 
-**Status: accepted direction; specification draft for review. No runtime change yet. The Python release line remains the shipped product until the switch gate and receives only critical fixes: security vulnerabilities and defects that can produce a false pass or wrong verdict. The two fixes backported now are authentication for `argus serve` and the browser typing false success (ARG-06).**
+**Status: accepted direction; specification draft for review. No runtime change yet. The Python release line remains the shipped product until the switch gate and receives only critical fixes: security vulnerabilities and defects that can produce a false pass or wrong verdict. The two fixes backported now are authentication for `argus serve` and the browser typing false success (ARG-06). [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line) asks the operator whether new features may be built on the Python line first; it is proposed and not in force.**
 
 ### [Release engineering](releasing.md)
 
@@ -107,7 +114,7 @@ Argus CI now validates Windows, Linux, and macOS across x64/ARM64 where supporte
 Argus Control Center
         |
         v
-Argus Node Agent                     (Fleet execution plane)
+Argus Node Agent                     (Fleet; design, see fleet.md)
         |
         v
 ExecutionEnvironment

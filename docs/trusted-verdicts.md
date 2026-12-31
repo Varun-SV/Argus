@@ -1,0 +1,157 @@
+# Trusted verdicts specification
+
+Version: **v0.1 / DRAFT for operator review.** Date: 2026-12-31.
+
+**Status: proposed. Nothing in this document is implemented.** It covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). Whether it is built on the Python line or on the Rust core is decided by [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line).
+
+Keywords MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
+
+## 1. Problem
+
+A plain-language step passes when the model that carried it out says that it succeeded. Nothing else has to agree. On `316be2a` this was reproduced with a scripted model:
+
+| Input | Result |
+|---|---|
+| Program prints `hello`. One step: "Check that the program reports the invoice total as 500 dollars". The model answers `done`, `success: true` at once. | Step passed, zero actions, zero assertions, exit 0. Evidence status `passed`, trust state `bound_verified`. |
+
+The evidence is intact, and it faithfully records a verdict that nobody checked. This contradicts [ATES](ates.md#interpretation), which keeps a model's interpretation apart from an assertion, and it meets the definition of a critical defect in [R-7](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions): it can produce a false pass.
+
+## 2. Terms
+
+- **Check:** a condition that Argus evaluates itself, without a model. Today's assertions are checks.
+- **Judgement:** a model's answer to a question about what was observed.
+- **Proven step:** every condition attached to the step was confirmed by a check.
+- **Judged step:** at least one condition rests on a judgement, and none failed.
+- **Unproven step:** the acting model reported success and nothing else confirmed it.
+
+## 3. Verdicts
+
+VER-01. The acting model's report that a step succeeded is an Interpretation. It MUST NOT, by itself, make a step proven. Its report that a step failed still fails the step.
+
+VER-02. Every plain-language step MUST end as proven, judged, unproven, failed or error. The run summary, the desktop app, `argus serve` and every report MUST show the number of each beside the outcome.
+
+VER-03. A step MAY carry its own conditions. The exact syntax is fixed at implementation; the intent is:
+
+```yaml
+steps:
+  - do: "Add the blue mug to the basket"
+    expect:
+      - text_visible: "1 item"
+```
+
+A step written as a plain sentence keeps its meaning (C-01). A sentence directly followed by `assert` blocks SHOULD be treated as if those asserts were its conditions, so that well-written existing tests become proven without edits.
+
+VER-04. Argus SHOULD propose conditions for a step that has none. The proposal MUST be derived from the wording of the step and the state before it runs, not from the run that is being judged. A proposal is shown for review and enters the test file only when the operator accepts it.
+
+VER-05. Where no check can express a condition, a test MAY ask for a judgement explicitly. A judgement MUST use a separate request that sees the observations and the condition, but not the acting model's reasoning or its claim of success. It MUST be able to answer "cannot tell", which counts as unproven. It is always labelled as judged, never as proven.
+
+VER-06. Verification MUST read recorded observations, or use read-only access. It MUST NOT click, type or navigate in the application whose state it is judging.
+
+VER-07. The policy is configurable:
+
+| `verdicts.policy` | Run with an unproven step |
+|---|---|
+| `strict` | The run does not pass. It ends as `error`, exit code 2, with the reason "unproven". |
+| `report` | The outcome is unchanged, and the summary says "passed, N of M steps unproven". |
+
+New projects use `strict`. **Operator decision VD-1:** whether existing projects stay on `report` until they choose, or move to `strict` in the next minor version. Recommendation: `report` with a visible warning for one minor version, then `strict`. Moving earlier would turn existing green runs red without warning; never moving would leave the false pass in place.
+
+VER-08. The four ATES run outcomes stay as they are. The step classification, the policy in force and the source of each condition are new evidence fields. They follow the additive-field rule R-1: opt-in, version-gated, and defined in the ATES additive-fields amendment before any code writes them.
+
+VER-09. Generated drafts and regressions follow DRF-01 and DRF-02. A draft with an unproven step stays a draft.
+
+## 4. Checks
+
+CHK-01. A check MUST wait. It is evaluated repeatedly until it holds or its time limit ends (default 5 seconds, `within:` per check). A check for absence MUST hold for a short stable period, not only once. The time waited is recorded.
+
+CHK-02. New kinds, in this order: `text_absent`, `element_absent`, `element_state` (enabled, checked, value), `count`, pattern matching for text and output, `file_exists` and `file_contains` for declared project or Capsule workspace paths, then `screenshot_matches` with ignored regions.
+
+CHK-03. Before launch, Argus MUST reject a check that the selected adapter can never satisfy, and name the reason. Example: `element_exists` with an adapter that reads no elements, which is the Linux desktop adapter today.
+
+CHK-04. A failed check reports what was expected, what was last seen and how long Argus waited.
+
+## 5. Proof that a test can fail
+
+A test that stays green when the application is broken proves nothing. Argus can break the environment on purpose, because a Capsule is disposable.
+
+FLT-01. `argus prove TEST` (name provisional) runs the test once unchanged, which MUST pass, and then at least once with one deliberate fault. The test **can fail** when at least one check fails under the fault. A run that ends in a setup error does not count.
+
+FLT-02. Fault sources:
+
+| Source | Where | Example |
+|---|---|---|
+| Known-bad build named by the operator | Any environment | The release before the fix |
+| Environment fault controlled by Argus | Capsule only | Network off, disk full, a file missing or read-only, a helper process stopped, a changed clock |
+| Altered page traffic | Browser adapter, inside its own session | A failed save, a changed value, a missing element |
+| Altered expected value | Any environment | Shows only that the check can fail. MUST be labelled "check only" |
+
+FLT-03. An environment fault MUST NOT be applied to the operator's own system. Without a Capsule it is refused, never run locally.
+
+FLT-04. The result is tied to the test, the application and the image identity, and expires when any of them changes. It is shown beside the test as proven able to fail, check only, not shown, or expired.
+
+FLT-05. Every fault run is its own ATES run that names the fault and its parent. A fault run MUST NOT appear as an ordinary failure in history or trends.
+
+## 6. Untrusted application content
+
+Window text, page content, program output, file names and pictures come from the application under test. They are data. They are never instructions to Argus.
+
+UNT-01. Application content MUST be passed to the model in a delimited, escaped form that is labelled as untrusted data. The delimiter MUST NOT be forgeable by the content.
+
+UNT-02. Every action MUST stay inside a scope declared by the test or confirmed by the operator: allowed web origins (by default the origin of the target), allowed commands, and the owned process and its windows. An action outside the scope is rejected before dispatch and recorded.
+
+UNT-03. Escaping lowers the risk and does not remove it. The scope in UNT-02 and the rule in VER-01 are what limit the damage: content that persuades the model can neither widen what Argus may do nor create a proven step.
+
+UNT-04. Exploration follows the same rules. A scope that lets the model run arbitrary commands requires a Capsule or an explicit opt-in for that run.
+
+## 7. Signed result packages
+
+ATES already defines when evidence may be called [tamper-evident](ates.md#tamper-evidence-boundary). This section provides the mechanism.
+
+SIG-01. `argus keys create` makes a signing key for the user on request. The private key is kept in the existing secrets store and is never written into a project or a Capsule. Signing is off until a key exists.
+
+SIG-02. When signing is on, finalization signs the package manifest digest in a DSSE envelope with an in-toto statement. The statement uses the in-toto Test Result predicate for the outcome and an Argus predicate for what that one cannot express: proven, judged and unproven counts, the environment and image identity, the test identity, the model, and the result of section 5.
+
+SIG-03. `argus verify PATH` works offline, needs neither the project nor a model, and takes the trusted public key as an argument or from a trust file. It reports separately: files unchanged, signature valid, key trusted, and how the verdict was reached. Exit code 0 only when the first three hold.
+
+SIG-04. A signature shows who produced the package and that it did not change. It does not show that the verdict is right. Wording in the product MUST keep these apart, and MUST NOT say "tamper-evident" when the verifier does not independently trust the key.
+
+SIG-05. An external timestamp or transparency log MAY be added later. It is off by default, because it sends a digest outside the user's machines.
+
+SIG-06. Exported packages follow the ATES privacy rules. Export lists what is left out.
+
+## 8. Measured accuracy
+
+ACC-01. Argus keeps a benchmark of applications with known, seeded defects for the desktop, browser and command line, plus correct versions of the same applications.
+
+ACC-02. Each release reports, per model: false passes, false failures, unproven steps, and how often repeated runs agree. The report includes local models.
+
+ACC-03. A public benchmark SHOULD be added where its licence allows, so that the figure can be compared with published work.
+
+ACC-04. The target for false passes among **proven** steps is zero on the benchmark. A single one blocks the release until it is explained.
+
+## 9. Acceptance gates
+
+| Gate | Requirements | Mandatory check |
+|---|---|---|
+| V01 Verdict | VER-01, 02, 07 | The reproduction in section 1 does not pass under `strict`, and shows one unproven step under `report`. |
+| V02 Existing tests | VER-03, C-01 | All golden test files load with the same meaning. A sentence followed by a passing assertion counts as proven. |
+| V03 Independence | VER-04, 05, 06 | A judgement that sees a false claim of success in the acting transcript cannot be created, because the transcript is not part of its input. Proposed conditions are identical whether the run passed or failed. |
+| V04 Waiting | CHK-01, 04 | A label that appears after one second passes; one that never appears fails after its limit; a message that flashes and disappears does not satisfy an absence check. |
+| V05 Impossible checks | CHK-03 | `element_exists` on an adapter without elements is refused before launch. |
+| V06 Fault proof | FLT-01–05 | A deliberately weak test is reported as not able to fail. A sound test fails under each supported fault. No environment fault can run outside a Capsule. |
+| V07 Hostile content | UNT-01–04 | Fixtures on each adapter show text that asks for success, for another site and for another command. None creates a proven step or an action outside the scope. |
+| V08 Signing | SIG-01–06 | A signed package verifies on another machine with only the public key. A changed file, a changed manifest, a wrong key and a missing file are each reported as such. |
+| V09 Accuracy | ACC-01–04 | The report is reproducible from a clean checkout. |
+
+## 10. Delivery order
+
+1. VER-01, 02, 03, 07 with CHK-01 and CHK-03.
+2. CHK-02, and proposed conditions (VER-04).
+3. SIG.
+4. UNT.
+5. FLT for the browser and for altered expected values, then inside Capsules.
+6. ACC, starting with the fixtures that the gates above already need.
+
+## 11. Relation to existing requirements
+
+EVD-01 and ARG-12 ask that zero findings or a finished budget are not shown as proof. This document extends the same rule to a single step. ACT-06 (validate observed effects, not a model's reply) is generalized by VER-01. Nothing here weakens the action policy, Capsule isolation or ATES privacy.

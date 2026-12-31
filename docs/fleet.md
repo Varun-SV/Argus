@@ -1,6 +1,15 @@
 # Argus Fleet — Distributed Capsule Execution and Observation
 
-> **Status:** design specification. Argus Fleet is not yet implemented.
+> **Status (2026-12-31, `main` at `316be2a`): building blocks implemented, no usable Fleet yet.** This page is the design. The table says which parts exist.
+
+| Part | State on `main` |
+|---|---|
+| Node identity, enrollment, heartbeats, clock assessment, placement and fencing, Node admission, Node execution, ATES transport | Implemented as Python modules with tests (`argus/fleet`, PR #23) |
+| Network channel between Control Center and Node | Not implemented. The modules create and check signed messages; nothing sends them |
+| Runnable Control Center and Node Agent, commands, screens | Not implemented |
+| PR #23 acceptance gate with two real Nodes ([roadmap](consolidated-roadmap.md#pr-23--fleet-execution-plane)) | Not shown |
+| Read-only Observer, [observed runs](#observed-runs), first live view | Being built on branch `feat/fleet-observer`; not merged |
+| Scheduler and queue, matrix, timeline, artifact index | Not started |
 
 Argus Fleet extends the existing `ExecutionEnvironment` and Capsule architecture across multiple physical hosts on the same network (and later across routed/private networks or cloud infrastructure).
 
@@ -225,6 +234,50 @@ The viewer should not send mouse or keyboard input to the guest.
 
 Argus may optionally overlay the **target selected by the agent** or show the normalized action alongside the screen. That is preferable to giving the viewer an interactive cursor.
 
+## Observed runs
+
+> **Proposed (2026-12-31).** Design of the first usable slice, taken from the work on `feat/fleet-observer`. It is not part of `main`.
+
+Everything else on this page describes runs that the Control Center placed. People also start tests themselves, at the PC in front of them, and want to see those from one place. Such a run has no `session_request_id`, placement generation or Capsule image digest, and must not be given invented ones.
+
+An **observed run** is started locally on a Node and reported read-only.
+
+- OBS-01. It carries the origin `node-local` and the Node identity. It MUST NOT be presented as a Fleet placement, and it gives the Control Center no authority over the run: no start, stop, retry or change.
+- OBS-02. Its ATES events are mirrored one for one, with the producer's identity, sequence and `occurred_at` unchanged. The run's own PC keeps the canonical evidence.
+- OBS-03. Losing the connection never affects the run. Missing events are sent after reconnecting, and a gap is shown as a gap.
+- OBS-04. Each PC chooses, on that PC, how much it shares:
+
+| Level | Shared |
+|---|---|
+| `progress` (default) | Test file name, step kinds and counts, statuses, finding severities, with the same redaction as ATES |
+| `details` | Also step text, target, finding titles, error text and live pictures |
+
+- OBS-05. The extra details travel beside the evidence and MUST NOT be written into it. ATES redaction is the same at both levels.
+- OBS-06. The view shows which level a PC uses, so that a missing detail is not read as a missing event.
+- OBS-07. Pictures are sent only for Capsule runs and for the browser adapter's own page. A desktop test that runs directly on a PC never sends pictures, because that would show the host desktop.
+- OBS-08. The first live view sends about one reduced picture a second. Only the newest is kept, and it is deleted when the run ends.
+
+### Monitoring protocol
+
+Monitoring uses the additional identifier `argus-fleet-monitor-v1`. No existing `argus-fleet-*-v1` message changes, so the golden fixtures stay valid.
+
+- The connection uses TLS with a pinned certificate. The Node proves its identity by signing a single-use challenge with its enrolled key and receives a short-lived session token that is kept in memory only. Heartbeats and clock probes stay individually signed.
+- A PC's display name travels in a separate profile message, because the heartbeat format has no field for it.
+- The Control Center keeps a bounded number of heartbeats per Node (first version: the newest 500).
+- The Observer interface answers read requests only, opens its databases read-only, listens on the local machine only, and has its own access token for each start.
+
+### Join code
+
+For a person adding a PC, the address, port, certificate fingerprint and bootstrap credential are combined into one **join code** that can be pasted. It is short-lived and single-use. It contains the bootstrap secret, so every rule for enrollment credentials applies to it, including that it is never accepted as a command-line argument.
+
+### Acceptance for this slice
+
+1. Two real PCs join one Control Center and show runs started locally on each, live.
+2. Pulling the network cable during a run changes nothing in that run. After reconnecting, the Control Center holds the same events.
+3. No request with the Observer's token can change anything.
+4. A PC on `progress` sends no step text, target or picture, checked on the wire.
+5. A desktop run outside a Capsule sends no picture at either level.
+
 ## Screen transport
 
 The exact screen transport is intentionally not fixed in this initial design.
@@ -259,7 +312,7 @@ A conceptual flow:
 ```text
 1. Administrator creates a short-lived, single-use enrollment credential scoped to the intended Control Center.
 2. Node generates its keypair and stable enrollment_request_id.
-3. Administrator starts `argus-node join <control-center>` without placing the credential in argv.
+3. Administrator starts the join on the Node (a [join code](#join-code) or the separate address and credential) without placing the credential in argv.
 4. Node authenticates the Control Center before releasing the enrollment credential.
 5. The credential is supplied through a protected input path such as hidden stdin,
    restricted file descriptor/file, or OS credential mechanism.
@@ -695,6 +748,8 @@ Future discard/export workflows should use explicit privileged Control Center op
 
 ## Initial implementation sequence
 
+Position on 2026-12-31: steps 1 and 4 exist as modules, step 5 and 7 exist as modules without a channel, and the proposed first slice covers the runnable parts of steps 2, 3, 8 and 9 for observed runs. Starting runs from the Control Center needs the channel for step 5 and then step 10.
+
 Recommended order:
 
 1. define Node identity/capability models, Node key ownership, enrollment request IDs, bootstrap credential semantics, acknowledgment-persistent enrollment recovery, and immutable image identity metadata;
@@ -719,7 +774,7 @@ Today:
 Runner -> ExecutionEnvironment -> Local or Capsule -> Adapter
 ```
 
-Planned Fleet:
+Target architecture, for runs that the Control Center places:
 
 ```text
 Control Center

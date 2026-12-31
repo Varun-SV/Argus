@@ -1,6 +1,6 @@
 # Argus re-architecture specification (Rust + Tauri 2)
 
-Version: **v0.2 / DRAFT for operator review** (Amendment B recorded in §18). Date: 2026-10-07.
+Version: **v0.2 / DRAFT for operator review** (Amendment B recorded in §18; Amendment C **proposed** in §19, not in force). Date: 2026-10-07, last changed 2026-12-31.
 
 Decision record: [ADR-001](tech-stack-decision.md). Open design: [ADR-002, Hyper-V protected bootstrap delivery](adr-002-hyperv-protected-bootstrap.md). Reconciliation decisions: [Amendment B](#18-amendment-b--reconciliation-decisions). Functional checklist: [parity inventory](parity-inventory.md). Linux contract: [Linux platform specification](linux-platform.md). Stabilization requirements carried into this work: [stabilization specification](../stabilization-spec.md) and [issue register](../usability-issues.md).
 
@@ -412,3 +412,50 @@ Date: 2026-10-07. The operator (the repository owner) approved all seven recomme
 | E-2 | Browser discovery order stated for Windows and macOS; the Linux order is defined in the Linux platform specification. | §6.2; [Linux platform §4](linux-platform.md#4-cli-and-browser-on-linux) |
 | E-3 | The desktop bridge has 36 public methods, not 34: `read_test` and `live_stats` are kept for API parity although the UI does not call them at `8e7ebe5`. | [Parity inventory §11](parity-inventory.md#11-desktop-app-pr-28-design) |
 | E-4 | The Windows 10 test host SHOULD be the oldest Windows 10 release still under Microsoft support at P0 start; LTSB/LTSC 2016 (1607) support is expected to end in October 2026 and MUST be re-checked then. The minimum supported OS is unchanged. | §11 |
+
+## 19. Amendment C — PROPOSED: new features on the Python line
+
+Date: 2026-12-31. **Status: proposed. It has no effect until the operator chooses.** Until then R-7 stays in force as written in §18.
+
+### 19.1 Why a decision is needed
+
+- Amendment B froze the Python line to critical fixes and placed Capsules in P6, Fleet in P7, and the Environment Matrix after the switch.
+- P0 has not passed its gate ([gate report](p0-gate-report.md)): the Windows baselines are still missing. The Rust workspace has about 4,500 lines, none of them product features. The Python package has about 47,500.
+- The operator has since asked for work that this plan puts last: monitoring several PCs, Capsules that work end to end, and every setting reachable from the command line or the desktop app. Two Python branches for it were started on 2026-12-31, before this question was put to the operator.
+- The [gap analysis](../gap-analysis.md) adds features that no plan contained: [trusted verdicts](../trusted-verdicts.md) and [recorded steps](../recorded-steps.md).
+
+GAP-01 (a pass that nothing confirmed) needs no decision. It is a critical fix under R-7, because it can produce a false pass.
+
+### 19.2 Options
+
+| | C-1. Python first, for a fixed list **(recommended)** | C-2. Keep the freeze, Rust first | C-3. Stay on Python, end the rewrite |
+|---|---|---|---|
+| New features | Built now, on the Python line | Several PCs at P7, matrix after P8 | Built now |
+| Work done twice | Yes: every feature on the list is ported later | No | No |
+| Rust switch | Later than planned. P0 is closed when the Windows baselines exist, and P1 starts when the list is finished | As planned | Cancelled |
+| Resource use | Unchanged until the switch | Improves at the switch | Unchanged for good. In the measured browser run Python was 57 MB and the Node driver 84 MB of 504 MB |
+| Main risk | Two moving targets, if the list is not kept closed | The features the operator asked for wait for most of a 47,500-line port | The memory, start-up and packaging goals of ADR-001 are given up |
+| Branches started on 2026-12-31 | Can merge | Stay unmerged as references for P6 and P7 | Can merge |
+
+**Recommendation: C-1.** What would set Argus apart is behaviour, not language, and it can be shown sooner on the code that works today. C-2 is the better choice if low resource use matters more than new abilities in the near term.
+
+### 19.3 Rules if C-1 is chosen
+
+R-8. The Python line accepts new features from this closed list, in addition to critical fixes: GAP-02 to GAP-10, GAP-12 and GAP-16 to GAP-18 of the [gap analysis](../gap-analysis.md), and the fixes for ARG-15 to ARG-18. The other gaps wait for the Rust core. A change to the list is an operator decision.
+
+R-9. Each feature is written so that it can be ported once:
+
+- its files, messages and evidence fields are specified in `docs/` before it merges;
+- golden fixtures are exported in the same pull request, by the method used in P0;
+- its behaviour is covered by conformance cases that use the public interfaces;
+- it gets a row in the [parity inventory](parity-inventory.md).
+
+R-10. Existing contracts do not change: C-01 to C-07, all `argus-fleet-*-v1` messages, and the ATES additive-field rule R-1. Where a feature needs an evidence field, the ATES additive-fields amendment is written first. It moves forward from P2 for this purpose.
+
+R-11. Capsule work on the Python line does not open the Hyper-V guard. [ADR-002](adr-002-hyperv-protected-bootstrap.md) and CAP-07 apply unchanged.
+
+R-12. The phase order P1–P9 and all gates stay. P4 gains trusted verdicts and recorded steps, P5 the monitoring screens, and P7 `argus-fleet-monitor-v1`. The Environment Matrix may start on the Python line only after its other prerequisites are met: A01–A12, A16, and working Capsules.
+
+### 19.4 What the other choices change
+
+With C-2, `docs/trusted-verdicts.md` (except the critical fix), `docs/recorded-steps.md` and the observed-run part of `docs/fleet.md` become scope of P2 to P7. With C-3, ADR-001 is superseded by a new decision record, and §§1–17 become history.

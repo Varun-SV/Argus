@@ -1,6 +1,28 @@
 # Consolidated Argus roadmap after ATES artifact capture
 
-Status: implementation roadmap after merged PR #21.
+Status: implementation roadmap after merged PR #21. Position updated 2026-12-31.
+
+## Position on 2026-12-31
+
+| Item | State |
+|---|---|
+| PR #22, ATES v0.1 | Merged. The evidence profiles and manifest signing described in the ATES specification are not part of it ([status](ates.md)) |
+| PR #23, Fleet execution plane | Merged as modules. Its acceptance gate is **not met**: there is no network channel and no Control Center or Node program, so two real Nodes cannot enroll or run anything |
+| PR #24, Fleet operations | Not started under that name. Groups A and B, limited to [observed runs](fleet.md#observed-runs), are being built on `feat/fleet-observer`. Groups C and D wait |
+| Later plans | [Rust re-architecture](rearchitecture/specification.md): P0 open. [Environment Matrix](environment-matrix.md): not started |
+
+The working title "PR #24" below is not pull request #24 on GitHub, which is the packaging change.
+
+### Proposed order of work
+
+From the [gap analysis](gap-analysis.md#6-proposed-order-of-work). Steps 2 to 6 depend on the open decision in [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line); step 1 does not, because it corrects wrong verdicts (R-7) and reviews work that is already written.
+
+1. A pass that is confirmed, checks that wait, and the open fixes (GAP-01, 04, 18).
+2. Capsules that start reliably, and one view of several PCs (GAP-02, 03).
+3. Signed results and replay without the model (GAP-05, 06).
+4. Proof that a test can fail, and untrusted application content (GAP-07, 08).
+5. CI and coding agents, and a published accuracy figure (GAP-12, 17).
+6. Runs started on other PCs, the matrix, and Linux Capsules on Windows (GAP-09, 10, 20).
 
 The earlier roadmap split the remaining ATES and Fleet work across PRs #22–#34. That sequencing was useful while the evidence model, durable store, runtime lifecycle, action reconciliation, privacy boundary, and artifact boundary were still being established independently. Those foundations are now merged.
 

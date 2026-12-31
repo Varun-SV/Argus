@@ -1,6 +1,6 @@
 # Argus usability and configuration issue register
 
-Date: 2026-10-07. Status: draft for operator review.
+Date: 2026-10-07, last changed 2026-12-31. Status: draft for operator review.
 
 This register supplements PR #29's Environment Matrix plan. It records existing functionality that must become dependable before multiplying executions across environments. It does not declare the matrix implemented or authorize a runtime change.
 
@@ -36,6 +36,29 @@ This register supplements PR #29's Environment Matrix plan. It records existing 
 | ARG-12 | P2 | Successful plumbing or a budget ending without findings can be mistaken for successful functional coverage. | Initial no-action fixture probes finalized as pass with zero dispatched actions; subsequent one-action probes were deliberately cancelled. Saved reports include setup errors, failures and cancellations. | Present outcome, completed actions, assertions and termination reason separately; do not infer that an untested feature passed. |
 | ARG-13 | P1 | Browser cleanup discards the Playwright driver without stopping it, preventing serial launches on the same thread. | Unmodified adapter first launch/close succeeds; second launch fails because the Sync API is inside an active asyncio loop. Returned Playwright has `stop()`, no `__exit__`; explicit owned-driver stop restores launching. | Stop the owned driver completely; make close idempotent and clean partial launches without hiding teardown failures. |
 | SEC-1 | P1 | `argus serve` accepts unauthenticated requests, including `POST /api/roam/start`, and the README documents `argus serve --host 0.0.0.0`. | Identified during the PR #29 specification review (code at `8e7ebe5`): `argus/serve/app.py` registers `/api/roam/*` with no authentication, Origin or Host check; the default bind is already `127.0.0.1` (`argus/cli.py`). Not reported by the operator. | Per-launch access token, `Origin`/`Host` checks, loopback guard and `--allow-remote` ([specification §8](rearchitecture/specification.md#8-argus-serve-uses-the-same-ui), R-3). Backported to the Python line under R-7; delivered in the Rust line at P5. |
+
+### Added on 2026-12-31
+
+Found while checking the documents against `main` at `316be2a` for the [gap analysis](gap-analysis.md). Reproduced with a scripted model and owned fixtures on Linux.
+
+| ID | Priority | Area and observed problem | Evidence / confidence | Required outcome |
+|---|---|---|---|---|
+| ARG-14 | P1, **critical under R-7** | A plain-language step passes on the model's own report. | Program prints `hello`; step asks for a total of 500; scripted model answers `done`, `success: true`. Result: pass, exit 0, zero actions, zero assertions, evidence `passed` / `bound_verified`. Code: `_run_nl_step` in `argus/engine/runner_impl.py`. | [VER-01 to VER-07](trusted-verdicts.md#3-verdicts), gate V01. |
+| ARG-15 | P1 | Assertions look once and do not wait. | A label that appears one second after launch fails `text_visible`. Code: `check_assertion`. | [CHK-01](trusted-verdicts.md#4-checks), gate V04. |
+| ARG-16 | P1 | The Linux desktop adapter reads no elements, but element assertions are accepted. `element_exists` can never pass there. | `_get_elements` in `argus/adapters/linux_gui.py` returns an empty list. | Refuse before launch (CHK-03). Elements through AT-SPI ([Linux platform §3.3](rearchitecture/linux-platform.md#33-semantic-elements-through-at-spi-new-optional)). |
+| ARG-17 | P2 | The JUnit report has one test case named after the run identifier. It does not contain the name of the test, and there is no report for a whole `argus run`. | Report of the ARG-14 reproduction. | Test and suite names, one combined file, without exposing redacted text. |
+| ARG-18 | P1 | Application content reaches the model without being marked as untrusted, and actions have no declared scope. | `observation_prompt` in `argus/engine/agent.py` inserts element text as is. | [UNT-01 to UNT-04](trusted-verdicts.md#6-untrusted-application-content), gate V07. |
+
+### State of the earlier items on 2026-12-31
+
+| Item | State |
+|---|---|
+| SEC-1, ARG-06 | Fixed on `main` (PR #31, PR #30) |
+| ARG-04, local half | Written, not merged: PR #38 with its follow-up PR #41. The Capsule half is open |
+| ARG-05, exit classification for interactive sessions | Written, not merged: PR #38 and PR #41. Generated regressions still use `desktop-gui` |
+| ARG-13 | Written, not merged: PR #35 |
+| ARG-02 | In progress on the Capsule work started 2026-12-31 |
+| Others | Open. PR #35 and code that is not yet on GitHub may cover parts of ARG-01 and ARG-10; to be checked when they are reviewed |
 
 ## Reproduction status and follow-up
 

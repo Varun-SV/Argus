@@ -1,0 +1,126 @@
+# What Argus is missing: comparison and ranked gaps
+
+Date: 2026-12-31. Source examined: `main` at `316be2a` (v0.1.8), plus the open pull requests #34–#41.
+
+**Status: research record and proposed order of work. It does not claim that anything below is implemented, and it does not change a recorded decision.**
+
+The operator's goal is an Argus that has no equivalent. This page compares what Argus does today with the products, open-source tools and papers that do the same jobs, and ranks what is missing. The requirements that follow from it are in [trusted verdicts](trusted-verdicts.md), [recorded steps](recorded-steps.md), [Fleet](fleet.md) and [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line).
+
+## 1. Result
+
+- **No single part of Argus is unique today.** Plain-language tests, throwaway VMs, many machines and signed evidence each exist elsewhere, often in a more finished form.
+- **No product or project read for this page joins them.** None combined: desktop, browser and command line in one test format; a fresh VM per run on the user's own PCs; one live view across those PCs; a pass that is backed by an independent check; and a result package that a third party can verify offline.
+- **The part nobody was found to offer in a finished product is the trustworthy pass.** Research shows that AI testers often declare success wrongly (section 4). Argus has the same defect (GAP-01). Fixing it, and then proving that a test can fail (GAP-07), is what would set Argus apart. Watching several PCs and working Capsules are needed to compete, but others already have both.
+
+"None found" is a statement about the pages listed in section 7, read on the date above. It is not proof that nothing exists.
+
+## 2. What Argus does today, checked in the code
+
+| Area | What the documents say | What the code does |
+|---|---|---|
+| Verdict of a plain-language step | The website says the model "gets no vote" in verification. [ATES](ates.md#non-goals) says a model's interpretation is not equivalent to an observed fact. | A step passes when the model replies `done` with `success: true` (`argus/engine/runner_impl.py`, `_run_nl_step`). Reproduced: a program that prints `hello`, one step asking for a total of 500, no assertion, no action. Result: pass, exit 0, evidence `passed` and `bound_verified`. |
+| Assertions | "Executed deterministically" | True, but each one looks once and does not wait (`check_assertion`). Text that appears one second after launch fails. Ten kinds; none for absence, patterns, values, counts, files or pictures. |
+| Fleet | `docs/fleet.md`: "not yet implemented". README, website, `docs/README.md`: "execution plane implemented". | Neither is right. Identity, enrollment, heartbeats, placement, Node execution and evidence transport exist as tested Python modules (`argus/fleet`, about 4,500 lines). There is no network code, no Control Center or Node program, no command and no screen. The PR #23 acceptance gate has not been shown on two real machines. |
+| ATES | `docs/ates.md`: "not yet implemented by the Argus runtime" | Implemented for `run` and `roam`: events, privacy, artifacts, finalization, manifests, and JSON, Markdown, HTML and JUnit reports per run. Not implemented: evidence profiles and signing of manifests. The JUnit file names the run identifier, not the test. |
+| Capsules | "Implemented" for Hyper-V and libvirt | The code is there and fails closed. Setup needs a hand-made guest image and certificate; blockers appear one at a time; images built by Argus cannot start on Hyper-V ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)). No recorded acceptance on a real host. |
+| Desktop testing on Linux | Listed as supported | Pictures and coordinates only. No elements are read, so `element_exists` can never pass and `text_visible` sees only the window title. |
+| Desktop testing on macOS | macOS installers are published | The desktop adapter stops with "macOS support is on the roadmap". Browser and command line only. |
+| Repeat runs | – | Every plain-language step calls the model again on every run. Nothing is recorded for replay. |
+| Settings | – | 6 of 84 settings can be changed from the command line or the desktop app on `main` (audit of 2026-12-11). PR #35 adds 23 to the desktop app. |
+
+## 3. Comparison
+
+"Not found" means that the page read does not mention it.
+
+| | Desktop, browser and command line | Fresh machine per run, on your own PCs | Many machines, watched live | Repeat without the model | How a pass is decided | Signed evidence | Self-hosted |
+|---|---|---|---|---|---|---|---|
+| **Argus today** | Windows and Linux desktop (Linux without elements), Chromium, commands | Coded; not shown on a real host | Modules only | No | Model's word, or an assertion | Hashes only | Yes, MIT |
+| **AskUI** | Desktop, web, mobile, embedded | Not found | Yes: device fleets, live run streaming | Prompt caching only | Agent compares with the expected result; two attempts per step | Not found; plain files | Yes, commercial, offline option |
+| **Autify Aximo** | Web, mobile, Windows and macOS | Not found | Not found | Yes: records Playwright code | Agent compares with the expected result | Not found | Not found |
+| **testRigor** | Web, mobile, Windows | No: a Windows PC you prepare | Not found | Not stated | Plain-English checks | Not found | Not found |
+| **Midscene.js** | Web, mobile, desktop on three systems | Not found | Concurrency settings | Yes: planning and locator cache | Model assertions and waits | Not found | Yes, MIT |
+| **Momentic** | Web and mobile | Not found | Not stated | Yes: step cache | Element checks poll; AI checks never cached | Not found | Not found |
+| **openQA** | Whole operating systems, screen and serial console | Yes: a VM per job | Yes: workers on many hosts, web interface, video | Scripted | Screenshot matches and scripts | Not found | Yes, GPLv2 |
+| **sandbox-mcp** | Windows apps, driven by another agent | Yes: Windows Sandbox, one at a time | No | No | Left to the agent | Audit log, unsigned | Yes, MIT |
+| **App Sandbox** | Not a test tool | Windows and Ubuntu VMs built unattended from an ISO | Several VMs on one PC | – | – | – | Yes, MIT |
+| **Cua** | Not a test tool; drives desktops on three systems | Ephemeral Linux and macOS sandboxes | Own computers and cloud, live streams | – | Benchmarks only | Not found | Yes |
+| **TestMu Embody** | Linux and macOS desktops, phones | Hosted; wiped after each lease | Not found | No | Left to the agent | Not found | No |
+| **UFO³ Galaxy** | Windows, Linux, Android; a task agent, not a tester | No | Yes: one task across devices | No | – | Not found | Yes |
+| **Devin, Cursor cloud agents** | Their own code changes | Hosted VM (Cursor also on own machines) | Not found | No | A person watches the video | Not found | Partly |
+| **Chainloop, JFrog Evidence** | Not test tools | – | – | – | Take results from other tools | Yes: signed attestations | Yes / commercial |
+| **NovaFabric** (paper) | Any agent run | – | – | Partly | Does not judge whether the verdict is right | Yes: signature, timestamp, witnessed log | Yes, Apache-2.0 |
+
+The closest single rival is **AskUI**: plain-language tests on desktop, web and mobile, on a fleet, with live streaming and an offline option. The closest open-source system for the machine side is **openQA**: a fresh VM per job, many worker hosts, a test matrix and video. It needs scripts and reference pictures, and the pages read do not cover Windows applications.
+
+## 4. What the research says about AI verdicts
+
+| Finding | Source |
+|---|---|
+| The best of two web test agents gave a correct verdict in about 60% of 113 manual test cases. | Chevrot et al., arXiv 2504.01495 |
+| Plain-language tests run by a model are unsound by nature. Of eight local models, only one (70B) stayed above the authors' quality threshold. | Salva and Taguelmimt, arXiv 2509.19136 |
+| Agents claimed success in 45–48% of their failures in two of three tau2-bench domains. No model judge scored above 0.65 AUROC at detecting it there. | Advani, arXiv 2606.09863 |
+| Earlier automatic judges accepted at least 22–45% of failed runs. Writing the criteria from the task alone, before seeing the run, was one of four principles that brought this to about 1–8%. | Rosset et al., arXiv 2604.06240 |
+| Turning the specification into explicit conditions before and after each step gave 96% precision and 96% recall on seeded web defects. | WebTestPilot, arXiv 2602.11724 |
+| Checking with program access as well as the screen, and abstaining when evidence is missing, lowered false acceptance. | VeriCUA, arXiv 2610.40578 |
+| Looking at the live application to check it can change the state being checked. | Long and Zhang, NeurIPS 2026 workshop |
+| Exploring agents miss defects because they pursue the task and blame themselves. The best system reached an F1 of 48.9%. | GUITester, arXiv 2601.04500 |
+| Text placed on the screen redirected computer-use agents in 10–83% of end-to-end attacks, depending on the model. | RedTeamCUA, arXiv 2505.21936 |
+
+Two web tools already ask whether a test can fail by breaking the application on purpose: Mutek, and the method described by TestChimp for Playwright. Neither covers desktop applications or command-line programs.
+
+## 5. Ranked gaps
+
+Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on a real virtualization host.
+
+| Rank | ID | Missing | Why it matters | Who has it | Size | Depends on |
+|---:|---|---|---|---|---|---|
+| 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. | Research only (WebTestPilot, VeriCUA) | S for the outcome, M with proposed checks | – |
+| 2 | GAP-02 | **Capsules that start reliably**: one setup path, all blockers shown at once, commands to list and clean up | The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L (in progress) | ADR-002 decision; a Windows host |
+| 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L (in progress) | – |
+| 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Today's checks fail on any application that loads data, which pushes authors back to GAP-01. | Momentic, Playwright, Midscene | S | – |
+| 5 | GAP-05 | **Signed result package and `argus verify`** ([SIG](trusted-verdicts.md#7-signed-result-packages)) | Lets another person check a result without trusting the PC that made it. | Chainloop, JFrog, NovaFabric; none for GUI test verdicts | M | GAP-01 |
+| 6 | GAP-06 | **Replay of recorded steps without the model** ([recorded steps](recorded-steps.md)) | Lower cost, faster runs, the same path each time, and runs with no model available. | Momentic, Autify, Midscene, Playwright agents | M | GAP-01, 04 |
+| 7 | GAP-07 | **Proof that a test can fail** ([FLT](trusted-verdicts.md#5-proof-that-a-test-can-fail)) | Shows that a green result means something. Capsules let Argus break the environment safely, which web-only tools cannot do for desktop applications. | Mutek, for web only | M; L inside Capsules | GAP-01, 06; 02 for desktop |
+| 8 | GAP-08 | **Text on the screen cannot give Argus orders** ([UNT](trusted-verdicts.md#6-untrusted-application-content)) | The application under test is untrusted input to a model that can act. | Not found in the test tools read | M | GAP-01 |
+| 9 | GAP-09 | **Start and queue runs on other PCs** | Turns watching into using them. | openQA, Qate, Selenium Grid | L | GAP-02, 03 |
+| 10 | GAP-10 | **One test across many systems** ([matrix](environment-matrix.md)) | "Works on Windows 11, fails on Ubuntu" in one table. | openQA | L | GAP-02, 09 |
+| 11 | GAP-11 | **Elements on the Linux desktop; any desktop testing on macOS** | Linux desktop checks cannot work today, and macOS users get an installer without desktop testing. | AskUI, Midscene, Cua Driver | M (Linux), L (macOS) | – |
+| 12 | GAP-12 | **A door for CI and coding agents**: suite-level JUnit with test names, a GitHub Action, an MCP server | Coding agents now test their own work. Argus can be the independent checker they call. | sandbox-mcp, TestMu Embody, openQA (read-only) | S–M | GAP-01 |
+| 13 | GAP-13 | **Test files that scale**: variables, data tables, shared steps, saved sign-in, tags, parallel runs | One file per case does not hold beyond a few dozen tests. | AskUI (CSV), Midscene (hooks, concurrency) | M | – |
+| 14 | GAP-14 | **Exploration that reports real defects**: repeat a finding before reporting it, separate an application fault from an agent mistake, keep the Capsule | Free-roam is the feature people notice first. Findings are one model's opinion, and generated regressions always target `desktop-gui` (ARG-05, ARG-11). | GUITester (research) | M | GAP-02 to keep the Capsule |
+| 15 | GAP-15 | **A visual record of each run** | Rivals show a video or a picture per step. Argus keeps a picture only on failure. | Devin, Cursor, testRigor, openQA, AskUI | M | ATES privacy rules |
+| 16 | GAP-16 | **Settings from the command line and the desktop app** | 78 of 84 cannot be changed there. PR #35 covers part. | – | M | PR #35 |
+| 17 | GAP-17 | **A published accuracy figure** ([ACC](trusted-verdicts.md#8-measured-accuracy)) | A claim of trustworthy verdicts needs a measured false-pass rate. | Papers | M | GAP-01 |
+| 18 | GAP-18 | **Merge the fixes that are already written**: #35, #38 with #41, #39 | Interactive commands, browser teardown, settings and correct verdicts on older Windows consoles wait in drafts. | – | S | Review |
+| 19 | GAP-19 | **Signed Windows and macOS installers** | Unsigned installers trigger a system warning. | Not checked | S | Paid certificates; operator decision |
+| 20 | GAP-20 | **Linux Capsules on a Windows PC** | Lets one Windows PC run both families. | App Sandbox | L | GAP-02; [specification §17](rearchitecture/specification.md#17-first-feature-after-the-switch-linux-capsules-on-windows-hosts) |
+
+A ChatGPT sign-in for the model provider, and possibly other changes, may exist in code that was not on GitHub when this page was written. GAP-16 and the provider parts of the register are still to be checked against it.
+
+**Not recommended now:** phones, API testing and a hosted cloud. AskUI, Midscene, Autify and Momentic are well ahead there, and none of it makes the verdict more trustworthy.
+
+## 6. Proposed order of work
+
+1. **GAP-01 with GAP-04**, and merge GAP-18. Small, critical, and independent of the two builds in progress.
+2. **Finish GAP-02 and GAP-03.**
+3. **GAP-05 and GAP-06.**
+4. **GAP-07 and GAP-08.** From here Argus does something that no tool read for this page does.
+5. **GAP-12 and GAP-17**, so that others can use it and check the claim.
+6. **GAP-09, GAP-10 and GAP-20**, then the rest.
+
+Whether these are built on the Python line or wait for the Rust core is an open operator decision: [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line).
+
+## 7. Sources and limits
+
+Vendor pages describe their own products and were not tested. Some were read from copies one to twelve weeks old. The openQA live view was not confirmed from its own documentation; its worker, scheduler, matrix and video features were.
+
+- AskUI: [tests](https://www.askui.com/validate), [device fleets](https://www.askui.com/solutions/device-fleets), [enterprise fit](https://docs.askui.com/docs/concepts/enterprise-fit)
+- [Autify Aximo](https://autify.com/products/aximo) · [Autify's comparison of eleven tools](https://autify.com/blog/agentic-testing-tools)
+- [testRigor desktop testing](https://support.testrigor.com/support/solutions/articles/154000226591-how-to-automate-native-desktop-testing-with-testrigor) · [Midscene.js](https://github.com/web-infra-dev/midscene) · [Momentic step cache](https://momentic.ai/docs/reliability/step-cache)
+- [Playwright test agents](https://playwright.dev/docs/test-agents) · [Qate](https://qate.ai/blog/windows-desktop-testing-guide) · [Selenium Grid 4.41](https://www.selenium.dev/blog/2026/selenium-grid-4-41-deep-dive/)
+- openQA: [documentation](https://open.qa/docs), [MCP support](https://www.suse.com/c/openqa-mcp-support/)
+- [sandbox-mcp](https://github.com/shanselman/sandbox-mcp) · [App Sandbox](https://github.com/jamesstringer90/appsandbox) · [Cua](https://github.com/trycua/cua) · [TestMu Embody](https://www.testmuai.com/use-cases/embody/test-your-desktop-app-on-a-clean-linux-and-a-clean-mac/) · [UFO³ Galaxy](https://microsoft.github.io/UFO/galaxy/overview)
+- [Devin testing and recordings](https://docs.devin.ai/work-with-devin/testing-and-recordings) · [Cursor cloud agents](https://docs.grok.com/build/agents-window/cloud-agent/capabilities)
+- [Chainloop](https://github.com/chainloop-dev/chainloop) · [JFrog Evidence](https://docs.jfrog.com/governance/docs/evidence-management) · [in-toto predicates](https://github.com/in-toto/attestation/blob/v1.0.2/spec/predicates) · [evaluation receipt mappings, Internet-Draft](https://www.ietf.org/archive/id/draft-gruszka-evaluation-receipt-mappings-00.html)
+- [Mutek](https://dev.to/dab0s/would-your-ai-written-tests-fail-if-the-app-were-broken-i-built-mutek-to-find-out-4nj2) · [TestChimp on tests that can fail](https://testchimp.io/blog/check-ai-written-playwright-tests-can-fail/)
+- Papers: [2504.01495](https://arxiv.org/abs/2504.01495), [2509.19136](https://arxiv.org/abs/2509.19136), [2606.09863](https://arxiv.org/abs/2606.09863), [2604.06240](https://arxiv.org/abs/2604.06240), [2602.11724](https://arxiv.org/abs/2602.11724), [2610.40578](https://arxiv.org/abs/2610.40578), [three-state audit](https://neurips.cc/virtual/2026/172894), [2601.04500](https://arxiv.org/abs/2601.04500), [2505.21936](https://arxiv.org/abs/2505.21936), [2609.12582 (NovaFabric)](https://arxiv.org/abs/2609.12582)
