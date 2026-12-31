@@ -1,4 +1,8 @@
-"""Smoke-test a packaged Argus CLI using captured output and local fixtures."""
+"""Smoke-test a packaged Argus CLI using captured output and local fixtures.
+
+With ``--browser`` it also opens a local page in the Chromium that
+``playwright install chromium`` put in this user's usual place.
+"""
 
 import os
 import subprocess
@@ -10,7 +14,7 @@ from argus.ates import verify_finalized_run
 from argus.engine.results import load_runs
 
 
-def check(executable: Path, root: Path) -> None:
+def check(executable: Path, root: Path, browser: bool = False) -> None:
     fixture_dir = root / ".argus"
     fixture_dir.mkdir()
     (fixture_dir / "config.yaml").write_text(
@@ -31,9 +35,9 @@ def check(executable: Path, root: Path) -> None:
     env.update({key: str(profile) for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")})
     env["NO_COLOR"] = "1"
 
-    def invoke(*args: str) -> subprocess.CompletedProcess:
+    def invoke(*args: str, extra: dict = {}) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [executable, *args], cwd=root, env=env,
+            [executable, *args], cwd=root, env={**env, **extra},
             capture_output=True, check=False, timeout=90,
         )
 
@@ -76,8 +80,27 @@ def check(executable: Path, root: Path) -> None:
             raise RuntimeError(f"{status} fixture recorded a different evidence verdict")
         print(f"Frozen CLI fixture {status}: exit {exit_code}, verified {verified_status}, 0 tokens")
 
+    if browser:
+        page = root / "page.html"
+        page.write_text("<title>Frozen page</title><p>ARGUS_FROZEN_BROWSER</p>", encoding="utf-8")
+        (fixture_dir / "smoke-browser.test.yaml").write_text(
+            "name: Frozen browser smoke\n"
+            f"target: {{adapter: browser, launch: '{page.as_uri()}'}}\n"
+            "steps:\n"
+            "  - assert: {page_title_contains: Frozen page}\n"
+            "  - assert: {text_visible: ARGUS_FROZEN_BROWSER}\n",
+            encoding="utf-8",
+        )
+        folders = ("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME")
+        result = invoke("run", "smoke-browser.test.yaml",
+                        extra={key: os.environ[key] for key in folders if key in os.environ})
+        if result.returncode != 0 or b"2 passed" not in result.stdout:
+            raise RuntimeError(f"browser fixture: exit {result.returncode}, "
+                               f"stdout={result.stdout!r}, stderr={result.stderr!r}")
+        print("Frozen CLI fixture browser: exit 0")
+
 
 if __name__ == "__main__":
     exe = Path(sys.argv[1]).resolve(strict=True)
     with TemporaryDirectory(prefix="argus-frozen-cli-") as project:
-        check(exe, Path(project))
+        check(exe, Path(project), browser="--browser" in sys.argv[2:])

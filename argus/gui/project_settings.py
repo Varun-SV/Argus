@@ -7,7 +7,11 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from argus.config import _default_model, _resolve_api_key, config_from_mapping
+import yaml
+
+from argus.config import (
+    DEFAULT_CONFIG, _default_model, _resolve_api_key, _stored_api_key, config_from_mapping,
+)
 from argus.providers.registry import PROVIDER_TYPES
 
 PROVIDER_NAMES = {
@@ -20,6 +24,30 @@ _KEY_ENV = {
 }
 _CAPSULE_PATHS = ("image", "guest_ca_cert", "vm_root", "environment_definition",
                   "image_cache_root", "provisioning_evidence_root")
+
+
+def new_project_settings() -> dict:
+    """What the desktop app writes for a project without settings. It holds the choices
+    ``argus init`` makes for a new project, such as strict verdicts."""
+    settings = yaml.safe_load(DEFAULT_CONFIG)
+    settings["knowledge"] = {"type": "json"}
+    return settings
+
+
+def restored_settings(data: bytes) -> dict:
+    """Defaults for a project whose settings Argus can't use, with its verdict policy kept."""
+    settings = new_project_settings()
+    try:
+        saved = yaml.safe_load(data)
+    except (ValueError, yaml.YAMLError):
+        return settings
+    if not isinstance(saved, dict):
+        return settings
+    if saved.get("verdicts") is None:
+        settings.pop("verdicts")  # an older project that never chose keeps its warning period
+    elif isinstance(saved["verdicts"], dict) and saved["verdicts"].get("policy") == "report":
+        settings["verdicts"] = {"policy": "report"}
+    return settings
 
 
 def mapping_section(parent: dict, key: str) -> dict:
@@ -47,22 +75,35 @@ def endpoint_url(value: str, *, allow_http: bool = False) -> str:
     return value.rstrip("/")
 
 
+def _shown_endpoint(name: str, entry: dict) -> str:
+    """The saved endpoint, or nothing when the form can't take it. Old custom URLs may
+    carry credentials, so those are never sent to the web view."""
+    try:
+        return endpoint_url(str(entry["base_url"]), allow_http=name == "ollama") if entry.get("base_url") else ""
+    except ValueError:
+        return ""
+
+
+def _own_key_env(name: str, entry: dict) -> bool:
+    """Whether the project names its own key variable instead of the provider's usual one."""
+    return entry.get("api_key_env") not in (None, "", _KEY_ENV.get(name))
+
+
 def settings_view(project: Path, raw: dict) -> dict:
     providers = raw.get("providers") or {}
     default = raw.get("provider") or "ollama"
     rows = []
     for name in PROVIDER_TYPES:
         entry = providers.get(name) or {}
-        # Old custom URLs may carry credentials. Never send them to the webview.
-        try:
-            endpoint = endpoint_url(str(entry["base_url"]), allow_http=name == "ollama") if entry.get("base_url") else ""
-        except ValueError:
-            endpoint = ""
+        endpoint = _shown_endpoint(name, entry)
+        stored = _stored_api_key(entry, project_dir=project, provider=name)
         rows.append({
             "id": name, "label": PROVIDER_NAMES[name], "model": entry.get("model") or _default_model(name),
-            "endpoint": endpoint, "configured": name == default or bool(entry),
+            "endpoint": endpoint, "endpoint_kept": bool(entry.get("base_url")) and not endpoint,
+            "configured": name == default or bool(entry),
             "has_key": bool(_resolve_api_key(entry, allow_generic_env=False, project_dir=project, provider=name)),
-            "key_source": "Stored for this project" if entry.get("api_key_ref") else
+            "key_kept": bool(entry.get("api_key_ref") or entry.get("api_key") or _own_key_env(name, entry)),
+            "key_source": "Stored for this project" if stored else
                           ("Existing project credential" if entry.get("api_key") else
                            (entry.get("api_key_env") or _KEY_ENV.get(name, ""))),
         })
@@ -90,6 +131,7 @@ def settings_view(project: Path, raw: dict) -> dict:
         "knowledge": {
             "enabled": kc.enabled, "type": kc.type, "vector_backend": kc.vector_backend,
             "persist_dir": kc.persist_dir or "", "embedding_model": kc.embedding_model, "vector_url": vector_url,
+            "vector_url_kept": bool(kc.vector_url) and not vector_url,
         },
     }
 
@@ -101,24 +143,34 @@ def update_model(raw: dict, values: dict, secret_ref: str) -> None:
     model = str(values.get("model", "")).strip()
     if not model or len(model) > 300:
         raise ValueError("Enter the model name or deployment ID.")
-    endpoint = str(values.get("endpoint", "")).strip()
-    if endpoint and name != "anthropic":
-        endpoint = endpoint_url(endpoint, allow_http=name == "ollama")
-    if name in {"litellm", "azure"} and not endpoint:
-        raise ValueError("Enter the provider's base URL.")
     entries = mapping_section(raw, "providers")
     entry = mapping_section(entries, name)
     previous_endpoint = str(entry.get("base_url") or "").rstrip("/")
+    endpoint = str(values.get("endpoint", "")).strip()
+    if endpoint and name != "anthropic":
+        endpoint = endpoint_url(endpoint, allow_http=name == "ollama")
+    elif name != "anthropic" and previous_endpoint and not _shown_endpoint(name, entry) and not values.get("clear_endpoint"):
+        # The form could not show this endpoint, so a blank field doesn't mean "remove it".
+        endpoint = previous_endpoint
+    if name in {"litellm", "azure"} and not endpoint:
+        raise ValueError("Enter the provider's base URL.")
+    # A key that belongs to one endpoint must never follow the project to another one.
+    own_env = _own_key_env(name, entry)
     if (name not in {"anthropic", "ollama"} and endpoint != previous_endpoint
             and os.getenv("ARGUS_API_KEY") and not os.getenv("ARGUS_BASE_URL")
             and (values.get("use_by_default") or name == (os.getenv("ARGUS_PROVIDER") or raw.get("provider") or "ollama"))):
         raise ValueError("Host settings supply the active key. A custom endpoint requires a matching host endpoint.")
     if (name != "anthropic" and endpoint != previous_endpoint and not secret_ref
-            and not values.get("clear_key") and (entry.get("api_key_ref") or entry.get("api_key"))):
+            and not values.get("clear_key")
+            and (entry.get("api_key_ref") or entry.get("api_key") or (own_env and previous_endpoint))):
         raise ValueError("Enter the key again or clear the saved key when changing the endpoint.")
     entry["model"] = model
+    if own_env and (values.get("clear_key") or (name != "anthropic" and endpoint != previous_endpoint)):
+        entry.pop("api_key_env")
     if name != "anthropic":
-        if endpoint:
+        if endpoint == previous_endpoint and endpoint:
+            pass
+        elif endpoint:
             entry["base_url"] = endpoint
         else:
             entry.pop("base_url", None)
@@ -159,7 +211,9 @@ def update_defaults(raw: dict, values: dict) -> None:
         knowledge["type"] = kind
         if kind == "external":
             url = str(values.get("vector_url") or "").strip()
-            knowledge["vector_url"] = endpoint_url(url)
+            saved = str(knowledge.get("vector_url") or "")
+            if url or not saved:  # blank keeps an address that the form can't show
+                knowledge["vector_url"] = url if url == saved.rstrip("/") else endpoint_url(url)
         model = str(values.get("embedding_model") or "").strip()
         if model and kind != "json":
             knowledge["embedding_model"] = model
@@ -194,3 +248,16 @@ def update_capsule(raw: dict, values: dict, project: Path, secret_ref: str) -> N
         capsule.pop(key, None)
     if secret_ref:
         capsule["guest_token_ref"] = secret_ref
+
+
+def select_published_image(raw: dict, binding: dict, project: Path) -> str:
+    """Bind a published image; returns the reference of a guest token it replaces."""
+    capsule = mapping_section(mapping_section(raw, "execution"), "capsule")
+    token_ref = str(capsule.get("guest_token_ref") or "")
+    # A published image makes its own certificate and token, and refuses a prepared disk's.
+    for key in ("image", "memory_mb", "cpu_count", "guest_ca_cert", "guest_token_ref"):
+        capsule.pop(key, None)
+    capsule.update(binding)
+    if not capsule.get("control_root"):
+        capsule["control_root"] = str(project / ".argus" / "capsule-control")
+    return token_ref

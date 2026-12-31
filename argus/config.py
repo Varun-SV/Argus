@@ -437,18 +437,29 @@ def desktop_secret_scope(project_dir: Path) -> str:
     return f"secret://argus/desktop/{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:24]}/"
 
 
+def _stored_api_key(entry: dict, *, project_dir: Path, provider: str) -> str:
+    """The key the desktop app saved on this computer for this project, if there is one.
+
+    Settings files are shared, so a reference made in another folder or on another
+    computer is normal. It resolves to nothing here, and the project's usual key
+    variable applies.
+    """
+    ref = entry.get("api_key_ref")
+    if not isinstance(ref, str) or not ref.startswith(desktop_secret_scope(project_dir) + f"model/{provider}/"):
+        return ""
+    try:
+        return ArgusSecretStore().get(ref)
+    except (SecretStoreError, OSError, ValueError, TypeError):
+        return ""
+
+
 def _resolve_api_key(entry: dict, allow_generic_env: bool = True, *,
                      project_dir: Path, provider: str) -> str:
     if allow_generic_env and os.environ.get("ARGUS_API_KEY"):
         return os.environ["ARGUS_API_KEY"]
-    if entry.get("api_key_ref"):
-        ref = entry["api_key_ref"]
-        if not isinstance(ref, str) or not ref.startswith(desktop_secret_scope(project_dir) + f"model/{provider}/"):
-            return ""
-        try:
-            return ArgusSecretStore().get(ref)
-        except (SecretStoreError, OSError, ValueError, TypeError):
-            return ""
+    stored = _stored_api_key(entry, project_dir=project_dir, provider=provider)
+    if stored:
+        return stored
     if entry.get("api_key"):
         return str(entry["api_key"])
     env_name = entry.get("api_key_env")

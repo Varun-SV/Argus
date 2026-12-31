@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -20,6 +21,20 @@ _FILLABLE_INPUT_TYPES = frozenset({
     "text", "password", "email", "number", "search", "tel", "url",
     "date", "time", "datetime-local", "month", "week", "color", "range",
 })
+
+
+def use_shared_browsers() -> None:
+    """Let a packaged Argus find the browsers that Playwright installs for the user.
+
+    In a frozen program Playwright looks for browsers inside the program itself, where
+    none are shipped, while ``playwright install`` puts them in the user's cache.
+    """
+    if not getattr(sys, "frozen", False) or os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+        return
+    folders = {"win32": ("LOCALAPPDATA", "~/AppData/Local"), "darwin": ("", "~/Library/Caches")}
+    variable, fallback = folders.get(sys.platform, ("XDG_CACHE_HOME", "~/.cache"))
+    cache = Path(os.environ.get(variable) or os.path.expanduser(fallback))
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cache / "ms-playwright")
 
 
 def chromium_launch_options(launcher) -> dict:
@@ -71,6 +86,7 @@ class BrowserAdapter(Adapter):
                 "browser adapter requires playwright — "
                 "install with: pip install argus-app-testing[browser] && playwright install chromium"
             )
+        use_shared_browsers()
         try:
             self._pw = sync_playwright().start()
             launcher = getattr(self._pw, self._browser_type)
@@ -86,8 +102,11 @@ class BrowserAdapter(Adapter):
                 raise AdapterError(f"Browser launch failed and teardown could not be confirmed: {cleanup}") from exc
             if had_page:
                 raise AdapterError(f"failed to navigate to '{target}': {exc}") from exc
-            hint = "Open Settings → Runtime to install or check Chromium."
-            raise AdapterError(f"Could not start the browser. {hint}") from exc
+            reason = str(exc).strip().splitlines()
+            raise AdapterError(
+                f"could not start the browser: {reason[0] if reason else type(exc).__name__} — install it with "
+                "'playwright install chromium', or in the desktop app under Settings → Runtime"
+            ) from exc
 
     def observe(self, include_screenshot: bool = True) -> Observation:
         self._reset_elements()

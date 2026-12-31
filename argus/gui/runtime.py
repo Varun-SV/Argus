@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from argus.adapters.browser_adapter import chromium_launch_options
+from argus.adapters.browser_adapter import chromium_launch_options, use_shared_browsers
 
 
 def browser_readiness() -> dict:
@@ -17,6 +17,7 @@ def browser_readiness() -> dict:
         from playwright.sync_api import sync_playwright
     except ImportError:
         return {"state": "unavailable", "detail": "This Argus build does not include Playwright."}
+    use_shared_browsers()
     try:
         with sync_playwright() as driver:
             executable = Path(driver.chromium.executable_path)
@@ -31,6 +32,7 @@ def browser_readiness() -> dict:
 
 
 def install_browser() -> dict:
+    use_shared_browsers()
     try:
         from playwright._impl._driver import compute_driver_executable, get_driver_env
 
@@ -46,6 +48,7 @@ def install_browser() -> dict:
 
 
 def check_browser() -> dict:
+    use_shared_browsers()
     try:
         from playwright.sync_api import sync_playwright
 

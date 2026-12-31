@@ -18,13 +18,13 @@ The desktop installers include the app and its supported adapters. Use **Setting
 3. Click **Run smoke test**. Argus starts the platform's echo command and checks its output and exit code without calling a model.
 4. Open **Evidence** on the completed result to verify the canonical ATES manifest. Use **Run history** to inspect persisted results.
 
-Project initialization starts after you select a folder. If settings are damaged, open **Settings → Restore project defaults** to back them up and recover inside Argus.
+Project initialization starts after you select a folder. If settings are damaged, open **Settings → Restore project defaults** to back them up and recover inside Argus. The project keeps its verdict policy, and the app says where the earlier file is.
 
 One desktop window owns each project's conversation history. Opening that project again focuses its existing window; a second Argus process asks you to use or close the owning window. Different projects can be open together.
 
 ## Configure a model
 
-In **Settings → Model**, choose a provider and enter the model or deployment ID. Add the endpoint and API key where required. Argus stores entered keys in its per-user secret store. Save the settings and choose **Check saved model** to verify the connection and vision support before running model-driven actions.
+In **Settings → Model**, choose a provider and enter the model or deployment ID. Add the endpoint and API key where required. Argus stores entered keys in its per-user secret store. Save the settings and choose **Check saved model** to verify the connection and vision support before running model-driven actions. A saved key works only for this project folder on this computer; anywhere else the same settings use the provider's key variable, such as `OPENAI_API_KEY`. An endpoint the form can't show, such as plain HTTP on your own network, stays as it is while the field is blank.
 
 The model picker changes the provider for this window's session without rewriting the project configuration. Explicit environment-variable policy takes precedence. Free text uses a model call to choose from a validated intent set; slash commands and menu actions skip that routing call. Model-dependent actions such as drafting tests still call the selected provider. Structured assertions execute deterministically.
 
@@ -51,7 +51,7 @@ Negative requests such as "no need to run checkout" do not authorize execution. 
 
 Temporal requests such as "run checkout after deployment" need clarification too. Advice requests such as "Tell me how to stop" do not perform the action. Test matching excludes command and environment wording; use an exact filename or quoted name when a name is ambiguous. `/roam git status`, `/roam npm test`, and `/roam python` select the CLI adapter; an explicit `--adapter` remains authoritative.
 
-Choose **New test** to set the launch target and add steps and checks. To work from a generated draft, choose **Review draft**, fill in the expected results, and save it from the same editor. A draft saves as a new test. To update an existing test, open it from **Tests** and use **Edit**. If the file changed while you were editing, reopen it to load the latest version.
+Choose **New test** to set the launch target and add steps and checks. To work from a generated draft, choose **Review draft**, fill in the expected results, and save it from the same editor. A draft saves as a new test. To update an existing test, open it from **Tests** and use **Edit**. If the file changed while you were editing, reopen it to load the latest version. Steps you don't change stay as they were written, and each check has its own waiting time. Saving from a form drops the comments of a YAML file, so Argus first keeps a copy of a commented file and says where it is.
 
 **Stop** requests cancellation and lets execution perform its normal teardown. Closing a window with an active job requests Stop and keeps the window open until cleanup finishes; close it again after the result settles. Watch mode observes `.argus/*.test.yaml` and re-runs changed files. Stop watching before editing tests you do not want to execute.
 

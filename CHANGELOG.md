@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Desktop app: **Settings** sets up models (keys go to the per-user secret store), Chromium, project defaults and Capsule images; **Tests** creates, edits and runs tests in a form; **Roam** starts from a form; **Run history** opens a run's evidence. Damaged settings can be restored in the app, with a copy kept. See [docs/desktop-app.md](docs/desktop-app.md)
 - Desktop app redesigned as a chat with Argus (Claude-style design): warm ivory layout, sidebar with tests and recent conversations, result cards for runs, roams, drafted specs, dry runs, providers, tokens, history, knowledge, ATES evidence, execution environment and watch mode, and a live-view panel with the latest screenshot
 - Free-text messages in the desktop app are routed through the configured provider to a fixed, validated intent set; slash commands (`/run`, `/roam`, `/write`, `/evidence`, …) skip that routing call
 - Free text never changes anything by itself: a run, roam, stop, save, setup, watch, provider/environment change, provider check or knowledge reset/export comes back as a proposal showing the exact slash command, and only clicking it (or typing the command) acts. `/run` accepts several test files plus `--env local|capsule|hyperv|libvirt` and `--retain`/`--no-retain`; `/env` accepts `--retain`/`--no-retain`
@@ -22,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - `argus serve` now requires a per-launch access token (one-time `?token=` link exchanged for an HttpOnly, SameSite=Strict cookie) on every page and `/api/*` route, refuses state-changing requests from another `Origin`, refuses a non-loopback `--host` unless `--allow-remote` is passed (with a warning), never enables the Werkzeug debugger (`--debug` only raises log verbosity), and no longer shows the project path to unauthenticated visitors (spec §8.1, SEC-01…05)
 ### Fixed
+- Browser adapter: closing a browser really ends its driver, so a second browser test in the same process starts (ARG-13). A browser that can't be closed now ends the run as an error
+- Packaged apps find the Chromium that Playwright installs for the user
+- Linux packages: the application shortcut starts Argus, and Qt WebEngine and the Linux adapter are included
+- `argus run` keeps its verdict, exit code and saved results when output goes to a console or file with an older encoding, such as CP1252 on Windows
 - Release publication explicitly selects its GitHub repository and validates/stages all 18 package files before checksumming, attesting and uploading; nested Linux installers are published as individual download assets
 - Browser adapter: typing into an observed element id now targets exactly the element that was observed (it used a different selector list and could report success while the input stayed empty). Unknown, stale, hidden, disabled or non-editable targets are rejected before dispatch, never redirected to the focused element, and the typed value is read back so a mismatch fails the action
 - Hyper-V session-storage removal retries briefly on transient Windows sharing violations (e.g. antivirus holding the new session disk) instead of reporting a cleanup failure

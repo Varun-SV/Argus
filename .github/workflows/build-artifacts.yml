@@ -106,7 +106,10 @@ jobs:
           python -m PyInstaller --noconfirm --clean --console --onefile --name argus --icon "$icon" --collect-data argus.gui --collect-submodules argus --copy-metadata argus-app-testing --distpath build/pyi-dist --workpath build/pyi-work-cli --specpath build/spec-cli argus/__main__.py
       - name: Smoke-test frozen CLI
         shell: pwsh
-        run: python packaging/check_cli_verdicts.py build/pyi-dist/argus.exe
+        run: |
+          python -m playwright install chromium
+          if ($LASTEXITCODE -ne 0) { throw "Chromium could not be downloaded" }
+          python packaging/check_cli_verdicts.py build/pyi-dist/argus.exe --browser
       - name: Stage portable application
         shell: pwsh
         run: |
