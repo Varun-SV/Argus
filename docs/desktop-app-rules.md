@@ -84,8 +84,8 @@ Code: `argus/gui/project_settings.py`, `argus/config.py`. Tests: `tests/test_gui
 
 ## 8. Folders that lead elsewhere
 
-Code: `argus/_path_safety.py`. Tests: `tests/test_secrets.py`, `tests/test_run_history_management.py`.
+Code: `argus/_path_safety.py`. Tests: `tests/test_path_safety.py`, `tests/test_secrets.py`, `tests/test_run_history_management.py`.
 
 - PTH-01. Links and Windows junctions are refused for `.argus` and its parts, the secret store, run history, the app's window locks and private Capsule folders, so that a prepared project cannot make Argus write or delete elsewhere.
-- PTH-02. For the secret store, the window locks, private Capsule folders and a chosen memory folder the whole path is checked, not only the last part. The system's own links `/tmp`, `/var` and `/etc` are allowed. **Gap:** a home folder that is itself reached through a link is refused too. Saved keys can then not be read, and the desktop app cannot open a project ([ARG-31](usability-issues.md#added-on-2027-01-01)).
+- PTH-02. For the secret store, the window locks, private Capsule folders and a chosen memory folder the whole path is checked, not only the last part. The system's own links are allowed: `/tmp`, `/var` and `/etc`, and those on the way to the user's own folders, that is, the home folder, the application-data folders and the folder that holds `ARGUS_GUI_STATE_DIR`, these included. A home folder moved to another disk with a link or junction therefore works. On Linux and macOS such a link counts only when it belongs to root or to the user. Every link below these folders is refused, Argus's own folders included.
 - PTH-03. **Rust:** only links and junctions count, that is, reparse points that stand for another path. Folders that OneDrive synchronizes are reparse points as well. Windows [hides that from `python.exe`](https://bugs.python.org/issue39312), but not from every program, so a check for the bare attribute could refuse a project in such a folder. Not tried with the packaged `Argus.exe`.
