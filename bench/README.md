@@ -80,7 +80,7 @@ measured. `argus-bench check` validates files without running them; the test
 | `[target] peak_tree_mib` | number | – | Upper bound on the **median** peak tree memory, in MiB (1 MiB = 1,048,576 bytes). Where the spec writes MB, the committed files use the stricter decimal reading (15 MB = 14.3 MiB). |
 | `[target] source` | string | – | Where the bound comes from, e.g. `spec section 11 row 2`. |
 
-Durations use [humantime](https://docs.rs/humantime) syntax: `500ms`, `30s`, `2m`.
+Durations are whole or decimal numbers with a unit, and can be combined: `500ms`, `30s`, `2m`, `1h 30m`.
 
 ### Placeholders
 
