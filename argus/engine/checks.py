@@ -19,6 +19,7 @@ from argus.tokens import Budget
 # less often, since every look is written to the evidence.
 _POLL_S = (0.1, 0.2, 0.3, 0.5)
 _POLL_SHARE = 0.05  # of the time waited so far
+_POLL_MAX_S = 2.0  # Stop and the budget are noticed between two looks
 _now = time.monotonic
 _sleep = time.sleep
 
@@ -34,6 +35,7 @@ _NO_OUTPUT = {
 }
 _NO_URL = {"url_contains": "reads no web address"}
 _CLI_NAMES = ("cli", "terminal", "shell")
+_PRINTED_TEXT = frozenset({"text_visible", "stdout_contains", "stderr_contains"})
 # On the command line the window title is the command itself, and a command that
 # ended normally still counts as running. Those checks keep their result, but they
 # hold whatever the command did, so they prove nothing.
@@ -78,11 +80,14 @@ def can_prove(step: AssertStep, adapter_type: str) -> bool:
 def evaluate(step: AssertStep, obs: Observation, adapter_type: str = "") -> tuple[bool, str]:
     """Evaluate one check against one observation: (holds, what was seen)."""
     needle = str(step.expected).lower()
-    if step.assertion == "text_visible" and _is_cli(adapter_type):
-        # Only what the command printed. Its title repeats the command, so a word in
-        # the command itself would be found even when nothing was printed.
-        ok = needle in (obs.stdout or "").lower() or needle in (obs.stderr or "").lower()
-        return ok, "text found" if ok else "text not found in the program output"
+    if _is_cli(adapter_type):
+        # Only what the command printed counts as text. The title repeats the command,
+        # and so does the message Argus puts in stderr when it could not run it.
+        if not obs.process_alive and step.assertion in _PRINTED_TEXT:
+            return False, f"the command did not finish: {(obs.stderr or '').strip()[:120]}"
+        if step.assertion == "text_visible":
+            ok = needle in (obs.stdout or "").lower() or needle in (obs.stderr or "").lower()
+            return ok, "text found" if ok else "text not found in the program output"
     if step.assertion == "text_visible":
         ok = obs.find_text(str(step.expected))
         return ok, "text found" if ok else f'text not found in window "{obs.window_title}"'
@@ -123,6 +128,7 @@ def wait_for_check(
     step: AssertStep,
     adapter: Adapter,
     budget: Optional[Budget] = None,
+    adapter_type: Optional[str] = None,
 ) -> CheckOutcome:
     """Look until the check holds, its limit ends, or nothing can change any more.
 
@@ -130,8 +136,10 @@ def wait_for_check(
     caller checks the budget before the first look. After it, a look counts only
     while the budget lasts, so a run that was stopped or ran out of time while a
     check waited can't pass because the condition came true a moment later.
+    ``adapter_type`` is the name the test uses, when ``adapter`` reports another.
     """
-    adapter_type = getattr(adapter, "type_name", "")
+    if adapter_type is None:
+        adapter_type = getattr(adapter, "type_name", "")
     within = DEFAULT_WITHIN_S if step.within is None else step.within
     started = _now()
     previous: Optional[Observation] = None
@@ -152,7 +160,7 @@ def wait_for_check(
         previous = obs
         looks += 1
         pause = max(_POLL_S[min(looks, len(_POLL_S)) - 1], waited * _POLL_SHARE)
-        _sleep(max(0.0, min(pause, within - waited)))
+        _sleep(max(0.0, min(pause, _POLL_MAX_S, within - waited)))
 
 
 def _finished(previous: Optional[Observation], obs: Observation) -> bool:

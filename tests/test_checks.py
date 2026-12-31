@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from argus.adapters import create_adapter
 from argus.adapters.base import Observation
 from argus.engine.checks import evaluate, unusable_reason, wait_for_check
 from argus.engine.runner import run_test
@@ -148,7 +149,10 @@ def test_a_long_wait_looks_less_and_less_often(check_clock):
     adapter = ScreenAt(check_clock, ready_after(9999))
     outcome = wait_for_check(AssertStep("text_visible", "Ready", within=600), adapter)
     assert outcome.waited_s == pytest.approx(600)
-    assert len(adapter.looks) < 120
+    assert len(adapter.looks) < 400
+    # Stop is noticed between two looks, so they never get far apart.
+    times = [at for at, _ in adapter.looks]
+    assert max(b - a for a, b in zip(times, times[1:])) < 2.01
 
 
 # ----------------------------------------------------------- the test file ----
@@ -192,6 +196,15 @@ def printed(stdout="", stderr=""):
 ])
 def test_text_in_the_command_itself_is_not_text_it_printed(adapter, obs, found):
     assert evaluate(AssertStep("text_visible", "Saved"), obs, adapter)[0] is found
+
+
+@pytest.mark.parametrize("kind", ["text_visible", "stderr_contains"])
+def test_argus_own_message_about_a_missing_program_is_not_its_output(tmp_path, kind):
+    spec = parse_spec("name: t\ntarget: {adapter: cli, launch: no-such-tool-argus --version}\n"
+                      f"steps:\n  - assert: {{{kind}: no-such-tool-argus}}\n")
+    result = run_test(spec, FakeProvider([]), create_adapter("cli"), project_dir=tmp_path)
+    assert result.status == "fail"
+    assert "command not found: no-such-tool-argus" in result.steps[0].actual
 
 
 @pytest.mark.parametrize("text", [

@@ -75,8 +75,9 @@ def check_assertion(
     target: str = "",
     session_id: str = "",
     budget: Optional[Budget] = None,
+    adapter_type: Optional[str] = None,
 ) -> StepResult:
-    outcome = wait_for_check(step, adapter, budget)
+    outcome = wait_for_check(step, adapter, budget, adapter_type)
     ok = outcome.ok
     result = StepResult(index=0, kind="assert", text=step.describe())
     result.expected = step.describe()
@@ -261,7 +262,9 @@ def run_test(
             result.status = "error"
             result.error = f"Could not reserve this run's place in run history ({exc}); the test was not run."
             return result
-    unusable = unusable_checks(spec.steps, getattr(adapter, "type_name", ""))
+    # Read before the evidence wrapper goes on: that one replaces names it doesn't know.
+    adapter_type = getattr(adapter, "type_name", "")
+    unusable = unusable_checks(spec.steps, adapter_type)
     if unusable:
         # Nothing is launched: a check that cannot tell right from wrong would only
         # look like proof, or fail whatever the application does.
@@ -438,8 +441,7 @@ def run_test(
         It is recorded before anything that can close the target: an environment
         that keeps failed runs decides at that moment whether to keep this one.
         """
-        classify_steps(spec.steps, result.steps,
-                       lambda check: can_prove(check, getattr(adapter, "type_name", "")))
+        classify_steps(spec.steps, result.steps, lambda check: can_prove(check, adapter_type))
         if failed or verdict_policy != "strict" or not result.unproven:
             return ""
         reason = "unproven: " + unproven_note(result.verdicts)
@@ -500,6 +502,7 @@ def run_test(
                     target=target,
                     session_id=session_id,
                     budget=budget,
+                    adapter_type=adapter_type,
                 )
                 sr.index = index
                 ates.record_assertion(

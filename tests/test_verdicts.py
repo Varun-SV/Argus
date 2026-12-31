@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from argus.adapters import create_adapter
+from argus.adapters.base import Observation
 from argus.ates.reports import render_reports
 from argus.config import init_project, load_config
 from argus.engine.results import load_runs
@@ -103,6 +104,23 @@ def test_a_check_that_holds_for_every_command_proves_nothing(tmp_path, checks, v
                       project_dir=tmp_path, verdict_policy="report")
     assert result.status == "pass"
     assert result.steps[0].verdict == verdict
+
+
+@pytest.mark.parametrize("name", ["cli", "terminal", "shell"])
+@pytest.mark.parametrize("check, status", [
+    ("{process_running: true}", "error"), ("{text_visible: save-report}", "fail"),
+])
+def test_the_command_line_rules_hold_under_every_name_of_the_adapter(tmp_path, name, check, status):
+    class Terminal(FakeAdapter):  # an environment keeps the name the test file uses
+        type_name = name
+
+        def observe(self, include_screenshot=True):
+            return Observation(window_title="cli: save-report", stdout="", stderr="", exit_code=1)
+
+    result = run_test(parse_spec(f"name: t\ntarget: {{adapter: {name}, launch: save-report}}\n"
+                                 f'steps:\n  - "Save the report"\n  - assert: {check}\n'),
+                      FakeProvider([DONE]), Terminal(), project_dir=tmp_path, verdict_policy="strict")
+    assert result.status == status
 
 
 def test_a_failed_check_fails_the_run_and_the_sentence_it_belongs_to():
