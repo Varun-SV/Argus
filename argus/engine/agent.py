@@ -73,9 +73,8 @@ def build_action_schema(
             else:
                 lines.append('  {"action":"type","text":"...","why":"..."}')
         elif kind == "key":
-            declared_keys = spec.get("keys") or []
-            example = declared_keys[0] if declared_keys else "ctrl+s"
-            lines.append(f'  {{"action":"key","keys":"{example}","why":"..."}}')
+            for example in spec.get("keys") or ["ctrl+s"]:
+                lines.append(f'  {{"action":"key","keys":"{example}","why":"..."}}')
         elif kind == "scroll":
             lines.append(
                 '  {"action":"scroll","direction":"down","amount":3,"why":"..."}'
@@ -90,6 +89,8 @@ def build_action_schema(
             )
         elif kind == "wait":
             lines.append('  {"action":"wait","seconds":1,"why":"..."}')
+            if spec.get("until"):
+                lines.append('  {"action":"wait","seconds":1,"until":"...","why":"..."}')
         elif kind == "done":
             lines.append('  {"action":"done","success":true|false,"note":"..."}')
 
