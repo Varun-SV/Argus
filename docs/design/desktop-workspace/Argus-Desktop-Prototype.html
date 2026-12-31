@@ -1286,12 +1286,14 @@ function settingsView(tab) {
 function render() {
   const focused = document.activeElement?.dataset.focus;
   const { page, name } = route();
-  const views = {
+  const views = new Map(Object.entries({
     overview, tests: testsView, test: () => editorView(name), runs: runsView, run: () => runView(name),
     roam: roamView, environments: environmentsView, build: buildView, settings: () => settingsView(name),
-  };
+  }));
   renderRail();
-  $("content").innerHTML = (views[page] || overview)();
+  // The page name comes from the address, so only the names above count.
+  const view = views.get(page);
+  $("content").innerHTML = typeof view === "function" ? view() : overview();
   document.title = "Argus · " + ($("page-title")?.textContent || "Desktop prototype");
   if (focused) {
     Array.from(document.querySelectorAll("[data-focus]")).find((el) => el.dataset.focus === focused)?.focus({ preventScroll: true });
