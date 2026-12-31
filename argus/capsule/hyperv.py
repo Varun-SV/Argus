@@ -29,6 +29,9 @@ def _remove_tree(root: Path, attempts: int = 5, delay: float = 0.1) -> None:
     antivirus or the indexer; that transient lock must not turn a clean rollback into
     a cleanup failure. A lock that outlasts the retries is still reported.
     """
+    record = root / "failure-capsule.json"
+    if record.is_file() and not record.is_symlink():
+        record.chmod(0o600)  # Windows does not delete the read-only record of a kept failure
     for attempt in range(attempts):
         try:
             shutil.rmtree(root)
