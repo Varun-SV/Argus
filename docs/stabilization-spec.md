@@ -15,7 +15,7 @@ The operator decided to rebuild Argus in Rust with a Tauri 2 desktop app ([ADR-0
 
 Every other issue in the register is fixed only in the new implementation unless the operator reclassifies it.
 
-Changes since then (2026-12-31): the operator asked for the local half of ARG-04 on the Python line (PR #38, not merged). ARG-14, a step that passes on the model's own report, was added to the register and is critical under R-7. A wider change is proposed and not in force: [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line). Verdict rules that go beyond DRF and EVD below are in [trusted verdicts](trusted-verdicts.md).
+Changes since then (2026-12-31): the operator asked for the local half of ARG-04 on the Python line (PR #38, not merged). ARG-14, a step that passes on the model's own report, was added to the register and is critical under R-7. The operator then decided that new features are built in the Rust version ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)), so the rule above stays as it is. Verdict rules that go beyond DRF and EVD below are in [trusted verdicts](trusted-verdicts.md).
 
 Gate A07 is checked in two parts, as the re-architecture plan's phase table defines. The local half (command prompt, Python REPL, EOF, prompt wait, timeout, cancellation, flood and owned-child cleanup) is gated at P3. The in-Capsule half is gated at P6, because it needs the Capsule provider and the native guest agent. ARG-04 is therefore closed at P6. The A07 requirements themselves are unchanged.
 

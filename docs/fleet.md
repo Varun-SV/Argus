@@ -8,7 +8,7 @@
 | Network channel between Control Center and Node | Not implemented. The modules create and check signed messages; nothing sends them |
 | Runnable Control Center and Node Agent, commands, screens | Not implemented |
 | PR #23 acceptance gate with two real Nodes ([roadmap](consolidated-roadmap.md#pr-23--fleet-execution-plane)) | Not shown |
-| Read-only Observer, [observed runs](#observed-runs), first live view | Being built on branch `feat/fleet-observer`; not merged |
+| Read-only Observer, [observed runs](#observed-runs), first live view | Planned as phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) of the Rust version. A working Python model is in draft PR #45, a reference that is not merged |
 | Scheduler and queue, matrix, timeline, artifact index | Not started |
 
 Argus Fleet extends the existing `ExecutionEnvironment` and Capsule architecture across multiple physical hosts on the same network (and later across routed/private networks or cloud infrastructure).
@@ -236,7 +236,7 @@ Argus may optionally overlay the **target selected by the agent** or show the no
 
 ## Observed runs
 
-> **Proposed (2026-12-31).** Design of the first usable slice, taken from the work on `feat/fleet-observer`. It is not part of `main`.
+> **Proposed (2026-12-31).** Design of the first usable slice, taken from the work on `feat/fleet-observer`. It is built in the Rust version, in phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet), and can watch PCs that still run the Python version.
 
 Everything else on this page describes runs that the Control Center placed. People also start tests themselves, at the PC in front of them, and want to see those from one place. Such a run has no `session_request_id`, placement generation or Capsule image digest, and must not be given invented ones.
 
@@ -256,10 +256,12 @@ An **observed run** is started locally on a Node and reported read-only.
 - OBS-06. The view shows which level a PC uses, so that a missing detail is not read as a missing event.
 - OBS-07. Pictures are sent only for Capsule runs and for the browser adapter's own page. A desktop test that runs directly on a PC never sends pictures, because that would show the host desktop.
 - OBS-08. The first live view sends about one reduced picture a second. Only the newest is kept, and it is deleted when the run ends.
+- OBS-09. A run of the Python version is read from its evidence file alone. Test names and step wording are redacted there, so the view shows step kinds, counts, statuses and times during the run, and the test name after it, from the run history. There are no pictures and no `details` level for such a run, and the view says so (OBS-06).
+- OBS-10. A run that stops reporting without a final event is shown as "lost contact". It is never shown as passed or failed.
 
 ### Monitoring protocol
 
-Monitoring uses the additional identifier `argus-fleet-monitor-v1`. No existing `argus-fleet-*-v1` message changes, so the golden fixtures stay valid.
+The formats, calls, rules and starting values are in [Fleet monitoring](fleet-monitoring.md). In short: monitoring uses the additional identifier `argus-fleet-monitor-v1`. No existing `argus-fleet-*-v1` message changes, so the golden fixtures stay valid.
 
 - The connection uses TLS with a pinned certificate. The Node proves its identity by signing a single-use challenge with its enrolled key and receives a short-lived session token that is kept in memory only. Heartbeats and clock probes stay individually signed.
 - A PC's display name travels in a separate profile message, because the heartbeat format has no field for it.

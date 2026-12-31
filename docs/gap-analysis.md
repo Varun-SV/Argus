@@ -1,10 +1,10 @@
 # What Argus is missing: comparison and ranked gaps
 
-Date: 2026-12-31. Source examined: `main` at `316be2a` (v0.1.8), plus the open pull requests #34–#41 and #43.
+Date: 2026-12-31. Source examined: `main` at `316be2a` (v0.1.8), plus the open pull requests #34–#41 and #43–#46.
 
-**Status: research record and proposed order of work. It does not claim that anything below is implemented, and it does not change a recorded decision.**
+**Status: research record and order of work. It does not claim that anything below is implemented. The operator decided on 2026-12-31 that new features are built in the Rust version first ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)).**
 
-The operator's goal is an Argus that has no equivalent. This page compares what Argus does today with the products, open-source tools and papers that do the same jobs, and ranks what is missing. The requirements that follow from it are in [trusted verdicts](trusted-verdicts.md), [recorded steps](recorded-steps.md), [Fleet](fleet.md) and [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line).
+The operator's goal is an Argus that has no equivalent. This page compares what Argus does today with the products, open-source tools and papers that do the same jobs, and ranks what is missing. The requirements that follow from it are in [trusted verdicts](trusted-verdicts.md), [recorded steps](recorded-steps.md), [Fleet](fleet.md) and [Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first).
 
 ## 1. Result
 
@@ -75,8 +75,8 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | Rank | ID | Missing | Why it matters | Who has it | Size | Depends on |
 |---:|---|---|---|---|---|---|
 | 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. | Research only (WebTestPilot, VeriCUA) | S for the outcome (draft PR #44), M with proposed checks | – |
-| 2 | GAP-02 | **Capsules that start reliably**: one setup path, all blockers shown at once, commands to list and clean up | On `main` no Linux Capsule can start, and Hyper-V accepts only images prepared by hand. The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L (in progress) | ADR-002 decision; a Windows host |
-| 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L (in progress) | – |
+| 2 | GAP-02 | **Capsules that start reliably**: one setup path, all blockers shown at once, commands to list and clean up | On `main` no Linux Capsule can start, and Hyper-V accepts only images prepared by hand. The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L | ADR-002 decision; a Windows host |
+| 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L | Rust core and evidence reading |
 | 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Today's checks fail on any application that loads data, which pushes authors back to GAP-01. | Momentic, Playwright, Midscene | S (waiting is in draft PR #44; new kinds are not) | – |
 | 5 | GAP-05 | **Signed result package and `argus verify`** ([SIG](trusted-verdicts.md#7-signed-result-packages)) | Lets another person check a result without trusting the PC that made it. | Chainloop, JFrog, NovaFabric; none for GUI test verdicts | M | GAP-01 |
 | 6 | GAP-06 | **Replay of recorded steps without the model** ([recorded steps](recorded-steps.md)) | Lower cost, faster runs, the same path each time, and runs with no model available. | Momentic, Autify, Midscene, Playwright agents | M | GAP-01, 04 |
@@ -91,7 +91,7 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | 15 | GAP-15 | **A visual record of each run** | Rivals show a video or a picture per step. Argus keeps a picture only on failure. | Devin, Cursor, testRigor, openQA, AskUI | M | ATES privacy rules |
 | 16 | GAP-16 | **Settings from the command line and the desktop app** | 78 of 84 cannot be changed there. PR #35 covers part. | – | M | PR #35 |
 | 17 | GAP-17 | **A published accuracy figure** ([ACC](trusted-verdicts.md#8-measured-accuracy)) | A claim of trustworthy verdicts needs a measured false-pass rate. | Papers | M | GAP-01 |
-| 18 | GAP-18 | **Merge the fixes that are already written**: #36, #35, #38 with #41, #39 | The macOS package no longer builds from `main`: the build asks for an Intel PyYAML wheel that is not published for that macOS version. #36 and #35 both fix it; until one merges, that check fails on every pull request based on `main`. Interactive commands, browser teardown, settings and correct verdicts on older Windows consoles also wait in drafts. | – | S | Review |
+| 18 | GAP-18 | **Merge the fixes that are already written**: #36, #35, #38 with #41, #39 | The macOS package no longer builds from `main`: the build asks for an Intel PyYAML wheel that is not published for that macOS version. #36 and #35 both fix it; until one merges, that check fails on every pull request based on `main`. Interactive commands, browser teardown, settings and correct verdicts on older Windows consoles also wait in drafts. #35 is not a critical fix, so it needs an operator decision ([R-9](rearchitecture/specification.md#19-amendment-c--rust-first)). | – | S | Review |
 | 19 | GAP-19 | **Signed Windows and macOS installers** | Unsigned installers trigger a system warning. | Not checked | S | Paid certificates; operator decision |
 | 20 | GAP-20 | **Linux Capsules on a Windows PC** | Lets one Windows PC run both families. | App Sandbox | L | GAP-02; [specification §17](rearchitecture/specification.md#17-first-feature-after-the-switch-linux-capsules-on-windows-hosts) |
 
@@ -108,16 +108,21 @@ PR #43 opened while this page was being written. It is an interactive design for
 
 A ChatGPT sign-in for the model provider, and possibly other changes, may exist in code that is not on GitHub. It is not in PR #43. GAP-16 and the provider parts of the register are still to be checked against it.
 
-## 6. Proposed order of work
+## 6. Order of work
 
-1. **GAP-01 with GAP-04**, and merge GAP-18. Small, critical, and independent of the two builds in progress. The first part is in draft PR #44. Next are the step counts in the evidence reports, so that a build server sees them too ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)).
-2. **Finish GAP-02 and GAP-03.**
-3. **GAP-05 and GAP-06.**
-4. **GAP-07 and GAP-08.** From here Argus does something that no tool read for this page does.
-5. **GAP-12 and GAP-17**, so that others can use it and check the claim.
-6. **GAP-09, GAP-10 and GAP-20**, then the rest.
+The ranking in section 5 says what matters most. The order below also follows what depends on what in the [Rust plan](rearchitecture/specification.md#12-migration-plan). The phase of each gap is in [§19.4](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to).
 
-Whether these are built on the Python line or wait for the Rust core is an open operator decision: [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line).
+| Step | Gaps | Where |
+|---|---|---|
+| 1. Correct the verdicts | GAP-01 and the waiting part of GAP-04 (draft PR #44), then the step counts in the evidence reports ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)). The limit on actions from GAP-08. The Capsule security fix (draft PR #46). The critical part of GAP-18 | Python line, because these are critical fixes |
+| 2. Rust core and the reading half of the evidence | Ground for everything below | P1, start of P2 |
+| 3. One live view of several PCs | GAP-03. It only reads runs, so it can come [before the other Fleet work](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) and can watch PCs that still run the Python version | P7a |
+| 4. Signed results | GAP-05 | P2 |
+| 5. Engine | The rest of GAP-01, 04 and 08, then GAP-06 and the first part of GAP-07. From here Argus does something that no tool read for this page does | P3, P4 |
+| 6. Desktop app, Capsules | GAP-15, 16, 12; GAP-02 and the rest of GAP-07 | P5, P6 |
+| 7. Switch and after | GAP-09, 17, 19; then GAP-20, 10, 11 (macOS) and 13 | P7b, P8, after the switch |
+
+The cost of this order: Capsules (rank 2) come late, and until then Linux Capsules do not work in the shipped version (ARG-19, ARG-20). The bug fixes for them are written on a Python branch. Merging them would be an exception that only the operator can make.
 
 ## 7. Sources and limits
 

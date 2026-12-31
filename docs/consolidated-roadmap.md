@@ -8,21 +8,22 @@ Status: implementation roadmap after merged PR #21. Position updated 2026-12-31.
 |---|---|
 | PR #22, ATES v0.1 | Merged. The evidence profiles and manifest signing described in the ATES specification are not part of it ([status](ates.md)) |
 | PR #23, Fleet execution plane | Merged as modules. Its acceptance gate is **not met**: there is no network channel and no Control Center or Node program, so two real Nodes cannot enroll or run anything |
-| PR #24, Fleet operations | Not started under that name. Groups A and B, limited to [observed runs](fleet.md#observed-runs), are being built on `feat/fleet-observer`. Groups C and D wait |
-| Later plans | [Rust re-architecture](rearchitecture/specification.md): P0 open. [Environment Matrix](environment-matrix.md): not started |
+| PR #24, Fleet operations | Not started under that name. Groups A and B, limited to [observed runs](fleet.md#observed-runs), are planned as phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) of the Rust version. The Python model in draft PR #45 is a reference and is not merged. Groups C and D follow in P7b and after the switch |
+| Later plans | [Rust re-architecture](rearchitecture/specification.md): P0 open, and now the place for all new features. [Environment Matrix](environment-matrix.md): not started |
 
 The working title "PR #24" below is not pull request #24 on GitHub, which is the packaging change.
 
-### Proposed order of work
+### Order of work
 
-From the [gap analysis](gap-analysis.md#6-proposed-order-of-work). Steps 2 to 6 depend on the open decision in [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line); step 1 does not, because it corrects wrong verdicts (R-7) and reviews work that is already written.
+The operator decided on 2026-12-31: Rust first ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)). The phase of every gap is in [§19.4](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to); the reasons for the ranking are in the [gap analysis](gap-analysis.md#6-order-of-work).
 
-1. A pass that is confirmed, checks that wait, and the open fixes (GAP-01, 04, 18).
-2. Capsules that start reliably, and one view of several PCs (GAP-02, 03).
-3. Signed results and replay without the model (GAP-05, 06).
-4. Proof that a test can fail, and untrusted application content (GAP-07, 08).
-5. CI and coding agents, and a published accuracy figure (GAP-12, 17).
-6. Runs started on other PCs, the matrix, and Linux Capsules on Windows (GAP-09, 10, 20).
+1. **On the Python line, now:** the critical fixes. A pass that is confirmed and checks that wait (PR #44), the step counts in the evidence reports, the limit on what the model may do (ARG-18), the Capsule security fix (#46), and the waiting pull requests #36, #39 and #38 with #41.
+2. **P1 Core**, once the P0 gate is closed or the operator accepts its open point.
+3. **P2 Evidence**, reading half first.
+4. **P7a, the view of several PCs**, beside P3 Adapters and the rest of P2, which includes signed results.
+5. **P4 Engine:** verdict rules, replay, fault proof, untrusted content.
+6. **P5 UI, P6 Capsules, P7b Fleet, P8 Switch.**
+7. **After the switch:** Linux Capsules on Windows, the queue for other PCs, the matrix.
 
 The earlier roadmap split the remaining ATES and Fleet work across PRs #22–#34. That sequencing was useful while the evidence model, durable store, runtime lifecycle, action reconciliation, privacy boundary, and artifact boundary were still being established independently. Those foundations are now merged.
 

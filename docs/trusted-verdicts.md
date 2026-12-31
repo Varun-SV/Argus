@@ -2,7 +2,7 @@
 
 Version: **v0.1 / DRAFT for operator review.** Date: 2026-12-31.
 
-**Status: proposed. Nothing in this document is on `main`.** The first delivery step (section 10) is written in draft PR #44 and not merged; paragraphs marked *PR #44* describe how it settles a rule. This document covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). The first step is a critical fix and goes to the Python line under R-7. Whether the rest is built there or on the Rust core is decided by [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line).
+**Status: proposed. Nothing in this document is on `main`.** The first delivery step (section 10) is written in draft PR #44 and not merged; paragraphs marked *PR #44* describe how it settles a rule. This document covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). The first step is a critical fix and goes to the Python line under R-7. The rest is built in the Rust version, in the phases listed in [Amendment C](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to). One part of section 6 is an exception: the action scope (UNT-02, UNT-04) is also a critical fix for the Python line.
 
 Keywords MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -170,7 +170,7 @@ ACC-04. The target for false passes among **proven** steps is zero on the benchm
 ## 10. Delivery order
 
 1. VER-01, 02, 03, 07 with CHK-01, 03 and 04 (*PR #44*).
-2. The counts in the ATES reports (Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md)), then VER-10. With these, ARG-14 is closed.
+2. The counts in the ATES reports (Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md)), then VER-10. With these, ARG-14 is closed. The report counts belong to the same critical fix; VER-10 comes with the Rust engine.
 3. CHK-02, and proposed conditions (VER-04).
 4. SIG.
 5. UNT.

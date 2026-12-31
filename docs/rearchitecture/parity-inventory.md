@@ -122,7 +122,7 @@ Node enrollment, Ed25519 node identity and key files, authenticated heartbeats a
 
 `argus-fleet-registry-v1`, `argus-fleet-bootstrap-sha256-v1`, `argus-fleet-heartbeat-v1`, `argus-fleet-clock-assessment-v1`, `argus-fleet-node-ed25519-v1`, `argus-fleet-node-key-v1`, `argus-fleet-placement-v1`, `argus-fleet-placement-auth-v1`, `argus-fleet-ates-transport-v1`.
 
-Added when the monitoring slice merges ([observed runs](../fleet.md#observed-runs)), and only if [Amendment C](specification.md#19-amendment-c--proposed-new-features-on-the-python-line) is accepted: `argus-fleet-monitor-v1`, the local run feed `argus-run-feed-v1`, the join code format, the read-only Observer interface, and the `progress` / `details` sharing levels. Each needs golden fixtures (R-9).
+Added in phase [P7a](specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) for [observed runs](../fleet.md#observed-runs): `argus-fleet-monitor-v1`, the join code format, the run feed `argus-run-feed-v1`, the read-only Observer interface, and the `progress` / `details` sharing levels. Each needs golden fixtures (R-13). The contract is [Fleet monitoring](../fleet-monitoring.md).
 
 ## 10. Python API kept on PyPI (operator decision)
 

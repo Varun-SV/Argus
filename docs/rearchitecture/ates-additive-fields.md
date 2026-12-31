@@ -73,8 +73,8 @@ The specification already assigns these to this amendment. They are not designed
 
 ## 6. Order and acceptance
 
-1. **Part 1** can follow PR #44 directly. It changes no evidence and closes the rest of ARG-14.
-2. **Part 2** follows once the operator accepts this document.
+1. **Part 1** can follow PR #44 directly, on the Python line as well. It changes no evidence and completes the critical fix for ARG-14. The Rust version gets it in P2.
+2. **Part 2** follows in the Rust version, once the operator accepts this document ([Amendment C](specification.md#19-amendment-c--rust-first)).
 
 | Gate | Mandatory check |
 |---|---|
