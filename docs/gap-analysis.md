@@ -1,6 +1,6 @@
 # What Argus is missing: comparison and ranked gaps
 
-Date: 2026-12-31. Source examined: `main` at `316be2a` (v0.1.8), plus the open pull requests #34–#41.
+Date: 2026-12-31. Source examined: `main` at `316be2a` (v0.1.8), plus the open pull requests #34–#41 and #43.
 
 **Status: research record and proposed order of work. It does not claim that anything below is implemented, and it does not change a recorded decision.**
 
@@ -22,7 +22,7 @@ The operator's goal is an Argus that has no equivalent. This page compares what 
 | Assertions | "Executed deterministically" | True, but each one looks once and does not wait (`check_assertion`). Text that appears one second after launch fails. Ten kinds; none for absence, patterns, values, counts, files or pictures. |
 | Fleet | `docs/fleet.md`: "not yet implemented". README, website, `docs/README.md`: "execution plane implemented". | Neither is right. Identity, enrollment, heartbeats, placement, Node execution and evidence transport exist as tested Python modules (`argus/fleet`, about 4,500 lines). There is no network code, no Control Center or Node program, no command and no screen. The PR #23 acceptance gate has not been shown on two real machines. |
 | ATES | `docs/ates.md`: "not yet implemented by the Argus runtime" | Implemented for `run` and `roam`: events, privacy, artifacts, finalization, manifests, and JSON, Markdown, HTML and JUnit reports per run. Not implemented: evidence profiles and signing of manifests. The JUnit file names the run identifier, not the test. |
-| Capsules | "Implemented" for Hyper-V and libvirt | The code is there and fails closed. Setup needs a hand-made guest image and certificate; blockers appear one at a time; images built by Argus cannot start on Hyper-V ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)). No recorded acceptance on a real host. |
+| Capsules | "Implemented" for Hyper-V and libvirt | The code is there and fails closed. Setup needs a hand-made guest image and certificate; blockers appear one at a time; images built by Argus cannot start on Hyper-V ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)). On Linux no Capsule can be reached at all: its network filter drops all IP traffic, and images built by Argus fail at a later step as well ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)). No recorded acceptance on a real host. |
 | Desktop testing on Linux | Listed as supported | Pictures and coordinates only. No elements are read, so `element_exists` can never pass and `text_visible` sees only the window title. |
 | Desktop testing on macOS | macOS installers are published | The desktop adapter stops with "macOS support is on the roadmap". Browser and command line only. |
 | Repeat runs | – | Every plain-language step calls the model again on every run. Nothing is recorded for replay. |
@@ -75,7 +75,7 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | Rank | ID | Missing | Why it matters | Who has it | Size | Depends on |
 |---:|---|---|---|---|---|---|
 | 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. | Research only (WebTestPilot, VeriCUA) | S for the outcome, M with proposed checks | – |
-| 2 | GAP-02 | **Capsules that start reliably**: one setup path, all blockers shown at once, commands to list and clean up | The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L (in progress) | ADR-002 decision; a Windows host |
+| 2 | GAP-02 | **Capsules that start reliably**: one setup path, all blockers shown at once, commands to list and clean up | On `main` no Linux Capsule can start, and Hyper-V accepts only images prepared by hand. The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L (in progress) | ADR-002 decision; a Windows host |
 | 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L (in progress) | – |
 | 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Today's checks fail on any application that loads data, which pushes authors back to GAP-01. | Momentic, Playwright, Midscene | S | – |
 | 5 | GAP-05 | **Signed result package and `argus verify`** ([SIG](trusted-verdicts.md#7-signed-result-packages)) | Lets another person check a result without trusting the PC that made it. | Chainloop, JFrog, NovaFabric; none for GUI test verdicts | M | GAP-01 |
@@ -95,9 +95,18 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | 19 | GAP-19 | **Signed Windows and macOS installers** | Unsigned installers trigger a system warning. | Not checked | S | Paid certificates; operator decision |
 | 20 | GAP-20 | **Linux Capsules on a Windows PC** | Lets one Windows PC run both families. | App Sandbox | L | GAP-02; [specification §17](rearchitecture/specification.md#17-first-feature-after-the-switch-linux-capsules-on-windows-hosts) |
 
-A ChatGPT sign-in for the model provider, and possibly other changes, may exist in code that was not on GitHub when this page was written. GAP-16 and the provider parts of the register are still to be checked against it.
-
 **Not recommended now:** phones, API testing and a hosted cloud. AskUI, Midscene, Autify and Momentic are well ahead there, and none of it makes the verdict more trustworthy.
+
+### Desktop design in PR #43
+
+PR #43 opened while this page was being written. It is an interactive design for the desktop app with sample data, and contains no runtime code. Compared with the gaps above:
+
+- **It helps** GAP-16 (models and runtimes are set up inside the app), ARG-01 and ARG-02 (a review before launch that names each blocker and links to its setup), and the separation of the evidence status from the outcome.
+- **It needs** the step results of [VER-02](trusted-verdicts.md#3-verdicts). In the design a step without a check ends as "Passed", and so does a test that has no check at all. That is GAP-01 again, now in the interface.
+- **It has no place yet** for other PCs (GAP-03, GAP-09), one test on several systems (GAP-10) or replay (GAP-06). Its Environments screen is the natural home for other PCs.
+- **It differs from a recorded decision.** [Amendment B, E-1](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions) keeps the desktop interface unchanged in the Rust version. Building this design would replace E-1, which is an operator decision.
+
+A ChatGPT sign-in for the model provider, and possibly other changes, may exist in code that is not on GitHub. It is not in PR #43. GAP-16 and the provider parts of the register are still to be checked against it.
 
 ## 6. Proposed order of work
 

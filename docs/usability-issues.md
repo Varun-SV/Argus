@@ -39,7 +39,7 @@ This register supplements PR #29's Environment Matrix plan. It records existing 
 
 ### Added on 2026-12-31
 
-Found while checking the documents against `main` at `316be2a` for the [gap analysis](gap-analysis.md). Reproduced with a scripted model and owned fixtures on Linux.
+Found while checking the documents against `main` at `316be2a` for the [gap analysis](gap-analysis.md). ARG-14 to ARG-18 were reproduced with a scripted model and owned fixtures on Linux. ARG-19 to ARG-23 were found by the Capsule work running real libvirt; their causes were checked against the same code.
 
 | ID | Priority | Area and observed problem | Evidence / confidence | Required outcome |
 |---|---|---|---|---|
@@ -48,6 +48,11 @@ Found while checking the documents against `main` at `316be2a` for the [gap anal
 | ARG-16 | P1 | The Linux desktop adapter reads no elements, but element assertions are accepted. `element_exists` can never pass there. | `_get_elements` in `argus/adapters/linux_gui.py` returns an empty list. | Refuse before launch (CHK-03). Elements through AT-SPI ([Linux platform §3.3](rearchitecture/linux-platform.md#33-semantic-elements-through-at-spi-new-optional)). |
 | ARG-17 | P2 | The JUnit report has one test case named after the run identifier. It does not contain the name of the test, and there is no report for a whole `argus run`. | Report of the ARG-14 reproduction. | Test and suite names, one combined file, without exposing redacted text. |
 | ARG-18 | P1 | Application content reaches the model without being marked as untrusted, and actions have no declared scope. | `observation_prompt` in `argus/engine/agent.py` inserts element text as is. | [UNT-01 to UNT-04](trusted-verdicts.md#6-untrusted-application-content), gate V07. |
+| ARG-19 | P1 | No Linux Capsule can get an address or be reached. The network filter ends in a drop rule without a protocol, which discards all IP traffic ahead of the rules that accept it. | `_filter_xml` in `argus/capsule/libvirt.py`. Reproduced by the Capsule work against libvirt 10.0 and QEMU 8.2. | A filter that passes DHCP and control traffic and drops the rest ([Linux platform §5](rearchitecture/linux-platform.md#5-libvirt-capsules)). |
+| ARG-20 | P1 | A Linux Capsule from an image built by Argus always fails after the guest has answered. The image build ends in the same step, so no Ubuntu image can be published. | `detach_bootstrap` in `argus/capsule/libvirt.py` unplugs a CD-ROM drive from the running guest, and libvirt refuses. Reproduced by the Capsule work. | Insert and eject the medium in a fixed drive. Keep the cleanup fencing. |
+| ARG-21 | P1 | Capsule control fails on a PC with a web proxy, and follows redirects. | The connection in `argus/capsule/secure_client.py` is built with Python's default proxy and redirect handling (confirmed here). Reproduced by the Capsule work. | CAP-09. |
+| ARG-22 | P1 | Ctrl+C during preparation leaves the VM, its network and its disk behind. No command finds or removes them. | `_prepare_provisioned` and `_prepare_legacy` in `argus/execution/secure_capsule.py` clean up on `Exception`, which does not include an interrupt (confirmed here). Reproduced by the Capsule work. | CAP-08, CAP-10. |
+| ARG-23 | P2 | "Capsule generation establishment failed; recovery is required" hides the reason. | `argus/execution/secure_capsule.py` drops the last error (confirmed here). | Name the failed stage and the reason, without secrets. |
 
 ### State of the earlier items on 2026-12-31
 
@@ -58,6 +63,7 @@ Found while checking the documents against `main` at `316be2a` for the [gap anal
 | ARG-05, exit classification for interactive sessions | Written, not merged: PR #38 and PR #41. Generated regressions still use `desktop-gui` |
 | ARG-13 | Written, not merged: PR #35 |
 | ARG-02 | In progress on the Capsule work started 2026-12-31 |
+| ARG-19 to ARG-23 | Fixed in the Capsule work started 2026-12-31, not merged. Five Hyper-V problems found by reading are also being fixed there and still need a real Windows PC: finding the host address, no DHCP on an Internal switch, not waiting for Sysprep, looking only once for the bootstrap disk, and start-up time limits that are too short |
 | Others | Open. PR #35 and code that is not yet on GitHub may cover parts of ARG-01 and ARG-10; to be checked when they are reviewed |
 
 ## Reproduction status and follow-up

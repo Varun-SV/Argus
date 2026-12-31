@@ -97,6 +97,14 @@ CAP-06. Native acceptance MUST prove two fresh Capsules have distinct machine/Ca
 
 CAP-07. ISO-provisioned control MUST remain disabled while protected bootstrap delivery is unsupported. Enabling it requires an implemented protected host-to-guest delivery path and guest-side access verification against the non-admin target user, including secret-file and raw-medium access. Setting a capability flag alone, mocking the baseline or bypassing the guard MUST NOT count as implementation or native acceptance. Failed or uncertain media detachment MUST retain the existing cleanup fencing.
 
+**Proposed on 2026-12-31, for operator review.** The three requirements below come from defects found while running libvirt Capsules (ARG-19 to ARG-23 in the [issue register](usability-issues.md)). A change to the wording of CAP-07 is proposed in [ADR-002 §3.1](rearchitecture/adr-002-hyperv-protected-bootstrap.md#31-option-e-in-detail--recommended-not-accepted) and is not in force.
+
+CAP-08. An interrupt or a cancellation during preparation MUST clean up exactly as a failure does, including the cleanup uncertainty rules of CAP-05.
+
+CAP-09. Host-to-guest control MUST connect directly to the guest. It MUST NOT use a proxy from the environment or the system settings, and MUST NOT follow redirects.
+
+CAP-10. Argus MUST be able to list every Capsule resource it left on a host, and to remove one on request. Removal follows the ownership and cleanup checks of CAP-05.
+
 ## 5. Target selection and Chrome — ARG-03, ARG-05
 
 TGT-01. Targets MUST represent an executable path and arguments distinctly from a URL and adapter selection. The user MUST be shown the selected adapter/environment before authorized execution; a model MUST NOT silently reinterpret a Chrome desktop request as website testing or change isolation.
@@ -181,8 +189,8 @@ MAT-08. Discovery remains a later optional phase. A report may identify the lowe
 |---|---|---|
 | A01 Provider setup | ARG-01; CFG-01..04 | Missing/inherited keys, valid/invalid model, unauthorized, rate-limited, unavailable endpoint and failed vision probe show the correct safe state. Live Gemini and Ollama chat smoke pass. |
 | A02 Embeddings | ARG-09; CFG-05..07 | Local and Ollama embedding configurations route correctly; embedding-only model rejected for chat; unavailable backend and dimension mismatch are explicit; existing config preserved. |
-| A03 Capsule preflight | ARG-02; CAP-01..05 | ISO in disk field, absent CA/definition/cache, mismatched image/evidence/provider and insufficient capacity fail before allocation with actionable guidance. No local fallback. |
-| A04 Native Capsule | CAP-06..07 | Supported Hyper-V and libvirt provisioning, fresh identities, quarantine, reconnect, old-credential rejection and cleanup verified on real hosts. |
+| A03 Capsule preflight | ARG-02; CAP-01..05 | ISO in disk field, absent CA/definition/cache, mismatched image/evidence/provider and insufficient capacity fail before allocation with actionable guidance. No local fallback. With CAP-08 to CAP-10, if accepted: an interrupt at each preparation stage leaves nothing behind that Argus cannot list and remove, and control works on a host that has a proxy configured. |
+| A04 Native Capsule | CAP-06..07 | Supported Hyper-V and libvirt provisioning, fresh identities, quarantine, reconnect, old-credential rejection and cleanup verified on real hosts. One command SHOULD run the whole gate (proposed name: `argus capsule accept`), and its report is the evidence. A run under software emulation finds defects but does not pass this gate. |
 | A05 Windows targets | ARG-03; TGT-01..04 | Quoted/unquoted exact spaced paths, explicit argv, missing executable, installed Chrome selection and single-instance handoff preserve owned process identity and unrelated sessions. |
 | A06 CLI commands | ARG-05; CLI-01,05,07 | Portable fixture and Windows commands verify stdout, stderr, zero/nonzero exit, quoted paths, working directory, timeout, Stop and cleanup. |
 | A07 Interactive CLI | ARG-04; CLI-02..07 | Command prompt and Python REPL accept input and produce expected output; EOF, prompt wait, timeout, cancellation, flood and owned-child cleanup work locally and inside supported Capsules. |

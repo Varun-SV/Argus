@@ -1,6 +1,6 @@
 # ADR-002: Protected bootstrap delivery for Hyper-V Capsules
 
-Status: **PROPOSED / OPEN DESIGN. Decision required before P6 starts.** Date opened: 2026-10-07.
+Status: **PROPOSED / OPEN DESIGN. Decision required before P6 starts.** Date opened: 2026-10-07. Option E and a recommendation were added on 2026-12-31; nothing is accepted yet.
 
 Related: [re-architecture specification](specification.md) (§12 phase P6, §17, [Amendment B R-5](specification.md#18-amendment-b--reconciliation-decisions)), [stabilization specification CAP-07 and gate A04](../stabilization-spec.md#4-capsule-setup-and-preflight--arg-02), [ADR-001](tech-stack-decision.md).
 
@@ -31,7 +31,7 @@ Any accepted design MUST meet all of these:
 
 ## 3. Candidate options
 
-These are candidates to evaluate, not a ranking. Options MAY be combined.
+These are candidates to evaluate. Options MAY be combined. The table is not a ranking; the recommendation is in §3.1.
 
 | Option | How it works | Strengths | Weaknesses and open points |
 |---|---|---|---|
@@ -39,6 +39,32 @@ These are candidates to evaluate, not a ranking. Options MAY be combined.
 | B. One-time enrollment nonce | The medium carries only a short-lived, single-use nonce. The guest agent exchanges it over the control channel for its per-generation credentials, and the host invalidates it on first use. | A leaked medium is worth little once the nonce is used. Combines well with A. | Window between boot and enrollment. Replay and race handling must be designed. The exchange needs a trust anchor for the host. |
 | C. vTPM-sealed material | Bootstrap secrets are sealed to the guest's virtual TPM, so only the measured boot path can unseal them. | Strong binding to the VM instance. | Needs a vTPM for every guest, including Linux guests on Hyper-V. Sealing policy and PCR choice per guest OS. More complex provisioning. |
 | D. Guest-initiated enrollment over the isolated switch with a pinned host key | The guest agent starts with no secret, connects to the host over the internal switch, and verifies a pinned host public key from the image or the medium. The host then issues per-generation credentials. | No secret on any medium. | The pinned key must itself be delivered with integrity. Network isolation and the extended port ACLs must allow exactly this exchange. Needs an identity proof from the guest. |
+
+| E. No secret on the medium, guest identity through Hyper-V (added 2026-12-31) | B and D combined. The medium carries only public data. The guest makes its own key and publishes the certificate fingerprint through Hyper-V Key-Value Pair Exchange (KVP), which the host reads from that exact VM. Details in §3.1. | Reading the medium gives the target user nothing to steal. Supplies the guest identity that D lacks. No vTPM. One design for Windows and Linux guests. | KVP must stay on until enrollment ends. Needs `hv_kvp_daemon` in Linux guests. Needs new guest code and a rebuilt runtime bundle. Relies on integrity instead of secrecy, so requirement 1 has to be reworded. |
+
+### 3.1 Option E in detail — recommended, not accepted
+
+For each Capsule generation:
+
+1. The host creates a key pair and keeps the private key. The bootstrap medium carries only the Capsule id, the generation, the execution mode, the runtime identity, a random challenge and the host's public certificate.
+2. The guest's SYSTEM or root service creates its own TLS key inside the guest. The private key never leaves that service.
+3. The service publishes the fingerprint of its certificate, bound to the Capsule id, the generation and the challenge, as a KVP value. On Windows guests that is `HKLM\SOFTWARE\Microsoft\Virtual Machine\Guest`; on Linux guests it is `/var/lib/hyperv/.kvp_pool_1`. The host reads it through WMI from the VM with that exact id.
+4. The host connects, accepts only that fingerprint, and proves itself with its own certificate. The guest accepts only the certificate from the medium.
+5. The host installs the per-generation session bearer as today, commits the generation, removes the KVP value, turns KVP off and detaches the medium.
+
+What Microsoft's documentation supports ([data exchange](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/integration-services-data-exchange), read 2026-12-31): only an administrator in the guest can change the guest's registry location, and the data travels over the VMBus, not over a network. It also says that values remain until they are deleted. The host therefore MUST reject a value whose challenge or generation does not match, and step 5 removes it. The page states no access rule for the Linux pool files, so on Linux the rule rests on the guest-side test below.
+
+What still has to be proved on a real host:
+
+- The target user cannot write the medium, the KVP location, or the state and key files of the service, and cannot read the service's private key. The guest tries each of these as the target user, and the result goes into the evidence (requirement 2).
+- KVP is off after enrollment, as it is today once the address is known.
+- An interrupted enrollment leaves no usable value behind.
+
+A guest administrator could impersonate the agent. That is outside the model today as well, because the target user is never an administrator.
+
+**Wording that would change if E is accepted.** Requirement 1 and CAP-07 ask that the target user cannot read the medium. With E there is no secret to read, so the rule would become: "The bootstrap medium MUST NOT carry a secret, or, if it does, the non-admin target user MUST NOT be able to read it. In both cases the guest MUST prove, by attempting the operations as the target user, that the user cannot write the medium, the control state or the enrollment channel, and cannot read the agent's key material." Until acceptance the present wording stays in force.
+
+**Compared with the others.** A depends on winning a race between detachment and logon. B still puts a usable secret on the medium for a short time. C needs a vTPM and a sealing policy for each guest OS. D leaves open how the host knows that it is talking to the right guest.
 
 ## 4. Decision procedure
 
@@ -49,4 +75,4 @@ These are candidates to evaluate, not a ranking. Options MAY be combined.
 
 ## 5. Status
 
-**Decision required before P6 starts.** Until it is accepted, ISO-provisioned control on Hyper-V stays disabled, exactly as today.
+**Decision required before P6 starts. Recommended: option E (§3.1).** Until a design is accepted by the operator, ISO-provisioned control on Hyper-V stays disabled, exactly as today.

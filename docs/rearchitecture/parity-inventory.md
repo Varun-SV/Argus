@@ -110,10 +110,10 @@ All of ATES v0.1 is kept, and **existing evidence written by the Python implemen
 | Hyper-V Capsules, isolated Hyper-V, libvirt/QEMU/KVM | Keep (libvirt contract and Linux guest rules in [Linux platform §5–6](linux-platform.md#5-libvirt-capsules)) |
 | Secure guest control: pinned HTTPS, per-generation credentials, bearer rotation, network isolation, Hyper-V side-channel restrictions | Keep |
 | Guest agent, secure guest agent, target worker (non-admin target user), Windows target-user bootstrap | Keep; **native Rust guest binary** replaces the PyInstaller bundle |
-| Bootstrap media (ISO 9660 builder, protected delivery guard) | Keep (CAP-07 guard unchanged; Hyper-V protected delivery is an open design, [ADR-002](adr-002-hyperv-protected-bootstrap.md), decided before P6) |
+| Bootstrap media (ISO 9660 builder, protected delivery guard) | Keep (CAP-07 guard unchanged; Hyper-V protected delivery is an open design, [ADR-002](adr-002-hyperv-protected-bootstrap.md), decided before P6; the libvirt medium is ejected, not unplugged, ARG-20) |
 | Explicit staging and artifact collection, safe open/output | Keep |
 | Failure Capsule retention, quarantine, reconnect, cleanup uncertainty | Keep |
-| OS environment provisioning: definitions, plans, Windows/Ubuntu unattended, runtime bundle, baseline, image publication, provisioning evidence | Keep; Capsule preflight Fix (ARG-02, CAP-01…05) |
+| OS environment provisioning: definitions, plans, Windows/Ubuntu unattended, runtime bundle, baseline, image publication, provisioning evidence | Keep; Capsule preflight Fix (ARG-02, CAP-01…05; proposed CAP-08…10) |
 
 ## 9. Fleet
 

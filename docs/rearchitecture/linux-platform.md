@@ -119,6 +119,8 @@ What the Rust implementation adds or changes:
   - whether the storage root can be traversed by the QEMU service account;
   - AppArmor or SELinux (sVirt) labelling of the overlay location;
   - free addresses in the network pool.
+- **Network filter in two layers.** The final drop of the nwfilter must not discard the accepted IP traffic. A drop rule without a protocol acts on whole frames, ahead of the IP rules, and cut off every Linux Capsule on the Python line (ARG-19). The gate checks both sides: DHCP and control traffic pass, everything else is dropped.
+- **Bootstrap media in a fixed drive.** The drive is part of the machine from the start, and the medium is inserted and ejected. A CD-ROM drive is never unplugged from a running guest, because libvirt refuses it (ARG-20). An ejection that fails keeps the cleanup fencing of CAP-07.
 - **Privilege.** Argus never runs as root. Access to `qemu:///system` through the `libvirt` group or polkit is effectively root-equivalent on the host. The setup documentation states this plainly, and preflight reports which mechanism granted access.
 
 ## 6. Linux guest agent (`argus-guest`)

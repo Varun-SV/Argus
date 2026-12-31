@@ -28,7 +28,7 @@ Current providers:
 | Provider | Host | Guest | Status |
 |---|---|---|---|
 | Hyper-V | Windows | Windows | Implemented for images you prepare; images built by Argus are blocked ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)); no recorded acceptance on a real host |
-| libvirt/QEMU/KVM | Linux | Linux | Implemented; no recorded acceptance on a real host |
+| libvirt/QEMU/KVM | Linux | Linux | In the code, but no Capsule can be reached on `main` ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)); fixes are being written |
 | `auto` | Windows or Linux | matching supported guest | Implemented |
 | Apple Virtualization | macOS | macOS | Not implemented |
 
