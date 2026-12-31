@@ -1,7 +1,8 @@
 """Host-side Capsule checks on a real Hyper-V, no guest operating system needed.
 
 Opt in with ``ARGUS_NATIVE_CAPSULE=1`` in an elevated session: the tests create a private
-Internal switch, small virtual machines and one local standard user, and remove them.
+Internal switch, small virtual machines and one local standard user, and remove them. Set
+``ARGUS_NATIVE_SWITCH`` to check a switch that already exists, such as ``Default Switch``.
 """
 
 from __future__ import annotations
@@ -43,6 +44,10 @@ def provider():
 
 @pytest.fixture(scope="module")
 def switch(provider):
+    existing = os.environ.get("ARGUS_NATIVE_SWITCH")
+    if existing:
+        yield existing
+        return
     name = "ArgusNative" + secrets.token_hex(3)
     provider._run_ps(
         "$ErrorActionPreference='Stop'; "
@@ -118,7 +123,10 @@ def test_host_address_is_found_although_hyperv_reports_none(provider, switch):
         f"@((Get-VMNetworkAdapter -ManagementOS -SwitchName '{switch}').IPAddresses) -join ','", 30,
     )
     assert reported == ""
-    assert provider._host_switch_ipv4s(switch) == [HOST_IP]
+    found = provider._host_switch_ipv4s(switch)
+    print("host address", found)
+    assert len(found) == 1
+    assert found == [HOST_IP] or os.environ.get("ARGUS_NATIVE_SWITCH")
 
 
 def test_capsule_lifecycle(provider, switch, workspace, media):
@@ -140,7 +148,9 @@ def test_capsule_lifecycle(provider, switch, workspace, media):
         assert {rule["d"] for rule in denied} == {"Inbound", "Outbound"}
         assert max(rule["w"] for rule in denied) < min(rule["w"] for rule in allowed)
         control = [rule for rule in allowed if rule["lp"] == "8765"]
-        assert [(rule["d"], rule["r"], rule["s"]) for rule in control] == [("Inbound", HOST_IP, True)]
+        assert [(rule["d"], rule["r"], rule["s"]) for rule in control] == [
+            ("Inbound", *provider._host_switch_ipv4s(switch), True)
+        ]
 
         provider.attach_bootstrap(handle, disk)
         identity = provider.inspect_ownership(handle)

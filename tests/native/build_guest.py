@@ -14,11 +14,13 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import secrets
+import ssl
 import subprocess
 import tarfile
 
@@ -51,6 +53,30 @@ ExecStart=/usr/bin/python3 -m argus.capsule.secure_guest_agent --host 0.0.0.0 --
 
 [Install]
 WantedBy=multi-user.target
+"""
+
+# Publishes the certificate's fingerprint through Hyper-V Data Exchange, the channel that the
+# ADR-002 recommendation uses. A record is a 512-byte name and a 2048-byte value.
+PUBLISH_UNIT = """[Unit]
+Description=Publish the guest certificate fingerprint to the Hyper-V host
+After=hv-kvp-daemon.service
+ConditionVirtualization=microsoft
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/argus-publish.py
+
+[Install]
+WantedBy=multi-user.target
+"""
+PUBLISH = """import os, time
+pool = "/var/lib/hyperv/.kvp_pool_1"
+for _ in range(120):
+    if os.path.exists(pool):
+        break
+    time.sleep(0.5)
+with open(pool, "ab") as records:
+    records.write(b"ArgusEnrolment".ljust(512, b"\\0") + b"{fingerprint}".ljust(2048, b"\\0"))
 """
 
 # Same service and device rule as argus.provisioning.ubuntu_unattended installs.
@@ -93,6 +119,9 @@ for f in guest-token.once guest-cert.pem guest-key.pem; do
 done
 install -m 644 /run/argus-seed/unit.txt /etc/systemd/system/argus-agent.service
 systemctl enable argus-agent.service
+install -m 644 /run/argus-seed/publish.py /usr/local/lib/argus-publish.py
+install -m 644 /run/argus-seed/publish.txt /etc/systemd/system/argus-publish.service
+systemctl enable argus-publish.service
 """
 BUILT = """mkdir -p /opt/argus/runtime /etc/argus /var/lib/argus
 python3 -m zipfile -e /run/argus-seed/runtime.zip /opt/argus/runtime
@@ -144,6 +173,10 @@ def _credentials() -> tuple[bytes, bytes, bytes]:
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
         ),
     )
+
+
+def certificate_fingerprint(pem: bytes) -> str:
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem.decode())).hexdigest()
 
 
 def _source_archive() -> bytes:
@@ -209,6 +242,8 @@ def main() -> None:
     jobs = [("prepared", COMMON + PREPARED, {
         "argus.tgz": _source_archive(), "unit.txt": PREPARED_UNIT.encode(),
         "guest-token.once": token, "guest-cert.pem": certificate, "guest-key.pem": key,
+        "publish.txt": PUBLISH_UNIT.encode(),
+        "publish.py": PUBLISH.format(fingerprint=certificate_fingerprint(certificate)).encode(),
     })]
     if args.runtime:
         import zipfile

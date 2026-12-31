@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,15 +16,18 @@ import secrets
 import shlex
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 import pytest
 
 from argus.adapters.base import AdapterError
 from argus.capsule.base import CapsuleSettings
+from argus.capsule.hyperv import powershell_environment
 from argus.execution.secure_capsule import SecureCapsuleExecutionEnvironment
 
 WINDOWS = sys.platform == "win32"
@@ -110,7 +114,7 @@ def host():
             "-PrefixLength 24 | Out-Null; "
             # The host's own firewall would also block the probes and hide a missing rule.
             f"Set-NetFirewallProfile -All -Enabled False",
-        ], check=True, timeout=120)
+        ], check=True, timeout=120, env=powershell_environment())
     else:
         root.chmod(0o755)
         name = ""
@@ -127,7 +131,7 @@ def host():
     if WINDOWS:
         subprocess.run(["powershell.exe", "-NoProfile", "-Command",
                         f"Set-NetFirewallProfile -All -Enabled True; Remove-VMSwitch -Name '{name}' -Force"],
-                       check=True, timeout=120)
+                       check=True, timeout=120, env=powershell_environment())
     assert not list((root / "vm").glob("*")), "a Capsule left its storage behind"
     shutil.rmtree(root, ignore_errors=True)
 
@@ -207,6 +211,34 @@ def test_only_an_allowed_address_becomes_reachable(prepared):
         result = _reachable(environment, f"{HYPERV_HOST_IP}:{port}")
         print("reachable", result)
         assert result == {f"{HYPERV_HOST_IP}:{port}": "open"}
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Hyper-V Data Exchange")
+def test_host_learns_the_guest_certificate_without_the_network(prepared):
+    """What the ADR-002 recommendation rests on: this VM's own channel, closed to its user."""
+    expected = hashlib.sha256(
+        ssl.PEM_cert_to_DER_cert((GUESTS / "guest-ca.pem").read_text()),
+    ).hexdigest()
+    with _capsule(prepared) as environment:
+        provider, vm = environment.provider, environment._handle.vm_name
+        provider._enable_host_kvp(vm)
+        script = (
+            f"$id=(Get-VM -Name '{vm}').Id.ToString(); "
+            "$k=Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_KvpExchangeComponent "
+            "-Filter \"SystemName='$id'\"; foreach ($i in $k.GuestExchangeItems) { $x=([xml]$i).INSTANCE.PROPERTY; "
+            "'{0}={1}' -f ($x | Where-Object NAME -eq 'Name').VALUE, ($x | Where-Object NAME -eq 'Data').VALUE }"
+        )
+        published = {}
+        deadline = time.monotonic() + 90
+        while "ArgusEnrolment" not in published and time.monotonic() < deadline:
+            lines = provider._run_ps(script, 30).splitlines()
+            published = dict(line.strip().split("=", 1) for line in lines if "=" in line)
+            time.sleep(2)
+        print("published", published)
+        assert published.get("ArgusEnrolment") == expected
+        forged = _run(environment, "sh -c 'echo x >> /var/lib/hyperv/.kvp_pool_1 && echo wrote || echo denied'")
+        assert forged.endswith("denied")
+        provider._disable_host_kvp(vm)
 
 
 def test_two_built_capsules_are_separate(built):
