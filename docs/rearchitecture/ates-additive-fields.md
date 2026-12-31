@@ -47,7 +47,7 @@ For the same run, reports and `result.json` MUST give the same result for every 
 **What counts as proof** depends on the adapter in `RUN_STARTED` and the kind in `ASSERTION_EVALUATED`:
 
 - On the command line, `process_running`, `window_title_contains` and `page_title_contains` never count. That includes runs whose adapter is recorded as `custom-adapter`, because a Capsule run with `adapter: terminal` or `shell` is recorded that way. The title repeats the command, and that a command ran says nothing about what it did.
-- In a run written by version 0.1.8 or earlier, a command-line `text_visible` does not count either. It also matched the title there. `argus_version` in `RUN_STARTED` tells them apart; when it is missing or not a release number, the check does not count.
+- In a run written by version 0.1.8 or earlier, a command-line `text_visible` or `stderr_contains` does not count either. The first also matched the title there, and both matched Argus's own message about a program that it could not run. `argus_version` in `RUN_STARTED` tells them apart; when it is missing or not a release number, the check does not count.
 - Version 0.1.8 and earlier also accepted checks that cannot decide anything, such as a text check with no text (CHK-03). The expected value is redacted, so a report cannot see that. For such runs it MUST say that "proven" means only that a check after the step passed.
 
 RPT-02. A `teardown` step without a check is counted as "not classified". The built-in `close` and a sentence look the same in the evidence, because the wording of steps is redacted. Section 4 removes this limit for new runs.

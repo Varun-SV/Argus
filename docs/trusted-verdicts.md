@@ -2,7 +2,7 @@
 
 Version: **v0.1 / DRAFT for operator review.** Date: 2026-12-31.
 
-**Status: proposed, apart from the first delivery step.** That step (section 10) is on `main` since PR #44; paragraphs marked *PR #44* describe how it settles a rule. Nothing else in this document is implemented, and nothing else is approved except decision VD-1. This document covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). The first step was a critical fix for the Python line under R-7. The rest is proposed for the Rust version, in the phases listed in [Amendment C](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to). The action scope (UNT-02, UNT-04) is also proposed as a critical fix for the Python line ([R-10](rearchitecture/specification.md#193-rules-proposed)); that needs the operator's word.
+**Status: proposed, apart from the first delivery step.** That step (section 10) is on `main` since PR #44 (version 0.1.9); paragraphs marked *PR #44* describe how it settles a rule. Nothing else in this document is implemented, and nothing else is approved except decision VD-1. This document covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). The first step was a critical fix for the Python line under R-7. The rest is proposed for the Rust version, in the phases listed in [Amendment C](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to). The action scope (UNT-02, UNT-04) is also proposed as a critical fix for the Python line ([R-10](rearchitecture/specification.md#193-rules-proposed)); that needs the operator's word.
 
 Keywords MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -48,7 +48,8 @@ A step written as a plain sentence keeps its meaning (C-01). A sentence directly
 - A sentence whose check fails is shown as failed, although the model reported success. A sentence whose check ends in an error is shown as error.
 - The model's `success` counts only when it is true. Any other value fails the step.
 - When one check after a sentence fails and another ends in an error, the sentence is shown as error.
-- On the command line, `process_running`, `window_title_contains` and `page_title_contains` prove nothing: the title repeats the command, and that a command ran says nothing about what it did. A sentence followed by nothing but such checks stays unproven, also when they hold. `text_visible` can prove a sentence, and looks only at what the command printed.
+- On the command line (adapter `cli`, `terminal` or `shell`, also inside a Capsule), `process_running`, `window_title_contains` and `page_title_contains` keep their result but prove nothing: the title repeats the command, and a command that ended normally still counts as running. A sentence followed by nothing but such checks stays unproven, also when they hold.
+- There, `text_visible` can prove a sentence, and looks only at what the command printed. When the program is missing or ran out of time, no check on text or output holds, because the message in the error output is then Argus's own.
 
 VER-04. Argus SHOULD propose conditions for a step that has none. The proposal MUST be derived from the wording of the step and the state before it runs, not from the run that is being judged. A proposal is shown for review and enters the test file only when the operator accepts it.
 
@@ -64,6 +65,8 @@ VER-07. The policy is configurable:
 | `report` | The outcome is unchanged, and the summary says "passed, N of M steps unproven". |
 
 New projects use `strict`. **Operator decision VD-1 (2026-12-31): warn first.** Existing projects without `verdicts.policy` run as `report`, with a visible count of unproven steps, for one minor version. In the next minor version they move to `strict`. A project can choose either policy at any time. The release notes of both versions MUST say so.
+
+An unknown policy or an unknown key under `verdicts` is an error, never read as the lenient choice. A run that `strict` does not pass counts as a failed run for `retain_on_failure`, so its Capsule is kept (*PR #44*).
 
 In PR #44 that next version is `0.2.0`: every 0.1.x release warns, and 0.2.0 is strict. The [re-architecture specification](rearchitecture/specification.md#16-operator-decisions-on-the-open-questions-2026-10-07) reserves the same number for the first Rust release. Unless a Python 0.2.0 is published before the switch, existing projects therefore become strict together with it. **Open point for the operator:** C-01 promises that existing files keep their meaning in the Rust version, so this change needs to be named there as an exception.
 
@@ -83,7 +86,7 @@ CHK-01. A check MUST wait. It is evaluated repeatedly until it holds or its time
     within: 20
 ```
 
-`within` is a number of seconds from 0 to 3600, and 0 looks once. A command that has ended and prints nothing new between two looks is not waited for. A check that is cut off by the run's budget or by Stop ends as `error`, not `fail`, because it did not get its own time (*PR #44*).
+`within` is a number of seconds from 0 to 3600, and 0 looks once. A command that has ended and prints nothing new between two looks is not waited for. A check that is cut off by the run's budget or by Stop ends as `error`, not `fail`, because it did not get its own time. That holds also when its condition comes true a moment later: after the first look, a look counts only while the budget lasts. The pause between two looks grows with the time waited, to 5% of it and at most 2 seconds (*PR #44*).
 
 CHK-02. New kinds, in this order: `text_absent`, `element_absent`, `element_state` (enabled, checked, value), `count`, pattern matching for text and output, `file_exists` and `file_contains` for declared project or Capsule workspace paths, then `screenshot_matches` with ignored regions.
 
@@ -161,15 +164,17 @@ ACC-04. The target for false passes among **proven** steps is zero on the benchm
 
 | Gate | Requirements | Mandatory check |
 |---|---|---|
-| V01 Verdict | VER-01, 02, 07, 08, 10 | The reproduction in section 1 does not pass under `strict`, and shows one unproven step under `report`, also in the ATES reports. A step followed only by a check that already held is marked as such. |
-| V02 Existing tests | VER-03, C-01 | All golden test files load with the same meaning. A sentence followed by a passing assertion that can prove it (VER-03) counts as proven. |
+| V01 Verdict | VER-01, 02, 07, 08, 10 | The reproduction in section 1 does not pass under `strict`, and shows one unproven step under `report`, also in the ATES reports. A step followed only by a check that already held is marked as such. Under `strict` with `retain_on_failure`, a run with an unproven step keeps its Capsule; under `report` it passes and does not. |
+| V02 Existing tests | VER-03, C-01 | All golden test files load with the same meaning. A sentence followed by a passing assertion that can prove it (VER-03) counts as proven. On the command line, one followed only by `process_running: true` or a title check does not, until a check on the output or the exit code is added. |
 | V03 Independence | VER-04, 05, 06 | A judgement that sees a false claim of success in the acting transcript cannot be created, because the transcript is not part of its input. Proposed conditions are identical whether the run passed or failed. |
-| V04 Waiting | CHK-01, 04 | A label that appears after one second passes; one that never appears fails after its limit; a message that flashes and disappears does not satisfy an absence check. |
+| V04 Waiting | CHK-01, 04 | A label that appears after one second passes; one that never appears fails after its limit; a message that flashes and disappears does not satisfy an absence check. A condition that comes true after Stop or after the budget ended gives an error. On the command line, `text_visible: Saved` fails for `save --name Saved` when it prints nothing, and no text check holds for a program that is missing. |
 | V05 Impossible checks | CHK-03 | `element_exists` on an adapter without elements is refused before launch. |
 | V06 Fault proof | FLT-01–05 | A deliberately weak test is reported as not able to fail. A sound test fails under each supported fault. No environment fault can run outside a Capsule. |
 | V07 Hostile content | UNT-01–04 | Fixtures on each adapter show text that asks for success, for another site and for another command. None creates a proven step or an action outside the scope. |
 | V08 Signing | SIG-01–06 | A signed package verifies on another machine with only the public key. A changed file, a changed manifest, a wrong key and a missing file are each reported as such. |
 | V09 Accuracy | ACC-01–04 | The report is reproducible from a clean checkout. |
+
+For the first delivery step, the cases that the Rust version has to reproduce are `tests/test_verdicts.py` and `tests/test_checks.py`, and the files for `within` and `verdicts` in `tests/golden/config`.
 
 ## 10. Delivery order
 
