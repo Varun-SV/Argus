@@ -1,6 +1,6 @@
 # Functional parity inventory
 
-Status: **Draft checklist for the Rust re-architecture.** Source of truth: `main` at `8e7ebe5` (PR #28 merged, PR #27 included).
+Status: **Draft checklist for the Rust re-architecture.** Source of truth: `main` at `8e7ebe5` (PR #28 merged, PR #27 included). What `main` gained on 2027-01-01 with the desktop app of December 25 is in [§13](#13-added-by-the-december-25-app); it was read at `fb0cbfe`.
 
 The operator's rule is that **no functionality is removed**. Every row below must be implemented by the Rust version, or explicitly marked *superseded* with the replacement named, before the Python implementation is retired ([specification §12](specification.md#12-migration-plan), gate G-PARITY).
 
@@ -72,7 +72,7 @@ Exit codes, the `rich` console summaries (✓/✗ lines, step durations, summary
 |---|---|
 | Scripted runner (setup/steps/teardown, retries, deterministic assertions, budgets) | Keep |
 | LLM agent loop and free-roam (observation → action → validation → dispatch) | Keep |
-| Findings, roam report, regression stubs | Fix (ARG-10, ARG-11, ARG-12, DRF-01…02, EVD-01…02) |
+| Findings, roam report, regression stubs | Fix (ARG-10, ARG-11, ARG-12, DRF-01…02, EVD-01…02). ARG-11 and most of ARG-10 and ARG-12 are fixed on `main` ([state](../usability-issues.md#state-of-the-items-on-2027-01-01)), so those parts are kept as they are there |
 | Vision probe per job, assertion-only specs skip the model | Keep |
 | Watch mode (re-run on change, owned-file attestation, linked specs ignored) | Keep |
 | Budgets: time, tokens (Ollama exempt from token budget) | Keep |
@@ -85,8 +85,8 @@ Exit codes, the `rich` console summaries (✓/✗ lines, step durations, summary
 | Anthropic | Keep |
 | OpenAI-compatible (covers OpenAI, Gemini and other compatible endpoints) | Keep |
 | Token tracking per call, per job, per session, per project | Keep |
-| Provider readiness | Fix (ARG-01, CFG-01…04: parsed / credential / reachable / model / capability) |
-| Embedding role separate from chat role | Fix (ARG-09, CFG-04…06) |
+| Provider readiness | Fix (ARG-01, ARG-30, CFG-01…04: parsed / credential / reachable / model / capability) |
+| Embedding role separate from chat role | Keep what `main` does now (ARG-09 is fixed there, CFG-04…06) |
 | Local embeddings: `vector_backend: chroma` with `embedding_model: all-MiniLM-L6-v2` (today's defaults; sentence-transformers) | Superseded by the `onnx` backend, enabled only after explicit operator consent to the model download and hash check; until then graph-only with the reason shown. No silent download or backend switch ([specification §7.1](specification.md#71-migration-of-existing-knowledge-configuration)) |
 | Remote vectors: `type: docker` or `qdrant`, `vector_url` | Keep (same meaning, `qdrant` / `external` backends) |
 
@@ -136,6 +136,8 @@ The PyO3 surface is versioned and covered by its own tests. Anything not listed 
 
 ## 11. Desktop app (PR #28 design)
 
+This section describes the app of PR #28. `main` has a larger app since 2027-01-01 ([§13](#13-added-by-the-december-25-app)). Which one the Rust version keeps is decision [D-1](specification.md#202-decision-d-1-which-app-the-rust-version-keeps).
+
 The PR #28 HTML/CSS/JS, fonts and visual design are kept. The backend bridge keeps every call the UI makes today:
 
 `app_info`, `capture_live`, `check_provider`, `draft_test`, `dry_run`, `environment`, `evidence`, `explain`, `help`, `init_project`, `interpret`, `job_status`, `knowledge`, `knowledge_export`, `knowledge_reset`, `list_tests`, `live`, `load_conversations`, `open_project`, `recent_runs`, `regression_stub`, `run_tests`, `save_conversations`, `save_test`, `set_environment`, `set_memory`, `set_provider`, `set_retain`, `start_roam`, `stop`, `token_usage`, `watch_start`, `watch_status`, `watch_stop`.
@@ -153,3 +155,28 @@ Behaviour kept from PR #28:
 ## 12. Packaging and release
 
 Keep every artifact the release pipeline produces today ([releasing.md](../releasing.md)): Windows portable ZIP, EXE installer and MSI (x64, ARM64); macOS universal2 app and DMG; Linux AppImage, DEB, RPM and Arch packages (x86_64, aarch64); and PyPI distributions (now platform wheels with native binaries, plus an sdist that builds from source with a Rust toolchain).
+
+## 13. Added by the December 25 app
+
+**Proposed rows.** The operator merged this app on 2027-01-01 (PR #52 and PR #53), and the rule at the top of this page says that no functionality is removed. The rows count for G-PARITY once the operator decides [D-1](specification.md#202-decision-d-1-which-app-the-rust-version-keeps) for this app. The rules behind them are in [Desktop app: rules](../desktop-app-rules.md).
+
+| Item | Rules | Parity |
+|---|---|---|
+| ChatGPT plan as a provider, with several accounts, choice of model, sign-out | PLN-01 to PLN-08 | Keep. OpenAI's preview limits are read again before P1 (PLN-10) |
+| Run history with tests and exploration, details of a run, search, deleting | HIS-01 to HIS-05 | Keep |
+| Chats: rename, search, branch, edit, delete; answers that use the last messages | CHT-01 to CHT-04 | Keep |
+| Test editor with a form, waiting time per check, arguments, setup and teardown | [Guide](../desktop-app.md#create-and-review-tests) | Keep. Steps that were not changed stay as written |
+| Settings pages: model, project, memory, runtime, Capsules, machine; repair of a damaged file | SET-01 to SET-05 | Keep |
+| Local semantic memory; knowledge map | MEM-01 to MEM-05 | Keep |
+| Ollama models: list, download, update, remove, start | OLM-01 to OLM-04 | Keep |
+| Chromium: check and install from the app | [Guide](../desktop-app.md) | Superseded by the browser discovery of [specification §6.2](specification.md#62-browser-over-cdp-closes-arg-06-arg-07-arg-13) |
+| Capsule readiness, boot test, choice of a prepared disk or a published image, building from an ISO, inspecting a kept Capsule | GST-06, CAP-01 to CAP-05 | Fix (ARG-02, ARG-28) |
+| Windows guest: inspect an ISO, prepare files, install into quarantine | GST-01 to GST-05 | Keep |
+| Refusal of links and junctions | PTH-01, PTH-02 | Fix (ARG-31), with PTH-03 |
+| "My workspace" with a ready-made test | [Guide](../desktop-app.md) | Keep |
+
+**Bridge.** 80 public methods instead of 36. The 44 new ones are: `cancel_image_build`, `capsule_readiness`, `chatgpt_cancel`, `chatgpt_login`, `chatgpt_logout`, `chatgpt_models`, `chatgpt_profiles`, `chatgpt_usage`, `check_embeddings`, `chromium`, `delete_run_history`, `desktop_settings`, `image_build_status`, `inspect_failure_capsule`, `inspect_installation_iso`, `knowledge_tree`, `local_models`, `ollama_cancel`, `ollama_describe`, `ollama_download_page`, `ollama_library`, `ollama_progress`, `ollama_pull`, `ollama_remove`, `ollama_review_removal`, `ollama_start`, `ollama_use`, `open_workspace`, `pick_input`, `prepare_windows_guest`, `preview_run_history`, `restore_desktop_settings`, `run_details`, `runtime_status`, `save_desktop_settings`, `save_test_form`, `save_windows_guest_setup`, `select_image`, `start_image_build`, `test_capsule_boot`, `test_form`, `test_model_connection`, `windows_evaluation_info`, `windows_guest_setup`. None of the old ones was removed.
+
+**Intents.** The 18 of §11 are unchanged. Eleven phrases that only open a page are recognized without a model: knowledge map, Capsules, Ollama models, tests, settings, model settings, history, chats, and the three that open the review for deleting a chat, all chats or the run history.
+
+**Python packages** that came with it: `PyJWT` and `filelock` for every installation, `pycdlib` for the desktop app. The Rust version needs an equivalent for verifying an identity token, for a lock between processes, and for reading a UDF disc image.

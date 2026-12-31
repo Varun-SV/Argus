@@ -1,6 +1,6 @@
 # Argus usability and configuration issue register
 
-Date: 2026-10-07, last changed 2026-12-31. Status: draft for operator review.
+Date: 2026-10-07, last changed 2027-01-01. Status: draft for operator review.
 
 This register supplements PR #29's Environment Matrix plan. It records existing functionality that must become dependable before multiplying executions across environments. It does not declare the matrix implemented or authorize a runtime change.
 
@@ -39,9 +39,9 @@ This register supplements PR #29's Environment Matrix plan. It records existing 
 
 ### Added on 2026-12-31
 
-Found while checking the documents against `main` at `316be2a` (version 0.1.8) for the [gap analysis](gap-analysis.md). The table describes that version; what has been fixed since is in the [state table](#state-of-the-earlier-items-on-2026-12-31) below. ARG-14 to ARG-18 were reproduced with a scripted model and owned fixtures on Linux. ARG-19 to ARG-23 were found by the Capsule work running real libvirt; their causes were checked against the same code. ARG-24 to ARG-26 come from the same work, on real hypervisors: the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) start Capsules on Hyper-V (Windows Server 2025) and on Linux KVM. ARG-27 was found by reading only.
+Found while checking the documents against `main` at `316be2a` (version 0.1.8) for the [gap analysis](gap-analysis.md). The table describes that version; what has been fixed since is in the [state table](#state-of-the-items-on-2027-01-01) below. ARG-14 to ARG-18 were reproduced with a scripted model and owned fixtures on Linux. ARG-19 to ARG-23 were found by the Capsule work running real libvirt; their causes were checked against the same code. ARG-24 to ARG-26 come from the same work, on real hypervisors: the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) start Capsules on Hyper-V (Windows Server 2025) and on Linux KVM. ARG-27 was found by reading only.
 
-**In version 0.1.8 no Capsule can start, on Linux (ARG-19, ARG-20) or on Windows (ARG-24).** That holds for every later Python release too, until the repairs of PR #47 are shipped.
+**In version 0.1.8 no Capsule can start, on Linux (ARG-19, ARG-20) or on Windows (ARG-24).** That holds for every later Python release too, until the repairs of PR #47 are shipped, and it holds for the desktop app of December 25.
 
 | ID | Priority | Area and observed problem | Evidence / confidence | Required outcome |
 |---|---|---|---|---|
@@ -60,22 +60,44 @@ Found while checking the documents against `main` at `316be2a` (version 0.1.8) f
 | ARG-26 | P1 | A Linux host can be set up so that bridged traffic never reaches its packet filter. libvirt then starts the guest with a warning only, and the guest is not isolated. Argus does not check this. | No such check on `main` (confirmed here); libvirt's behaviour is as the Capsule work reports it. Hidden today, because ARG-19 stops every Linux Capsule. | CAP-11 (proposed), delivered together with the repair of ARG-19. |
 | ARG-27 | P2 | Building a Windows image installs all of Windows before the closed startup guard refuses the result. The build does not wait for Sysprep. The first start of such an image runs Windows setup and one restart, which the time limits do not allow for, and a retry would power the VM off in the middle. The guest service looks for its startup disk only once. | By reading. No Windows guest has been run. | Refuse before the build starts. Wait for Sysprep's own exit, for the end of Windows setup and for the disk, each with a limit. |
 
-### State of the earlier items on 2026-12-31
+### Added on 2027-01-01
+
+Found while reading the desktop app of December 25, 2026 (PR #52) as it stands on `main` at `fb0cbfe`, together with the fixes of December 31 (PR #53). No published version contains that app.
+
+| ID | Priority | Area and observed problem | Evidence / confidence | Required outcome |
+|---|---|---|---|---|
+| ARG-28 | P1 | The new Capsule readiness page can report a correct Hyper-V switch as unusable, and the Windows installation is then refused. It says that the switch "needs a usable host IPv4 address", although it has one. | `argus/gui/capsule_checks.py` asks Hyper-V in the same way as ARG-24. With the empty answer that real Hyper-V gave in the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) (Windows Server 2025), the page's own code ends in that message (reproduced with that answer). Not tried on Windows 10 or 11. | One way of reading the address for both places, repaired as in ARG-24. PR #47 does not cover this page yet. |
+| ARG-29 | P2 | A project without a model setting asks Ollama for `gemma3:9b`, which does not exist. | `_default_model` in `argus/config.py`. Ollama's [list of tags](https://ollama.com/library/gemma3/tags) has 270m, 1b, 4b, 12b and 27b. The settings file that Argus writes and the README already say `gemma3:4b`. | The same existing model in both places. The golden configuration files hold the old name, so change it before P1 copies it. |
+| ARG-30 | P2 | `argus providers` says "this model cannot do any vision-related testing" when the check for pictures could not be made, for example after a time limit. | An OpenAI-compatible provider now answers "could not be verified"; the command reads that as "no" (`providers` in `argus/cli.py`). The desktop app shows "Unverified". | Three answers in both places: yes, no, not known (CFG-04). |
+| ARG-31 | P1 | When the home folder is reached through a link or junction, saved keys and Capsule tokens can no longer be read and the desktop app cannot open a project. | Reproduced on Linux with `XDG_DATA_HOME` and `ARGUS_GUI_STATE_DIR` below a link: the same key that 0.1.12 reads is refused with "must not be a symlink or reparse point". The check looks at every folder above, not only at Argus's own (`argus/_path_safety.py`). Not tried on Windows, where a user folder moved to another drive with a junction would be the same case. | Accept the user's data folder as the system gives it, and refuse links only below it. |
+
+### State of the items on 2027-01-01
+
+"On `main`" means `fb0cbfe`. The newest published version is 0.1.12; it contains everything merged on December 31 but not the desktop app of December 25.
 
 | Item | State |
 |---|---|
-| SEC-1, ARG-06 | Fixed on `main` (PR #31, PR #30) |
-| ARG-04, local half | Written, not merged: PR #38 with its follow-up PR #41. The Capsule half is open |
-| ARG-05, exit classification for interactive sessions | Written, not merged: PR #38 and PR #41. Generated regressions still use `desktop-gui` |
-| ARG-13 | Written, not merged: PR #35 |
-| ARG-02 | P6. The check has to cover, besides the items above: a switch without an address or without DHCP (only the built-in Default Switch has a DHCP server), missing rights, too little memory or disk space, and the host setting of ARG-26 |
-| ARG-14 | Fixed on `main` (PR #44) except in the ATES reports. Under the policy `report` they still show a plain pass; that needs Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md), which is proposed |
-| ARG-15; ARG-16, refusal before launch | Fixed on `main` (PR #44). Elements on the Linux desktop are still open |
-| ARG-18 | Open. It is proposed to treat the limit on actions as a critical fix for the Python line ([R-10](rearchitecture/specification.md#193-rules-proposed)) |
-| ARG-21 | Fixed on `main` (PR #46): no proxy and no redirects |
+| SEC-1, ARG-06 | Fixed (PR #31, PR #30) |
+| ARG-01 | Partly fixed on `main`, not published. The app says when the chosen model has no usable key or sign-in, and "Check saved model" tests the model and its picture support apart. A service's error is named by category, without the service's own text, and the settings page says that Argus has to be restarted after an environment variable changed (CFG-03). Open: ARG-30, and separate states in the command line |
+| ARG-02 | Partly fixed on `main`, not published. The app refuses an ISO as a disk, a missing disk or certificate, and lists all blockers on one page before a start. Open: the command line has no such check; the page does not check memory, disk space, DHCP on the switch (only the built-in Default Switch has a server) or the host setting of ARG-26; and ARG-28. The rest is P6 |
+| ARG-03 | Partly fixed. An existing file with spaces in its path is started as it is, and the test form takes arguments separately (on `main`, not published). Finding an installed Chrome and handing over to a running one are open |
+| ARG-04, local half | Fixed (PR #38 with #41, version 0.1.12). The Capsule half is open |
+| ARG-05 | Fixed for interactive sessions (0.1.12). Regression drafts keep the real adapter (on `main`, not published) |
+| ARG-07 | Open: typing works since ARG-06, but no run with live models has been repeated |
+| ARG-08 | Fixed on `main`, not published: each Windows element lists what it supports, unsupported requests are refused before anything is sent, and exploration skips them and goes on. Not yet checked on Notepad, where it was seen |
+| ARG-09 | Fixed on `main`, not published: the embedding service is chosen explicitly (`sentence-transformers`, or Ollama on the same computer), and vectors of different models are kept apart. See the [rules](desktop-app-rules.md#4-project-memory) |
+| ARG-10 | Fixed in the desktop app on `main`, not published: a draft with a placeholder can be neither saved nor run. The command line still runs such a file |
+| ARG-11 | Fixed on `main`, not published: the draft keeps the real adapter and target, and leaves the steps and the expected result to the user |
+| ARG-12 | Mostly fixed on `main`, not published: exploration shows completed and skipped actions, findings and the reason for the end, and says that coverage is unverified when no action was completed. The rest is VER-02 |
+| ARG-13 | Fixed on `main`, not published (PR #51, contained in #53) |
+| ARG-14 | Fixed (PR #44, 0.1.9) except in the ATES reports. Under the policy `report` they still show a plain pass; that needs Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md), which is proposed |
+| ARG-15; ARG-16, refusal before launch | Fixed (PR #44, 0.1.9). Elements on the Linux desktop are still open |
+| ARG-17 | Open |
+| ARG-18 | Open. The instructions for exploration now ask the model for made-up input only and to leave files, accounts and settings alone, and the Windows adapter stops at a standard file dialog. An instruction is not a limit, so UNT-02 stays open. It is proposed to treat that limit as a critical fix for the Python line ([R-10](rearchitecture/specification.md#193-rules-proposed)) |
+| ARG-21 | Fixed (PR #46, 0.1.10): no proxy and no redirects |
 | ARG-19, ARG-20, ARG-22 to ARG-26 | P6, because new Python work is limited to critical fixes ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)). The repairs are written in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is a reference, and Capsules start there on real Hyper-V and KVM. Not in it: a command that lists and removes leftovers (CAP-10). Not covered by its native checks: the clean-up after an interrupt (unit tests only) and the rules after a restart of the PC. Shipping the repairs in the Python version is an operator decision |
 | ARG-27 | P6. Only the wait for Sysprep is in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47); nothing of it has run on a Windows guest |
-| Others | Open. PR #35 and code that is not yet on GitHub may cover parts of ARG-01 and ARG-10; to be checked when they are reviewed |
+| ARG-28 to ARG-31 | Open. ARG-28 belongs to the Capsule repairs. ARG-31 came in with the December 25 app and is best repaired before that app is published |
 
 ## Reproduction status and follow-up
 

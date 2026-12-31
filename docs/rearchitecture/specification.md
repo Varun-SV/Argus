@@ -1,6 +1,6 @@
 # Argus re-architecture specification (Rust + Tauri 2)
 
-Version: **v0.2 / DRAFT for operator review** (Amendment B recorded in §18; Amendment C, Rust first, in §19). Date: 2026-10-07, last changed 2026-12-31.
+Version: **v0.2 / DRAFT for operator review** (Amendment B recorded in §18; Amendment C, Rust first, in §19; Amendment D, the December 25 desktop app, in §20). Date: 2026-10-07, last changed 2027-01-01.
 
 Decision record: [ADR-001](tech-stack-decision.md). Open design: [ADR-002, Hyper-V protected bootstrap delivery](adr-002-hyperv-protected-bootstrap.md). Reconciliation decisions: [Amendment B](#18-amendment-b--reconciliation-decisions). Functional checklist: [parity inventory](parity-inventory.md). Linux contract: [Linux platform specification](linux-platform.md). Stabilization requirements carried into this work: [stabilization specification](../stabilization-spec.md) and [issue register](../usability-issues.md).
 
@@ -13,7 +13,7 @@ Goals:
 1. Replace the Python implementation with a Rust workspace that delivers **every** capability in the [parity inventory](parity-inventory.md).
 2. Lower resource use where it was measured to matter: no interpreter, no Node driver, no in-process ML framework by default, event-driven UI, smaller live frames, native guest agent ([ADR-001 §2](tech-stack-decision.md#2-what-actually-costs-resources-today)).
 3. Keep `pip install argus-app-testing` working, delivering native `argus`/`argus-gui` binaries and the documented Python API.
-4. Keep the PR #28 desktop UI visually and behaviourally unchanged (code changes limited as stated in §9); make `argus serve` use the same UI.
+4. Keep the PR #28 desktop UI visually and behaviourally unchanged (code changes limited as stated in §9); make `argus serve` use the same UI. *Since 2027-01-01 the app on `main` is a larger one; which of the two is meant is open (§20, D-1).*
 5. Close ARG-01…ARG-13 as acceptance gates of the new implementation.
 6. Leave a clean base for the [Environment Matrix](../environment-matrix.md) and Fleet growth.
 
@@ -186,7 +186,7 @@ These are implemented in the Python line (PR #31). The README no longer suggests
 
 ## 9. Desktop app (Tauri 2)
 
-- The desktop UI stays **visually and behaviourally unchanged**. Code changes to `ui/` are limited to the transport shim (`ui/api.js`, §8), event-driven updates instead of polling, and the live-frame encoding below.
+- The desktop UI stays **visually and behaviourally unchanged**. Unchanged compared with what is open since the app on `main` grew on 2027-01-01 (§20, D-1). Code changes to `ui/` are limited to the transport shim (`ui/api.js`, §8), event-driven updates instead of polling, and the live-frame encoding below.
 - Hosts `ui/` with the system webview (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux), the same engines pywebview uses today. The window, project selection, per-project windows and close protocol behave as in PR #28.
 - **No polling.** The 150 ms job poll and the 700 ms follow-up timer are replaced by core events (`job.updated`, `job.finished`, `live.frame`, `watch.event`). A reconcile call remains for close and restart (PR #28 close-time reconciliation).
 - **Live view:** frames are downscaled to the panel size and sent as WebP/JPEG. They are only sent while the live panel is visible, and an unchanged frame is skipped by comparing a cheap hash.
@@ -269,7 +269,7 @@ The Python release line stays the shipped product until G-SWITCH and receives on
 | **P3 Adapters** | CLI command + interactive, browser CDP, Windows UIA, Linux | A05, A06, A07 local half (command prompt, Python REPL, EOF, prompt wait, timeout, cancellation, flood, owned-child cleanup), A08, A09, A16 from the stabilization spec; ARG-03, ARG-06, ARG-08, ARG-13 closed; local half of ARG-04 and the adapter-identity part of ARG-05 done |
 | **P4 Engine and knowledge** | runner, agent, roam, findings, regression drafts, watch, knowledge | A02, A10–A12; ARG-05 (remainder), ARG-07, ARG-09…11 closed, ARG-12 (engine and report side); knowledge migration cases from golden fixtures (§7.1); CLI-level parity for `run`, `roam`, `watch`, `report`, `tokens`, `knowledge`, `secrets`, `init`, `providers` |
 | **P5 UI** | `argus-assistant` (port of intents, grounding, slash parser, propose-then-confirm, with the phrasing sweep as data), `argus-api`, Tauri desktop, `argus serve` | G-UI: ARG-12 closed (the UI shows outcome, completed actions, assertions and termination reason separately); every bridge method and intent in parity §11; phrasing sweep and confirmation suites pass; serve security (§8, SEC-01…05 from §8.1); PR #28 visual comparison approved by the operator |
-| **P6 Capsules and provisioning** | `argus-execution`, `argus-capsule`, `argus-guest`, `argus-provisioning` | A03, A04 (native hosts); A07 in-Capsule half (interactive CLI through `argus-guest`); C-05 with both runtime kinds, using a native-agent **test** image built by the conformance suite (operator images are republished only as §16.3 says); ARG-02 and ARG-04 closed; CAP-01…07, and CAP-08…11 if accepted; ARG-19 to ARG-27 do not return. **Hyper-V protected bootstrap delivery:** [ADR-002](adr-002-hyperv-protected-bootstrap.md) decided before P6 starts, then implemented and natively accepted for this gate. **Guest-OS-neutral Capsule code (prepares §17):** the guest OS comes from the image manifest or the request, never from the provider name, and Windows-only settings are checked per guest. The gate review covers both Capsule runtime and the Hyper-V image provisioner (§17.2). It confirms that no provider-to-OS mapping remains and that existing pairings behave exactly as before |
+| **P6 Capsules and provisioning** | `argus-execution`, `argus-capsule`, `argus-guest`, `argus-provisioning` | A03, A04 (native hosts); A07 in-Capsule half (interactive CLI through `argus-guest`); C-05 with both runtime kinds, using a native-agent **test** image built by the conformance suite (operator images are republished only as §16.3 says); ARG-02 and ARG-04 closed; CAP-01…07, and CAP-08…11 if accepted; ARG-19 to ARG-28 do not return. **Hyper-V protected bootstrap delivery:** [ADR-002](adr-002-hyperv-protected-bootstrap.md) decided before P6 starts, then implemented and natively accepted for this gate. **Guest-OS-neutral Capsule code (prepares §17):** the guest OS comes from the image manifest or the request, never from the provider name, and Windows-only settings are checked per guest. The gate review covers both Capsule runtime and the Hyper-V image provisioner (§17.2). It confirms that no provider-to-OS mapping remains and that existing pairings behave exactly as before |
 | **P7a Observed runs** (proposed split of P7; may start after P1 and the reading half of P2, [§19.5](#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet)) | `argus-fleet` identity, enrollment, heartbeats, clock; `argus-fleet-monitor-v1`; read-only Observer | G-WATCH (§19.5) |
 | **P7b Rest of Fleet** (all of P7 if the split is not accepted) | `argus-fleet` placement, execution, ATES transport; starting a run on another PC | C-04 mixed-fleet test (Python node + Rust node) |
 | **P8 Python API and switch** | `argus-py`, packaging re-pointed at native binaries, docs | G-PARITY: every row in the parity inventory checked; G-PERF met or explained; **G-SWITCH**: operator approval, then `argus-app-testing` `0.2.0` releases the Rust implementation in place (§16.4) |
@@ -298,7 +298,8 @@ The Environment Matrix ([environment-matrix.md](../environment-matrix.md)) is im
 | ARG-16 impossible checks | P4 (refusal), P3 (Linux elements) | argus-engine, argus-adapters::linux |
 | ARG-17 test names in JUnit | P4 | argus-ates reports |
 | ARG-18 untrusted content, action scope | P1 (scope), P4 (marking) | argus-core policy, argus-engine |
-| ARG-19 to ARG-27 Capsule defects | P6 | argus-capsule, argus-execution, argus-provisioning |
+| ARG-19 to ARG-28 Capsule defects | P6 | argus-capsule, argus-execution, argus-provisioning |
+| ARG-29 default model, ARG-30 picture support unknown, ARG-31 linked home folder | P1 | argus-providers, argus-core |
 
 ## 13. Testing strategy
 
@@ -451,17 +452,17 @@ R-9. The pull requests that were open on 2026-12-31 are treated like this. The o
 |---|---|
 | #44 | Critical: it corrects false and wrong verdicts (ARG-14, ARG-15). Merged on 2026-12-31 |
 | #46 | Critical: a security fix. A Capsule guest could redirect Argus and receive its session token (ARG-21). Merged on 2026-12-31 |
-| #39 | Critical: wrong verdicts on Windows consoles with an older encoding |
+| #39 | Critical: wrong verdicts on Windows consoles with an older encoding. Merged on 2026-12-31 through its signed copy #49 (version 0.1.11) |
 | #48 | Needed: without it no macOS package could be built from `main`. It is the signed copy of #37, which contained #36, and also refreshes the Rust dependencies. Merged on 2026-12-31 |
-| #38 with #41 | Stay an exception. The operator asked for interactive commands on the Python line earlier |
-| #35 | Not critical. **Operator decision.** Recommendation: keep it as a reference for P5, because #43 proposes a new desktop design. Its macOS build fix is on `main` through #48. ARG-13 then stays open on the Python line |
+| #38 with #41 | Stay an exception. The operator asked for interactive commands on the Python line earlier. Merged on 2026-12-31 (version 0.1.12) |
+| #35 | Settled by the operator's merges: its reviewed copy #51 is contained in #53, which is on `main` since 2027-01-01 (§20). ARG-13 is fixed there. The recommendation had been to keep it as a reference for P5 |
 | #45 | A working model of the view of several PCs, and the reference for P7a. Not merged |
 | #47 | The Capsule repairs (ARG-19, ARG-20 and ARG-22 to ARG-26, without the command of CAP-10) with checks on real Hyper-V and KVM, and the reference for P6. Not merged, unless the operator decides to ship the repairs in the Python version |
-| #43 | A design for P5. It differs from E-1, so it needs an operator decision before P5. Merging the design files does not replace E-1 |
+| #43 | A design for P5, merged as a document on 2026-12-31 (copy #50). It differs from E-1, so building it needs an operator decision before P5 |
 
 R-10. ARG-18 appears to meet the security rule in R-7, but R-7 leaves every register item it does not name to the Rust line until the operator reclassifies it. Proposed: the operator reclassifies the limit on what the model may do (UNT-02 and UNT-04 of [trusted verdicts](../trusted-verdicts.md#6-untrusted-application-content)) as a critical fix for the Python line. Its other parts wait for P4.
 
-R-11. The Python branches for several PCs (#45) and for Capsules (#47) are references. They are not merged. The one exception is #46. What they found is a requirement for the Rust phases: ARG-19 to ARG-27 for P6, and [observed runs](../fleet.md#observed-runs) with the [monitoring contract](../fleet-monitoring.md) for P7a. No Capsule can start in the Python version until those repairs are shipped, on Linux or on Windows (checked on 0.1.8). Shipping the repairs in the Python version before P6 is an exception under R-8 and an operator decision.
+R-11. The Python branches for several PCs (#45) and for Capsules (#47) are references. They are not merged. The one exception is #46. What they found is a requirement for the Rust phases: ARG-19 to ARG-28 for P6, and [observed runs](../fleet.md#observed-runs) with the [monitoring contract](../fleet-monitoring.md) for P7a. No Capsule can start in the Python version until those repairs are shipped, on Linux or on Windows (checked on 0.1.8; the code is the same on `main` on 2027-01-01). Shipping the repairs in the Python version before P6 is an exception under R-8 and an operator decision.
 
 R-12. Existing contracts do not change: C-01 to C-07, all `argus-fleet-*-v1` messages, and the additive-field rule R-1. A new evidence field needs the [ATES additive-fields amendment](ates-additive-fields.md) to be accepted first.
 
@@ -479,7 +480,7 @@ Gap numbers are those of the [gap analysis](../gap-analysis.md#5-ranked-gaps). T
 | **P3 Adapters** | GAP-04: element state, value and count, where an adapter can read them. GAP-06: a description of a target that survives small changes. GAP-11: Linux desktop elements through AT-SPI, as already planned |
 | **P4 Engine** | GAP-01 and GAP-04: verdict rules, waiting checks, new kinds of checks. GAP-06: replay. GAP-07: fault proof for the browser and for changed expected values. GAP-08: marking of untrusted content. GAP-12: JUnit with test and suite names. GAP-14: exploration. GAP-16: settings from the command line. GAP-17: the first accuracy fixtures |
 | **P5 UI** | GAP-01: step results in every view. GAP-12: MCP server. GAP-15: visual record. GAP-16: settings in the desktop app |
-| **P6 Capsules** | GAP-02, with ARG-19 to ARG-27. GAP-07: faults inside Capsules. GAP-14: keeping the Capsule of a finding |
+| **P6 Capsules** | GAP-02, with ARG-19 to ARG-28. GAP-07: faults inside Capsules. GAP-14: keeping the Capsule of a finding |
 | **P7a Observed runs** | GAP-03 (§19.5) |
 | **P7b Rest of Fleet** | GAP-09: starting a run on another PC |
 | **P8 Switch** | GAP-12: GitHub Action. GAP-17: published accuracy figure. GAP-19: signed installers, if the operator buys certificates |
@@ -505,7 +506,7 @@ P7a MAY start when P1 and the reading half of P2 are done, beside P3 and the wri
 Limits while the watched PC runs the Python release:
 
 - That release announces no runs, so the project folders to watch are chosen on that PC (FMN-01).
-- Test names and the wording of steps are redacted in the evidence. During a run the view shows the PC, the adapter, step kinds, counts, statuses and times. The name comes from the run history after the run, matched by time, because the two share no identifier.
+- Test names and the wording of steps are redacted in the evidence. During a run the view shows the PC, the adapter, step kinds, counts, statuses and times. The name comes from the run history after the run. Up to version 0.1.12 the two are matched by time, because they share no identifier. The version on `main` since 2027-01-01 writes the evidence's `ates_run_id` into the history entry.
 - There are no live pictures. They come with the Rust engine.
 - A run whose process was ended from outside has no final event. It is shown as "lost contact", never as passed or failed.
 
@@ -516,3 +517,55 @@ Limits while the watched PC runs the Python release:
 P1 is blocked by gate G-FOUND: the three Windows measurements in the [P0 gate report](p0-gate-report.md) are missing. That report allows P1 to start without them only if the operator accepts it explicitly. The choice of C-2 does not say so.
 
 Recommendation: accept it. The measurements are only compared at G-PERF, and the Python release stays installable, so they can be taken at any time before the switch.
+
+## 20. Amendment D — the December 25 desktop app
+
+Date: 2027-01-01. **Status: §20.1 records what happened. §20.2 to §20.4 are proposed and wait for the operator.**
+
+### 20.1 What changed
+
+- PR #52 (merged on 2026-12-31, UTC) restored the source of the operator's Windows build of December 25, 2026, which had not been on GitHub. PR #53 joined it with everything merged on December 31. Both are on `main` at `fb0cbfe`. No published version contains that app; the newest is 0.1.12.
+- The operator merged it, so it is an exception to R-8 that the operator made. R-8 is unchanged for everything after it.
+- The app gained a ChatGPT plan as a model provider, pages for tests, exploration, run history, memory, models and Capsules, chats that can be edited and branched, and the preparation of a Windows guest. None of this had a specification. The [desktop app rules](../desktop-app-rules.md) now describe it.
+- The desktop bridge grew from 36 to 80 methods, and the page from 1 to 8 scripts. §1 (goal 4), §9 and [E-1](#18-amendment-b--reconciliation-decisions) were written for the smaller app of PR #28.
+
+### 20.2 Decision D-1: which app the Rust version keeps
+
+E-1 says that the desktop UI stays unchanged. It does not say which one, now that there are two.
+
+| | D-1a. The app of December 25 (recommended) | D-1b. The app of PR #28 first | D-1c. The design of PR #43 |
+|---|---|---|---|
+| What the switch delivers | Everything on `main` today | The smaller app; the new pages follow after the switch | A new interface |
+| Fits "no functionality is removed" ([parity inventory](parity-inventory.md)) | Yes | Not at the switch | Only if every function gets a place in it |
+| Work | The page files carry over as planned in §9. The Rust side has to provide 80 calls instead of 36, spread over P1 to P6 (§20.3) | P5 as planned | A new interface, and the same 80 calls |
+| Main cost | P5 and P6 get larger | People who use the December app would lose functions with the update | The longest way to the switch |
+
+Recommendation: **D-1a.** Until the operator decides, P1 to P4 keep the scope they have in §12 and §19.4, and the additions of §20.3 wait. The repairs of ARG-29 to ARG-31 and the settings that `main` reads outside the desktop app (`knowledge.embedding_backend`, `knowledge.embedding_url`, `type: semantic`) belong to P1 and P4 under every option.
+
+### 20.3 Where the new parts belong (if D-1a is chosen)
+
+| Phase | Added to its scope |
+|---|---|
+| P1 Core | Providers: ChatGPT plan (PLN-01 to PLN-08), error categories without the service's text, "not known" for picture support (ARG-30), one existing default model (ARG-29). Configuration: the new settings of §20.4, `api_key_ref`. Folder checks (PTH-01 to PTH-03, ARG-31) |
+| P2 Evidence | The check that a stored run is complete and belongs to a result, which HIS-02 needs |
+| P3 Adapters | Windows: supported actions per element, no picture of other windows, stop at a standard file dialog |
+| P4 Engine | Local semantic memory (MEM-01 to MEM-04). Exploration: skipped actions, the longer `session.json`. Regression drafts that keep the adapter |
+| P5 UI | All pages, chats, deleting history (HIS), models in Ollama (OLM), the knowledge map |
+| P6 Capsules | Readiness page and boot test (with ARG-28), inspecting an ISO, preparing a Windows guest (GST) |
+
+G-UI and G-PARITY then count the rules of the [desktop app rules](../desktop-app-rules.md) as rows. The lines marked "Gap" there are not carried over as behaviour to keep.
+
+### 20.4 Formats that grew
+
+They are additions under C-01, C-02 and C-06. Files without them keep their meaning.
+
+| Where | New | Note |
+|---|---|---|
+| `.argus/config.yaml` | `providers.chatgpt` with `model` and `binding`; `providers.<name>.api_key_ref`; `knowledge.embedding_backend`, `knowledge.embedding_url`; `knowledge.type: semantic` | `binding` and `api_key_ref` mean something only on the computer and in the folder where they were made. The golden configuration files contain the resolved fields `account`, `embedding_backend` and `embedding_url`. §7.1 needs a row for `semantic`: the vectors stay in the JSON files and stay usable while the model is the same |
+| `states.ndjson`, `bugs.ndjson` | `embedding`, `embedding_key` per line | Only with `type: semantic` |
+| `.argus/runs/*.json` (history) | `ates_run_id` | `result.json` does not have it |
+| `.argus/roam/*/session.json` | `ates_run_id`, `execution_status`, `adapter`; `skipped: true` on an action | Written after the evidence is final |
+| Secret store | A second store in the folder `ChatGPT`, with the same format | C-06 |
+| Per-user app data | `windows-guest.json`, `legacy-roams.json` | Beside the saved chats |
+
+The Windows measurements that gate G-FOUND still lacks (§19.6) SHOULD be taken with the app on `main`, because it is the one the Rust version is compared with under D-1a.
