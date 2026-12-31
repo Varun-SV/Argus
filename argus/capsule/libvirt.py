@@ -51,6 +51,10 @@ from argus.capsule.provider_identity import (
 )
 
 
+# Target name of the empty CD-ROM drive that receives per-generation bootstrap media.
+_BOOTSTRAP_DRIVE = "sda"
+
+
 class _AmbiguousResourceOwnership(CapsuleCleanupError):
     """A libvirt mutation may have completed but ownership cannot be attested."""
 
@@ -480,8 +484,17 @@ class LibvirtProvider(CapsuleProvider):
     ) -> ET.Element:
         root = ET.Element("filter", {"name": filter_name, "chain": "root"})
 
+        # libvirt evaluates one filter in two layers. Rules on ``arp``/``mac`` become
+        # ebtables rules on the frame; ``udp``/``tcp``/``all`` become iptables rules that
+        # only see IPv4 frames the first layer accepted. So the frame layer must hand IPv4
+        # over and drop every other protocol, and the packet layer needs its own drop. A
+        # drop with no protocol lands in the frame layer and discards DHCP and control too.
         arp = ET.SubElement(root, "rule", {"action": "accept", "direction": "inout", "priority": "100"})
         ET.SubElement(arp, "arp")
+        ipv4 = ET.SubElement(root, "rule", {"action": "accept", "direction": "inout", "priority": "110"})
+        ET.SubElement(ipv4, "mac", {"protocolid": "ipv4"})
+        other_frames = ET.SubElement(root, "rule", {"action": "drop", "direction": "inout", "priority": "120"})
+        ET.SubElement(other_frames, "mac")
 
         dhcp_out = ET.SubElement(root, "rule", {"action": "accept", "direction": "out", "priority": "200"})
         ET.SubElement(dhcp_out, "udp", {"srcportstart": "68", "dstportstart": "67"})
@@ -511,7 +524,8 @@ class LibvirtProvider(CapsuleProvider):
             },
         )
 
-        ET.SubElement(root, "rule", {"action": "drop", "direction": "inout", "priority": "1000"})
+        other_packets = ET.SubElement(root, "rule", {"action": "drop", "direction": "inout", "priority": "1000"})
+        ET.SubElement(other_packets, "all")
         return root
 
     @staticmethod
@@ -525,6 +539,7 @@ class LibvirtProvider(CapsuleProvider):
         cpu_count: int,
         arch: str,
         machine: str,
+        bootstrap_drive: bool = False,
     ) -> ET.Element:
         root = ET.Element("domain", {"type": "kvm"})
         ET.SubElement(root, "name").text = vm_name
@@ -552,6 +567,19 @@ class LibvirtProvider(CapsuleProvider):
         ET.SubElement(disk, "driver", {"name": "qemu", "type": "qcow2"})
         ET.SubElement(disk, "source", {"file": str(overlay)})
         ET.SubElement(disk, "target", {"dev": "vda", "bus": "virtio"})
+
+        if bootstrap_drive:
+            # An empty tray that stays defined for the Capsule's whole life. QEMU cannot
+            # hot-unplug a CD-ROM drive, so media is inserted and ejected instead of the
+            # drive being attached and detached. SATA exists on both x86 machine types.
+            if arch == "aarch64":
+                ET.SubElement(devices, "controller", {"type": "scsi", "model": "virtio-scsi"})
+            tray = ET.SubElement(devices, "disk", {"type": "file", "device": "cdrom"})
+            ET.SubElement(tray, "driver", {"name": "qemu", "type": "raw"})
+            ET.SubElement(tray, "target", {
+                "dev": _BOOTSTRAP_DRIVE, "bus": "scsi" if arch == "aarch64" else "sata",
+            })
+            ET.SubElement(tray, "readonly")
 
         interface = ET.SubElement(devices, "interface", {"type": "network"})
         ET.SubElement(interface, "mac", {"address": mac})
@@ -1263,6 +1291,7 @@ class LibvirtProvider(CapsuleProvider):
                         settings.cpu_count,
                         arch,
                         str(settings.libvirt_machine or "").strip(),
+                        bootstrap_drive=True,
                     ),
                 )
                 self._assert_resources_available(
@@ -1439,42 +1468,58 @@ class LibvirtProvider(CapsuleProvider):
             raise CapsuleError("cannot grant system QEMU read access to bootstrap ISO") from None
         return media
 
+    def _inserted_media(self, vm_name: str, *, live: bool) -> str:
+        """Return the file in the bootstrap drive, from the running or the saved definition."""
+        args = ["dumpxml", vm_name] + ([] if live else ["--inactive"])
+        try:
+            root = ET.fromstring(self._virsh_cmd("qemu:///system", *args, timeout=15))
+        except ET.ParseError as exc:
+            raise CapsuleError("libvirt domain XML is invalid") from exc
+        for disk in root.findall("./devices/disk[@device='cdrom']"):
+            target = disk.find("target")
+            if target is not None and target.attrib.get("dev") == _BOOTSTRAP_DRIVE:
+                source = disk.find("source")
+                return "" if source is None else str(source.attrib.get("file") or "")
+        raise CapsuleError("Capsule has no bootstrap media drive")
+
     def attach_bootstrap(self, handle: CapsuleHandle, media: Path) -> None:
         media = Path(media).resolve()
         if not media.is_file():
             raise CapsuleError("Capsule bootstrap ISO is missing")
-        state = self._virsh_cmd(
-            "qemu:///system", "domstate", handle.vm_name, timeout=15
-        ).strip().lower()
-        if state not in {"shut off", "shutoff", "off"}:
+        if not self._is_off(handle):
             raise CapsuleError("libvirt bootstrap media must be attached while domain is off")
+        if self._inserted_media(handle.vm_name, live=False):
+            raise CapsuleError("Capsule bootstrap drive already holds media")
         self._virsh_cmd(
-            "qemu:///system",
-            "attach-disk",
-            handle.vm_name,
-            str(media),
-            "hdb",
-            "--type",
-            "cdrom",
-            "--mode",
-            "readonly",
-            "--config",
-            timeout=30,
+            "qemu:///system", "change-media", handle.vm_name, _BOOTSTRAP_DRIVE,
+            str(media), "--insert", "--config", timeout=30,
         )
+        if self._inserted_media(handle.vm_name, live=False) != str(media):
+            raise CapsuleError("libvirt did not insert the Capsule bootstrap media")
 
     def detach_bootstrap(self, handle: CapsuleHandle, media: Path) -> None:
+        """Eject the media and prove both definitions no longer reference it.
+
+        Repeating this after an uncertain attach or an earlier success is safe.
+        """
+        _ = media
+        scopes = [False] if self._is_off(handle) else [False, True]
+        for live in scopes:
+            if self._inserted_media(handle.vm_name, live=live):
+                # The guest agent unmounted the media before it answered. --force opens a
+                # tray that a guest left locked.
+                self._virsh_cmd(
+                    "qemu:///system", "change-media", handle.vm_name, _BOOTSTRAP_DRIVE,
+                    "--eject", "--force", "--live" if live else "--config", timeout=30,
+                )
+        if any(self._inserted_media(handle.vm_name, live=live) for live in scopes):
+            raise CapsuleError("Capsule bootstrap media is still inserted")
+
+    def _is_off(self, handle: CapsuleHandle) -> bool:
         state = self._virsh_cmd(
             "qemu:///system", "domstate", handle.vm_name, timeout=15
         ).strip().lower()
-        args = [
-            "detach-disk",
-            handle.vm_name,
-            "hdb",
-            "--config",
-        ]
-        if state not in {"shut off", "shutoff", "off"}:
-            args.append("--live")
-        self._virsh_cmd("qemu:///system", *args, timeout=30)
+        return state in {"shut off", "shutoff", "off"}
 
     def start_existing(
         self,
