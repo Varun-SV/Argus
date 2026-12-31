@@ -1,0 +1,110 @@
+name: Capsule native checks
+
+# Reference branch for Rust phase P6: runs the Capsule providers against a real hypervisor.
+on:
+  push:
+    branches: [reference/p6-capsules]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capsule-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kvm:
+    name: Linux KVM with a real guest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the hypervisor
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients dnsmasq-base acl xorriso
+          sudo systemctl start libvirtd
+          sudo virsh -c qemu:///system version
+          ls -l /dev/kvm
+      - name: Install Argus and freeze the guest runtime
+        run: |
+          python -m pip install -e ".[dev,linux,guest-runtime-build]"
+          argus-guest-runtime-build dist/argus-guest-linux.zip --runtime-version 0.1.0
+      - name: Build the guests
+        run: |
+          curl -fsSL -o base.img https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+          sudo -E "$(which python)" tests/native/build_guest.py /var/lib/libvirt/images/argus-guests \
+            --base base.img --runtime dist/argus-guest-linux.zip
+      - name: Show guest setup output
+        if: failure()
+        run: sudo tail -n 60 /var/lib/libvirt/images/argus-guests/*-console.log || true
+      - name: Prepare the same guest for Hyper-V
+        run: |
+          mkdir guests
+          sudo qemu-img convert -O vhdx -o subformat=dynamic \
+            /var/lib/libvirt/images/argus-guests/prepared.qcow2 guests/prepared.vhdx
+          sudo cp /var/lib/libvirt/images/argus-guests/guest-ca.pem /var/lib/libvirt/images/argus-guests/guest-token guests/
+          sudo chown -R "$USER" guests
+      # The token and key belong to this throwaway guest only and open nothing else.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hyperv-guest
+          path: guests
+          retention-days: 1
+          compression-level: 1
+      - name: Run Capsules
+        env:
+          ARGUS_NATIVE_CAPSULE: "1"
+          ARGUS_NATIVE_GUESTS: /var/lib/libvirt/images/argus-guests
+        run: sudo -E "$(which python)" -m pytest tests/native -v -rA -o faulthandler_timeout=240 -p no:cacheprovider
+
+  hyperv:
+    name: Hyper-V host
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev,windows]"
+      - name: Describe the hypervisor
+        shell: pwsh
+        run: |
+          Get-VMHost | Format-List Name, LogicalProcessorCount, VirtualHardDiskPath
+          Get-CimInstance Win32_ComputerSystem | Format-List Manufacturer, Model, HypervisorPresent
+          Get-VMSwitch | Format-Table Name, SwitchType
+      - name: Run host checks
+        env:
+          ARGUS_NATIVE_CAPSULE: "1"
+        run: python -m pytest tests/native -v -rA -o faulthandler_timeout=240
+
+  hyperv-guest:
+    name: Hyper-V with a real guest
+    needs: kvm
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/download-artifact@v8
+        with:
+          name: hyperv-guest
+          path: guests
+      - run: python -m pip install -e ".[dev,windows]"
+      - name: Run Capsules
+        env:
+          ARGUS_NATIVE_CAPSULE: "1"
+          ARGUS_NATIVE_GUESTS: ${{ github.workspace }}\guests
+        run: python -m pytest tests/native/test_capsule_guest.py -v -rA -o faulthandler_timeout=240 -p no:cacheprovider

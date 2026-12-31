@@ -22,7 +22,7 @@ from typing import Callable, Sequence
 from uuid import uuid4
 
 from argus.capsule.base import CapsuleSettings
-from argus.capsule.hyperv import _ps_quote
+from argus.capsule.hyperv import _ps_quote, powershell_environment
 from argus.provisioning.baseline import validate_secure_capsule_baseline
 from argus.provisioning.build import ProvisioningCleanupError, publish_derived_image
 from argus.provisioning.build_payload import BuildPayload
@@ -58,10 +58,10 @@ def _require_default_guest_port(settings: CapsuleSettings | None) -> None:
         raise ProvisioningError("provisioned guest runtime requires guest_port=8765")
 
 
-def _command(argv: Sequence[str], timeout: float) -> str:
+def _command(argv: Sequence[str], timeout: float, env: dict[str, str] | None = None) -> str:
     try:
         completed = subprocess.run(
-            list(argv), text=True, capture_output=True, timeout=timeout, check=False
+            list(argv), text=True, capture_output=True, timeout=timeout, check=False, env=env
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ProvisioningError("provisioning hypervisor command failed or timed out") from exc
@@ -111,7 +111,7 @@ class HyperVProvisioner(EnvironmentProvisioner):
         return _command([
             self._powershell, "-NoProfile", "-NonInteractive", "-Command",
             "$ErrorActionPreference='Stop'; " + script,
-        ], timeout)
+        ], timeout, powershell_environment())
 
     def _install(
         self,

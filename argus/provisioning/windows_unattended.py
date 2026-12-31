@@ -392,10 +392,12 @@ def windows_runtime_install_script(build_payload: BuildPayload) -> bytes:
         ).decode('ascii')) + "))",
         # A separate answer file avoids mixing Audit reseal with the final
         # specialization/generalization policy. Installation failure must not
-        # be hidden by a successful VM shutdown.
-        "& ($env:WINDIR+'\\System32\\Sysprep\\Sysprep.exe') "
-        "/generalize /oobe /shutdown ('/unattend:'+$specialize)",
-        "if($LASTEXITCODE -ne 0){throw 'Windows native generalization failed'}",
+        # be hidden by a successful VM shutdown. Sysprep is a windowed program, which the
+        # call operator starts without waiting for or reading an exit code.
+        "$sysprep=Start-Process -FilePath "
+        "($env:WINDIR+'\\System32\\Sysprep\\Sysprep.exe') -ArgumentList "
+        "@('/generalize','/oobe','/shutdown',('/unattend:'+$specialize)) -Wait -PassThru",
+        "if($sysprep.ExitCode -ne 0){throw 'Windows native generalization failed'}",
     ]
     return ("\r\n".join(script) + "\r\n").encode("utf-8")
 

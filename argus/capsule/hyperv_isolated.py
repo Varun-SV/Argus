@@ -103,12 +103,24 @@ class IsolatedHyperVProvider(HyperVProvider):
         # Resolve the management-OS vNIC through Hyper-V identity rather than
         # guessing the default "vEthernet (<switch>)" display alias. The latter
         # can be renamed by an administrator without changing switch ownership.
+        #
+        # A host vNIC does not report its addresses through the Hyper-V cmdlets (only guest
+        # adapters fill IPAddresses), so match it to the host's own network adapter by
+        # interface GUID, or by MAC address, and read the address there. The built-in
+        # Default Switch adapter is hidden, hence -IncludeHidden.
         script = (
-            "$s=Get-VMSwitch -Name " + _ps_quote(switch_name) + " -ErrorAction Stop; "
-            "Get-VMNetworkAdapter -ManagementOS -SwitchName $s.Name -ErrorAction Stop | "
-            "ForEach-Object { $_.IPAddresses } | "
-            "Where-Object { $_ -match '^([0-9]{1,3}\\.){3}[0-9]{1,3}$' "
-            "-and $_ -notlike '169.254.*' -and $_ -ne '0.0.0.0' }"
+            "$ErrorActionPreference='Stop'; "
+            "$s=Get-VMSwitch -Name " + _ps_quote(switch_name) + "; "
+            "$n=@(Get-NetAdapter -IncludeHidden); "
+            "foreach ($a in @(Get-VMNetworkAdapter -ManagementOS -SwitchName $s.Name)) { "
+            "$id=([string]$a.DeviceId).Trim('{}'); "
+            "$mac=([string]$a.MacAddress) -replace '[^0-9A-Fa-f]',''; "
+            "$m=@($n | Where-Object { $id -and ([string]$_.InterfaceGuid).Trim('{}') -eq $id }); "
+            "if ($m.Count -eq 0) { $m=@($n | Where-Object { $mac -and "
+            "(([string]$_.MacAddress) -replace '[^0-9A-Fa-f]','') -eq $mac }) }; "
+            "foreach ($i in $m) { "
+            "Get-NetIPAddress -InterfaceIndex $i.ifIndex -AddressFamily IPv4 "
+            "-ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress } } }"
         )
         raw = self._run_ps(script, 20)
         addresses = []
@@ -126,8 +138,10 @@ class IsolatedHyperVProvider(HyperVProvider):
                     addresses.append(value)
         if not addresses:
             raise CapsuleError(
-                f"Hyper-V Internal switch {switch_name!r} has no usable management-OS IPv4 "
-                "address; Argus cannot build a host-only control ACL"
+                f"Hyper-V switch {switch_name!r} gives this PC no usable IPv4 address, so "
+                "Argus cannot limit control to the host. Windows' built-in 'Default Switch' "
+                "has one; a switch you created needs a static address on its "
+                "vEthernet adapter"
             )
         return addresses
 
@@ -175,12 +189,14 @@ class IsolatedHyperVProvider(HyperVProvider):
 
         weight = 800
         for network in egress_allowlist:
-            commands.append(
-                "Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow "
-                f"-Direction Outbound -RemoteIPAddress {_ps_quote(network)} "
-                f"-Weight {weight} -Stateful $true"
-            )
-            weight -= 1
+            # Hyper-V rejects a stateful rule that names no protocol.
+            for protocol in ("TCP", "UDP"):
+                commands.append(
+                    "Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow "
+                    f"-Direction Outbound -RemoteIPAddress {_ps_quote(network)} "
+                    f"-Protocol {protocol} -Weight {weight} -Stateful $true"
+                )
+                weight -= 1
 
         commands.extend(
             [
@@ -347,7 +363,7 @@ class IsolatedHyperVProvider(HyperVProvider):
                 guest_port=settings.guest_port,
                 transport=transport,
             )
-        except Exception as create_exc:
+        except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             cleanup_exc = self._cleanup_partial(vm_name, root)
             if cleanup_exc is not None:
                 raise CapsuleError(
@@ -486,7 +502,7 @@ class IsolatedHyperVProvider(HyperVProvider):
                 ),
                 mutable_disk_identity=mutable_disk_identity(child_vhd),
             )
-        except Exception as create_exc:
+        except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             cleanup_exc = self._cleanup_partial(
                 vm_name, root, expected_vm_path=vm_path / vm_name, expected_disk=child_vhd,
             )
@@ -561,6 +577,17 @@ class IsolatedHyperVProvider(HyperVProvider):
         if request.capsule_id != handle.capsule_id:
             raise CapsuleError("Hyper-V reconnect Capsule ID mismatch")
         self.inspect_ownership(handle)
+        # The Default Switch gives the host a new subnet after a reboot, so a kept Capsule's
+        # rules can name an address the host no longer has. Install them again before every
+        # start; the VM is still off.
+        _transport, egress_allowlist = self._validate_isolation_settings(request)
+        self._apply_network_isolation(
+            handle.vm_name,
+            request.settings.switch_name,
+            handle.guest_port,
+            egress_allowlist=egress_allowlist,
+            allow_dhcp=request.settings.allow_dhcp,
+        )
         self._enable_host_kvp(handle.vm_name)
         self._run_ps(
             f"Start-VM -Name {_ps_quote(handle.vm_name)} -ErrorAction Stop | Out-Null",

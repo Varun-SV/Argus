@@ -29,6 +29,9 @@ def _remove_tree(root: Path, attempts: int = 5, delay: float = 0.1) -> None:
     antivirus or the indexer; that transient lock must not turn a clean rollback into
     a cleanup failure. A lock that outlasts the retries is still reported.
     """
+    record = root / "failure-capsule.json"
+    if record.is_file() and not record.is_symlink():
+        record.chmod(0o600)  # Windows does not delete the read-only record of a kept failure
     for attempt in range(attempts):
         try:
             shutil.rmtree(root)
@@ -44,6 +47,16 @@ def _remove_tree(root: Path, attempts: int = 5, delay: float = 0.1) -> None:
 def _ps_quote(value: str) -> str:
     """Return a PowerShell single-quoted literal."""
     return "'" + str(value).replace("'", "''") + "'"
+
+
+def powershell_environment() -> dict[str, str]:
+    """Environment for a Windows PowerShell child, without the parent's module path.
+
+    Started from a PowerShell 7 terminal, Argus inherits that version's PSModulePath, and
+    Windows PowerShell then fails to load its own modules, such as the one with Set-Acl.
+    Without the variable each version uses its own default.
+    """
+    return {name: value for name, value in os.environ.items() if name.upper() != "PSMODULEPATH"}
 
 
 class HyperVProvider(CapsuleProvider):
@@ -105,7 +118,9 @@ class HyperVProvider(CapsuleProvider):
                 ],
                 capture_output=True,
                 text=True,
+                errors="replace",
                 timeout=timeout_seconds,
+                env=powershell_environment(),
                 creationflags=flags,
                 check=False,
             )
@@ -221,7 +236,7 @@ class HyperVProvider(CapsuleProvider):
                 address=address,
                 guest_port=settings.guest_port,
             )
-        except Exception as create_exc:
+        except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             cleanup_exc = self._cleanup_partial(vm_name, root)
             if cleanup_exc is not None:
                 raise CapsuleError(
@@ -300,7 +315,9 @@ class HyperVProvider(CapsuleProvider):
             )
         raise CapsuleError(
             f"Capsule {vm_name!r} did not report an IPv4 address within "
-            f"{timeout_seconds:.0f}s. Ensure Hyper-V Key-Value Pair Exchange is enabled."
+            f"{timeout_seconds:.0f}s. An Internal switch you created hands out no addresses "
+            "on its own; use Windows' built-in 'Default Switch' or give the guest a static "
+            "address. The guest also needs the Hyper-V Data Exchange service."
         )
 
     def retain_failure(self, handle: CapsuleHandle, reason: str) -> FailureCapsule:
