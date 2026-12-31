@@ -267,7 +267,7 @@ def test_kept_capsule_reconnects_without_giving_its_user_the_new_credentials(bui
         environment.record_failure("native check")
         environment.close()
         failure = environment.failure_capsule()
-        assert failure is not None and failure.capsule_id == before.capsule_id
+        assert failure is not None and failure["capsule_id"] == before.capsule_id
 
         environment.reconnect_failure()
         assert environment._handle.capsule_id == before.capsule_id
