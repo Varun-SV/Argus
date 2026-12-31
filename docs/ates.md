@@ -1,8 +1,6 @@
 # ATES — Argus Test Evidence Specification
 
-> **Status (2026-12-31, `main` at `316be2a`): ATES v0.1 is implemented for `argus run`, `argus roam` and image provisioning** (PRs #16–#22, provisioning in #27): event store, runtime events, privacy, artifacts, finalization, manifests, reports, traceability, and approval records. This page is the specification. **Not implemented:** the [evidence profiles](#evidence-profiles) other than the default behaviour, and [signing of manifests](#signing-and-audit-profiles), for which a design is proposed in [trusted verdicts §7](trusted-verdicts.md#7-signed-result-packages).
->
-> **Known deviation:** this page keeps a model's interpretation apart from an assertion. The evidence does not yet: a plain-language step that only the model confirmed is recorded as passed, with nothing that marks it as unproven, although the command line, the desktop app and `result.json` show it since PR #44. A proposal is in the [additive-fields amendment](rearchitecture/ates-additive-fields.md); see also [trusted verdicts](trusted-verdicts.md).
+> **Status:** design specification. ATES is not yet implemented by the Argus runtime.
 
 ATES defines the canonical evidence contract for Argus test execution. It is intentionally separate from Markdown, HTML, PDF, JUnit, dashboards, or any other presentation format.
 
@@ -10,7 +8,7 @@ The central rule is:
 
 > **Execution produces evidence. Monitoring visualizes evidence. Documentation renders evidence.**
 
-Every Argus run produces an ATES Core record automatically, even when the user does not explicitly request a report.
+Every Argus run should eventually produce an ATES Core record automatically, even when the user does not explicitly request a report.
 
 ## Goals
 

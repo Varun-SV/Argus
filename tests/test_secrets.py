@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -114,3 +115,28 @@ def test_capsule_config_resolves_guest_token_from_user_store(tmp_path: Path, mon
     config = load_config(tmp_path / "project")
     settings = config.make_execution_environment("cli")
     assert settings["guest_token"] == "stored-bootstrap-token"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows NTFS junction test")
+def test_secret_store_rejects_ntfs_junction_leaf_and_parent_dir(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    (outside / "existing_sub").mkdir(parents=True)
+
+    leaf_junction = tmp_path / "leaf_junction"
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(leaf_junction), str(outside)],
+        check=True,
+        capture_output=True,
+    )
+    with pytest.raises(SecretStoreError, match="symlink or reparse point"):
+        ArgusSecretStore(leaf_junction).set("secret://argus/test/leaf", "val123")
+    assert not (outside / "secrets.sqlite3").exists()
+
+    # Non-existent leaf under a parent NTFS junction (both fresh and pre-existing intermediate dir)
+    with pytest.raises(SecretStoreError, match="symlink or reparse point"):
+        ArgusSecretStore(leaf_junction / "fresh_sub" / "Secrets").set("secret://argus/test/parent", "val123")
+    assert not (outside / "fresh_sub").exists()
+
+    with pytest.raises(SecretStoreError, match="symlink or reparse point"):
+        ArgusSecretStore(leaf_junction / "existing_sub" / "Secrets").set("secret://argus/test/existing", "val123")
+    assert not (outside / "existing_sub" / "Secrets").exists()

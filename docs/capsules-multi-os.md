@@ -1,7 +1,5 @@
 # Multi-OS Argus Capsules
 
-> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See [ARG-19, ARG-20 and ARG-24](usability-issues.md#added-on-2026-12-31). This guide describes how Capsules are meant to work.
-
 PR7 extends the Capsule provider boundary beyond Windows/Hyper-V while keeping the security and transfer invariants established by PR5 and PR6.
 
 ## Provider matrix
@@ -286,11 +284,9 @@ The secure environment also uses the provider contract to resolve `guest_os: aut
 
 ## Validation boundary
 
-Hosted CI can validate provider selection, XML generation, ordering, rollback behavior, path semantics, network-pool and host-route allocation, same-process concurrent allocation, ambiguous-create reconciliation, capability enforcement, staged POSIX execute authorization, descriptor-relative POSIX collection/rollback under directory replacement, aarch64 NVRAM teardown, and simulated libvirt command flows on Ubuntu and Windows runners. The regular CI does not start a real Capsule.
+Hosted CI can validate provider selection, XML generation, ordering, rollback behavior, path semantics, network-pool and host-route allocation, same-process concurrent allocation, ambiguous-create reconciliation, capability enforcement, staged POSIX execute authorization, descriptor-relative POSIX collection/rollback under directory replacement, aarch64 NVRAM teardown, and simulated libvirt command flows on Ubuntu and Windows runners. It cannot create a real nested KVM/libvirt Capsule in GitHub-hosted CI.
 
-GitHub's `ubuntu-24.04` runners do have KVM. The [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) start real Ubuntu guests there. They cover isolation from the host and the internet, two Capsules side by side, a failed Capsule that is kept and reconnected, and an attempt by the test user to read the new credentials. They run Argus as root and use no desktop guest.
-
-Before claiming hardware-backed Linux isolation, verify the whole list on a real host:
+Before claiming hardware-backed Linux isolation, run a manual/on-prem smoke test that verifies:
 
 1. the qcow2 overlay boots and the golden image remains unchanged;
 2. the system QEMU account can access the configured/default Capsule storage without broadening access to the user's home;

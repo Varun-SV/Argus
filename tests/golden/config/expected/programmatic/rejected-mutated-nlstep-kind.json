@@ -14,7 +14,7 @@
     "type": "SpecError"
   },
   "implementation": {
-    "loader_sources_sha256": "838fc52ccc71be76a8e2e9ae89c6570e6d863343e0cedbe5154b638d91f5687b",
+    "loader_sources_sha256": "91d825de6af207361ade693625451dba912658345ef1fe453386424488db5006",
     "name": "argus (Python)"
   },
   "input": {

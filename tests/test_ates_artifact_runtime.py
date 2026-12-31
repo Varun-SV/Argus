@@ -91,7 +91,6 @@ steps:
         FakeAdapter(),
         shots_dir=tmp_path / "legacy-shots",
         project_dir=tmp_path,
-        verdict_policy="report",
     )
     assert result.status == "pass"
     events = _events(tmp_path, result.ates_run_id)

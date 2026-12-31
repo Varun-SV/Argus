@@ -7,6 +7,7 @@ and in-guest Argus agent are configured.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,8 +15,8 @@ from typing import Mapping, Optional
 
 import yaml
 
-from argus.engine.verdicts import check_policy
 from argus.providers import LLMProvider, create_provider
+from argus.secrets import ArgusSecretStore, SecretStoreError
 from argus.tokens import Budget, TokenTracker
 
 CAPSULE_GUEST_TOKEN_ENV = "ARGUS_CAPSULE_GUEST_TOKEN"
@@ -28,7 +29,7 @@ provider: ollama
 
 providers:
   ollama:
-    model: gemma3:9b
+    model: gemma3:4b
     base_url: http://localhost:11434
   anthropic:
     model: claude-sonnet-4-6
@@ -51,11 +52,6 @@ providers:
 budgets:
   time_minutes: 10
   max_tokens: null
-
-# A plain-language step is proven only when an assert directly after it holds.
-verdicts:
-  policy: strict                # strict: a run with an unproven step does not pass
-                                # report: it can pass, and the unproven steps are counted
 
 # Execution location. "local" preserves normal host execution.
 execution:
@@ -113,6 +109,7 @@ class ProviderConfig:
     model: str
     api_key: str = ""
     base_url: Optional[str] = None
+    account: str = ""
 
 
 @dataclass
@@ -123,6 +120,8 @@ class KnowledgeConfig:
     vector_url: Optional[str] = None
     persist_dir: Optional[str] = None
     embedding_model: str = "all-MiniLM-L6-v2"
+    embedding_backend: str = "sentence-transformers"
+    embedding_url: str = "http://localhost:11434"
 
 
 @dataclass
@@ -184,7 +183,6 @@ class ArgusConfig:
     time_minutes: Optional[float] = 10.0
     max_tokens: Optional[int] = None
     raw: dict = field(default_factory=dict)
-    verdict_policy: Optional[str] = None  # None: the project has not chosen
 
     @property
     def argus_dir(self) -> Path:
@@ -202,6 +200,9 @@ class ArgusConfig:
         return path if path.is_absolute() else self.project_dir / path
 
     def make_provider(self, tracker: Optional[TokenTracker] = None) -> LLMProvider:
+        if self.provider.type == "chatgpt":
+            return create_provider("chatgpt", model=self.provider.model, tracker=tracker,
+                                   account=self.provider.account)
         return create_provider(
             self.provider.type,
             model=self.provider.model,
@@ -245,8 +246,8 @@ class ArgusConfig:
         if cc.environment_definition:
             guest_token = ""
         elif cc.guest_token_ref:
-            from argus.secrets import ArgusSecretStore
-
+            if cc.guest_token_ref.startswith("secret://argus/desktop/") and "/model/" in cc.guest_token_ref:
+                raise ValueError("A model credential cannot be used as a Capsule bootstrap token")
             guest_token = ArgusSecretStore().get(cc.guest_token_ref).rstrip("\r\n")
         else:
             guest_token = os.environ.get(CAPSULE_GUEST_TOKEN_ENV, "")
@@ -399,11 +400,12 @@ class ArgusConfig:
         kc = self.knowledge
         if not kc.enabled:
             return None
+        embeddings = dict(embedding_backend=kc.embedding_backend, embedding_url=kc.embedding_url)
         if not kc.persist_dir:
             from argus.knowledge.storage import create_project_knowledge_store
             return create_project_knowledge_store(
                 self.project_dir, store_type=kc.type, vector_backend=kc.vector_backend,
-                vector_url=kc.vector_url, embedding_model=kc.embedding_model,
+                vector_url=kc.vector_url, embedding_model=kc.embedding_model, **embeddings,
             )
         persist = self.knowledge_persist_dir()
         backend = kc.type
@@ -417,7 +419,7 @@ class ArgusConfig:
             return create_project_knowledge_store(
                 self.project_dir, graph_persist_dir=persist, store_type=backend,
                 vector_backend=kc.vector_backend, vector_url=kc.vector_url,
-                embedding_model=kc.embedding_model,
+                embedding_model=kc.embedding_model, **embeddings,
             )
         return create_knowledge_store(
             enabled=kc.enabled,
@@ -425,14 +427,28 @@ class ArgusConfig:
             vector_backend=kc.vector_backend,
             vector_url=kc.vector_url,
             persist_dir=persist,
-            embedding_model=kc.embedding_model,
+            embedding_model=kc.embedding_model, **embeddings,
             data_dir=self.argus_dir,
         )
 
 
-def _resolve_api_key(entry: dict, allow_generic_env: bool = True) -> str:
+def desktop_secret_scope(project_dir: Path) -> str:
+    identity = os.path.normcase(str(project_dir.resolve()))
+    return f"secret://argus/desktop/{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:24]}/"
+
+
+def _resolve_api_key(entry: dict, allow_generic_env: bool = True, *,
+                     project_dir: Path, provider: str) -> str:
     if allow_generic_env and os.environ.get("ARGUS_API_KEY"):
         return os.environ["ARGUS_API_KEY"]
+    if entry.get("api_key_ref"):
+        ref = entry["api_key_ref"]
+        if not isinstance(ref, str) or not ref.startswith(desktop_secret_scope(project_dir) + f"model/{provider}/"):
+            return ""
+        try:
+            return ArgusSecretStore().get(ref)
+        except (SecretStoreError, OSError, ValueError, TypeError):
+            return ""
     if entry.get("api_key"):
         return str(entry["api_key"])
     env_name = entry.get("api_key_env")
@@ -497,6 +513,12 @@ def load_config(
             raise ValueError("Argus configuration must be a YAML mapping")
         raw = loaded or {}
 
+    return config_from_mapping(project_dir, raw, provider)
+
+
+def config_from_mapping(project_dir: Path, raw: dict, provider: Optional[str] = None) -> ArgusConfig:
+    """Resolve CLI and desktop settings with the same process-level precedence."""
+
     env_provider = (os.environ.get("ARGUS_PROVIDER") or "").strip()
     # ARGUS_PROVIDER is an explicit process-level pin and remains authoritative.
     # A GUI session override may choose another configured provider only when no
@@ -514,20 +536,24 @@ def load_config(
              or entry.get("model") or _default_model(active))
     base_url = ((os.environ.get("ARGUS_BASE_URL") if allow_generic_env else None)
                 or entry.get("base_url"))
+    account = ""
+    if active == "chatgpt":
+        # A project cannot supply an OAuth token, change the service URL or
+        # opt a different local project into someone else's plan.
+        from argus.providers.chatgpt import Accounts, PlanError
+        base_url = None
+        if entry.get("binding"):
+            try:
+                accounts = Accounts()
+                selected = accounts.selected(project_dir, entry["binding"], model)
+                if selected and any(a["id"] == selected and a["connected"] for a in accounts.profiles()):
+                    account = selected
+            except PlanError:
+                pass
 
     budgets = raw.get("budgets") or {}
     time_minutes = budgets.get("time_minutes", 10)
     max_tokens = budgets.get("max_tokens")
-
-    verdicts_raw = raw.get("verdicts")
-    if verdicts_raw is None:
-        verdicts_raw = {}
-    if not isinstance(verdicts_raw, dict):
-        raise ValueError("verdicts must be a mapping, for example verdicts: {policy: strict}")
-    unknown = sorted(str(key) for key in set(verdicts_raw) - {"policy"})
-    if unknown:  # a misspelled policy must not silently count as "not chosen"
-        raise ValueError(f"verdicts has no setting {', '.join(unknown)}; only policy is supported")
-    verdict_policy = check_policy(verdicts_raw["policy"]) if "policy" in verdicts_raw else None
 
     kc_raw = raw.get("knowledge") or {}
     knowledge = KnowledgeConfig(
@@ -537,6 +563,8 @@ def load_config(
         vector_url=kc_raw.get("vector_url") or None,
         persist_dir=kc_raw.get("persist_dir") or None,
         embedding_model=str(kc_raw.get("embedding_model", "all-MiniLM-L6-v2")),
+        embedding_backend=str(kc_raw.get("embedding_backend", "sentence-transformers")),
+        embedding_url=str(kc_raw.get("embedding_url", "http://localhost:11434")),
     )
 
     execution_raw = raw.get("execution") or {}
@@ -635,7 +663,9 @@ def load_config(
         provider=ProviderConfig(
             type=active,
             model=str(model),
-            api_key=_resolve_api_key(entry, allow_generic_env=allow_generic_env),
+            account=account,
+            api_key="" if active == "chatgpt" else _resolve_api_key(entry, allow_generic_env=allow_generic_env,
+                                     project_dir=project_dir, provider=active),
             base_url=base_url,
         ),
         knowledge=knowledge,
@@ -643,12 +673,12 @@ def load_config(
         time_minutes=float(time_minutes) if time_minutes else None,
         max_tokens=int(max_tokens) if max_tokens else None,
         raw=raw,
-        verdict_policy=verdict_policy,
     )
 
 
 def _default_model(provider_type: str) -> str:
     return {
+        "chatgpt": "",
         "ollama": "gemma3:9b",
         "anthropic": "claude-sonnet-4-6",
         "openai": "gpt-4o",
@@ -656,7 +686,8 @@ def _default_model(provider_type: str) -> str:
     }.get(provider_type, "gemma3:9b")
 
 
-def init_project(project_dir: Optional[Path] = None, *, create_example: bool = True) -> Path:
+def init_project(project_dir: Optional[Path] = None, *, create_example: bool = True,
+                 config_text: str = DEFAULT_CONFIG) -> Path:
     project_dir = (project_dir or Path.cwd()).resolve()
     argus_dir = project_dir / ".argus"
     argus_dir.mkdir(parents=True, exist_ok=True)
@@ -664,8 +695,11 @@ def init_project(project_dir: Optional[Path] = None, *, create_example: bool = T
     (argus_dir / "roam").mkdir(exist_ok=True)
 
     cfg = argus_dir / "config.yaml"
-    if not cfg.exists():
-        cfg.write_text(DEFAULT_CONFIG, encoding="utf-8")
+    try:
+        with cfg.open("x", encoding="utf-8") as handle:
+            handle.write(config_text)
+    except FileExistsError:
+        pass
 
     example = argus_dir / "notepad.test.yaml"
     if create_example and not example.exists():

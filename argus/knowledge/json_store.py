@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Set
 from argus.adapters.base import Observation
 from argus.knowledge.base import KnowledgeContext, KnowledgeStore, PastBug, SimilarState
 from argus.knowledge.storage import KnowledgeFileError
+from argus.knowledge.embeddings import EmbeddingGenerator, valid_vector
 from argus.knowledge.fingerprint import fingerprint, semantic_description, summarize_action, target_key
 
 
@@ -48,7 +49,8 @@ class JsonKnowledgeStore(KnowledgeStore):
                                        edges: [[from, to, label], ...]}
     """
 
-    def __init__(self, persist_dir: Path) -> None:
+    def __init__(self, persist_dir: Path, embedder: Optional[EmbeddingGenerator] = None) -> None:
+        self._embedder = embedder
         self._dir = persist_dir
         self._dir.mkdir(parents=True, exist_ok=True)
         # In-memory graph: {target_key: {"nodes": {sid: {...}}, "edges": [...]}}
@@ -57,7 +59,26 @@ class JsonKnowledgeStore(KnowledgeStore):
     # ── helpers ─────────────────────────────────────────────────────────────
 
     def backend_info(self) -> Dict[str, str]:
+        if self._embedder:
+            return {"type": "semantic", "label": "Local files · " + self._embedder.status_description()
+                    + " · keyword fallback for unavailable or incompatible vectors"}
         return {"type": "json", "label": "JSON graph · keyword retrieval · no vector backend"}
+
+    def _vector_fields(self, text: str) -> dict:
+        if self._embedder:
+            vector = self._embedder.embed(text)
+            if vector:
+                return {"embedding_key": self._embedder.key, "embedding": vector}
+        return {}
+
+    def _similarity(self, query, tokens, row, text):
+        vector = row.get("embedding")
+        if (query and row.get("embedding_key") == self._embedder.key and valid_vector(vector, len(query))):
+            dot = sum(a * b for a, b in zip(query, vector))
+            norm = math.hypot(*query) * math.hypot(*vector)
+            if norm:
+                return min(1.0, max(0.0, dot / norm))
+        return _tf_idf_sim(tokens, _tokenize(text))
 
     def _key(self, target: str) -> str:
         return target_key(target)
@@ -140,6 +161,7 @@ class JsonKnowledgeStore(KnowledgeStore):
             "desc": desc,
             "session_id": session_id,
             "action_index": action_index,
+            **self._vector_fields(desc),
             "timestamp": now,
         })
         return state_id
@@ -185,6 +207,7 @@ class JsonKnowledgeStore(KnowledgeStore):
             "expected": expected,
             "actual": actual,
             "detail": detail,
+            **self._vector_fields(f"{title} {detail} {actual}"),
             "timestamp": now,
         })
         return bug_id
@@ -215,19 +238,21 @@ class JsonKnowledgeStore(KnowledgeStore):
         self, obs: Observation, target: str, top_k: int = 5
     ) -> KnowledgeContext:
         ctx = KnowledgeContext()
-        query_tokens = _tokenize(semantic_description(obs))
+        description = semantic_description(obs)
+        query_tokens = _tokenize(description)
+        query = self._embedder.embed(description) if self._embedder else None
         current_id = fingerprint(obs)
 
-        # similar states via TF-IDF over state descriptions
+        # Prefer the latest observation when a model has changed between runs.
         states = self._read_ndjson(self._dir / f"{self._key(target)}.states.ndjson")
         scored: List[tuple[float, Dict[str, Any]]] = []
         seen_ids: Set[str] = set()
-        for row in states:
+        for row in reversed(states):
             sid = row.get("state_id", "")
             if sid == current_id or sid in seen_ids:
                 continue
             seen_ids.add(sid)
-            sim = _tf_idf_sim(query_tokens, _tokenize(row.get("desc", "")))
+            sim = self._similarity(query, query_tokens, row, row.get("desc", ""))
             if sim > 0:
                 scored.append((sim, row))
         scored.sort(key=lambda x: -x[0])
@@ -252,7 +277,7 @@ class JsonKnowledgeStore(KnowledgeStore):
         bug_scored: List[tuple[float, Dict[str, Any]]] = []
         for row in bugs:
             text = f"{row.get('title', '')} {row.get('detail', '')} {row.get('actual', '')}"
-            sim = _tf_idf_sim(query_tokens, _tokenize(text))
+            sim = self._similarity(query, query_tokens, row, text)
             bug_scored.append((sim, row))
         bug_scored.sort(key=lambda x: -x[0])
         for _, row in bug_scored[:3]:

@@ -1,3 +1,0 @@
-# The policy name alone is not accepted.
-provider: ollama
-verdicts: strict

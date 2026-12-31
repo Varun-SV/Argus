@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import ctypes
 import os
+import stat
 from pathlib import Path
 
+from argus._path_safety import has_redirected_ancestor, is_redirected_path, is_redirected_stat
 from argus.capsule.base import CapsuleError
 
 
@@ -68,9 +70,15 @@ def _protect_windows_directory(path: Path, *, extra_sid: str = "") -> None:
 
 
 def ensure_private_directory(path: Path) -> None:
-    if path.is_symlink() or (path.exists() and not path.is_dir()):
+    candidate = Path(path).expanduser()
+    if not candidate.is_absolute():
+        candidate = Path.cwd() / candidate
+    if has_redirected_ancestor(candidate) or is_redirected_path(path) or (path.exists() and not path.is_dir()):
         raise CapsuleError("Capsule private path must be a directory")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or is_redirected_stat(info) or has_redirected_ancestor(candidate):
+        raise CapsuleError("Capsule private path must be a directory")
     if os.name == "nt":
         _protect_windows_directory(path)
     else:

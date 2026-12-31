@@ -1,0 +1,41 @@
+/* Recents and the project conversation list. */
+.chat-label { margin-right: 12px; margin-bottom: 3px; }
+.chat-label button {
+  background: transparent; border: 0; border-radius: 6px; padding: 4px 7px;
+  font-size: 12px; font-weight: 500; color: var(--clay-deeper);
+}
+.chat-label button:hover { background: var(--hover); }
+.chat-recent { display: flex; align-items: center; min-width: 0; border-radius: 8px; }
+.chat-recent .recent { min-width: 0; flex: 1; }
+.chat-recent.current, .chat-recent:hover, .chat-recent:focus-within { background: var(--hover); }
+.chat-recent .recent.current { background: none; }
+.chat-options {
+  width: 28px; height: 26px; margin-right: 3px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink-4); font: 12px var(--sans); letter-spacing: 1px;
+}
+.chat-options:hover, .chat-open:hover { background: var(--hover); }
+.chat-recent:hover .chat-options, .chat-recent:focus-within .chat-options { color: var(--ink); }
+.chat-open {
+  text-align: left; background: transparent; border: none; font-size: 14px;
+  border-radius: 8px; margin: -4px; padding: 6px;
+}
+.workspace-dialog:has(.chat-edit) { width: min(500px, calc(100vw - 40px)); }
+.chat-edit p { line-height: 1.5; }
+.chat-edit .grow { flex: 1; }
+.chat-review {
+  list-style: none; max-height: min(200px, 30vh); overflow-y: auto;
+  margin: 0; padding: 2px 14px; background: var(--white); border: 1px solid var(--line); border-radius: 10px;
+}
+.chat-review li { display: grid; gap: 3px; overflow-wrap: anywhere; padding: 10px 0; }
+.chat-review li + li { border-top: 1px solid var(--line-soft); }
+.chat-review strong { font-weight: 500; }
+.chat-review small { color: var(--ink-3); }
+.chat-delete.btn { background: var(--fail); border-color: var(--fail); color: var(--white); }
+.chat-delete.btn:hover { background: #921d15; }
+.workspace-dialog:has(.message-editor) { width: min(620px, calc(100vw - 40px)); }
+.message-editor textarea {
+  resize: vertical;
+  min-height: 104px;
+  max-height: 40vh;
+  line-height: 1.55;
+}

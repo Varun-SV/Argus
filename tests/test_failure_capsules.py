@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from argus.adapters.base import Observation
 from argus.capsule.base import (
     CapsuleError,
@@ -178,27 +176,6 @@ teardown:
     assert result.failure_capsule["vm_state"] == "Saved"
     assert "process_running" in result.failure_capsule["reason"]
     assert result.failure_capsule_error is None
-
-
-@pytest.mark.parametrize("teardown", ["", "teardown:\n  - close\n"])
-@pytest.mark.parametrize("policy, kept", [("strict", True), ("report", False)])
-def test_a_run_that_strict_does_not_pass_keeps_its_capsule(tmp_path, teardown, policy, kept):
-    environment, provider, client = _environment(tmp_path, retain_on_failure=True)
-    spec = parse_spec(
-        "name: unproven\ntarget: {adapter: desktop-gui, launch: fake.exe}\n"
-        'steps:\n  - "Save the document"\n' + teardown
-    )
-    done = '{"action": "done", "success": true, "note": "saved"}'
-
-    result = run_test(spec, FakeProvider([done]), environment, verdict_policy=policy)
-
-    assert result.status == ("error" if kept else "pass")
-    assert len(provider.retained) == (1 if kept else 0)
-    assert bool(provider.destroyed) is not kept
-    assert (result.failure_capsule is not None) is kept
-    if kept:
-        assert result.error.startswith("unproven: 1 of 1")
-        assert "unproven" in result.failure_capsule["reason"]
 
 
 def test_target_launch_error_retains_prepared_capsule(tmp_path):

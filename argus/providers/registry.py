@@ -16,7 +16,7 @@ from argus.tokens import TokenTracker
 
 _GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
 
-PROVIDER_TYPES = ("ollama", "anthropic", "openai", "azure", "gemini", "litellm")
+PROVIDER_TYPES = ("ollama", "chatgpt", "anthropic", "openai", "azure", "gemini", "litellm")
 
 
 def create_provider(
@@ -25,9 +25,13 @@ def create_provider(
     api_key: str = "",
     base_url: Optional[str] = None,
     tracker: Optional[TokenTracker] = None,
+    account: str = "",
 ) -> LLMProvider:
     provider_type = (provider_type or "").lower().strip()
 
+    if provider_type == "chatgpt":
+        from argus.providers.chatgpt import ChatGPTProvider
+        return ChatGPTProvider(model, account, tracker=tracker)
     if provider_type == "ollama":
         return OllamaProvider(
             model=model,

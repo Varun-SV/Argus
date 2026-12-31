@@ -176,7 +176,7 @@ steps:
         ]
     )
 
-    result = run_test(spec, provider, adapter, project_dir=tmp_path, verdict_policy="report")
+    result = run_test(spec, provider, adapter, project_dir=tmp_path)
     assert result.status == "pass"
     assert app.text_content == secret
 

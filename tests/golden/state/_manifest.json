@@ -242,20 +242,20 @@
   },
   "generated_with": {
     "_note": "informational; ignored by --check",
-    "argus_package_version": "unknown",
-    "git_commit": "baeba8bab6484325acc9d8dee7802b874fd1d606",
+    "argus_package_version": "0.1.1.dev705+gf6ff07581",
+    "git_commit": "f6ff0758136f56774a4a66959c13502478e849ab",
     "python": "3.13.18",
-    "sources_last_commit": "baeba8bab6484325acc9d8dee7802b874fd1d606",
-    "sqlite": "3.45.1"
+    "sources_last_commit": "417127353d64e3edd3c7d5591388c5591a7001e5",
+    "sqlite": "3.53.1"
   },
   "generator": "scripts/golden/export_state.py",
   "implementation": {
     "name": "argus (Python)",
     "sources": {
-      "argus/cli.py": "6e9386bf2a9459b72190f42f0c6137a8abb1dcb7c6a6553b53b663203b09237b",
-      "argus/config.py": "2917a167ce802f3cd49a68868165f47e9a1b74061639ca618416aed0eb10c2e6",
-      "argus/engine/results.py": "d0e6005d6f381e4e9bf2069fc2ea9434b1b39e721f8eb2edd0d7f0e3db85cc20",
-      "argus/gui/app.py": "b03761a0a56b2074d0f2b5372cae690542c7832acda168abb64368659c420858",
+      "argus/cli.py": "acd0c6584368506b13baafee4444d99d03673ad2cc643025d9e554d300202d32",
+      "argus/config.py": "e42858ba44aa912599bdf339d4bd6995bd5687b6d4ecd23f21efb505688b3174",
+      "argus/engine/results.py": "c3be8cdd94ec44de879e575ab1b75f1ad1f72c0272eab4d903c86e411bfce6ce",
+      "argus/gui/app.py": "396b059fd17b600e8fe554276bc0afd6bef6232e496def6b5467f19dcbe9f1a2",
       "argus/gui/state.py": "cc5cdc9d7706b62071002992b6fd20597e6aec3e68f319731f02ff5769c39e82",
       "argus/knowledge/__init__.py": "a343c443b71bbfe930f6d810bd3841952890cf5a14579007fb45bd818d1b2bcc",
       "argus/knowledge/fingerprint.py": "fa36d529e5eb5d69d5908a10671c9cf967d74c50d5a3bc24256f89fefe396f9e",
@@ -264,7 +264,7 @@
       "argus/secrets.py": "56bcf09ac7c6c99d7b318cd256e33e1041a1658c80cef42432143f86884a5db8",
       "argus/tokens.py": "06d66cc08e4aee94ca7e2b524ebc370fbdd81caf2be1466dfba3534942de96c6"
     },
-    "sources_sha256": "6187257aabf5d451711d65efbf544975ad2177ced053fdb5ef6b508570239526"
+    "sources_sha256": "558e8e00e85748e8c0e5c439c7105953ebb94cdec21d1843459072cafcf22bbd"
   },
   "schema": "argus-golden-state-v1",
   "sections": [

@@ -26,6 +26,26 @@ class ProviderError(RuntimeError):
     """Raised when a provider call fails (connection, auth, bad model)."""
 
 
+class ProviderHTTPError(ProviderError):
+    """Classify service errors without persisting response bodies in desktop history."""
+
+    def __init__(self, status: int) -> None:
+        self.status = status
+        if status in {401, 403}:
+            message = "The provider rejected the credential. Check the API key and model access."
+        elif status == 404:
+            message = "The model or endpoint was not found. Check the model ID and base URL."
+        elif status == 429:
+            message = "The provider rate limit was reached. Wait before retrying or check your quota."
+        elif status in {408, 504}:
+            message = "The model request timed out. Try again after the service responds."
+        elif status >= 500:
+            message = "The model service is unavailable. Check the server and retry."
+        else:
+            message = "The provider rejected the request. Check the model and supported inputs."
+        super().__init__(f"{message} (HTTP {status})")
+
+
 @dataclass
 class LLMResponse:
     text: str

@@ -15,8 +15,6 @@ The operator decided to rebuild Argus in Rust with a Tauri 2 desktop app ([ADR-0
 
 Every other issue in the register is fixed only in the new implementation unless the operator reclassifies it.
 
-Changes since then (2026-12-31): the operator asked for the local half of ARG-04 on the Python line (PR #38, not merged). ARG-14, a step that passes on the model's own report, was added to the register and is critical under R-7. The operator then decided that new features are built in the Rust version ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)), so the rule above stays as it is. Three more fixes reached the Python line that day: ARG-14 and ARG-15 (PR #44) and the redirect to another address in Capsule control (ARG-21, PR #46). Verdict rules that go beyond DRF and EVD below are in [trusted verdicts](trusted-verdicts.md). Additions to this document from 2026-12-31 (CAP-08 to CAP-11 and parts of gates A03 and A04) are marked as proposed where they stand.
-
 Gate A07 is checked in two parts, as the re-architecture plan's phase table defines. The local half (command prompt, Python REPL, EOF, prompt wait, timeout, cancellation, flood and owned-child cleanup) is gated at P3. The in-Capsule half is gated at P6, because it needs the Capsule provider and the native guest agent. ARG-04 is therefore closed at P6. The A07 requirements themselves are unchanged.
 
 The Rust design has no Playwright and no Node, so three requirements are **reinterpreted**. They keep their intent and change only the resources they name:
@@ -96,16 +94,6 @@ CAP-05. A Capsule request MUST NOT fall back to local execution. Cleanup uncerta
 CAP-06. Native acceptance MUST prove two fresh Capsules have distinct machine/Capsule/control identities, retain and reconnect the same mutable VM/disk, reject stale credentials and respect allowed/forbidden execution-mode requests. Linux acceptance requires a suitable libvirt host; Windows success does not prove it.
 
 CAP-07. ISO-provisioned control MUST remain disabled while protected bootstrap delivery is unsupported. Enabling it requires an implemented protected host-to-guest delivery path and guest-side access verification against the non-admin target user, including secret-file and raw-medium access. Setting a capability flag alone, mocking the baseline or bypassing the guard MUST NOT count as implementation or native acceptance. Failed or uncertain media detachment MUST retain the existing cleanup fencing.
-
-**Proposed on 2026-12-31, for operator review.** CAP-08 to CAP-11 come from defects found while running Capsules on real hosts (ARG-19 to ARG-27 in the [issue register](usability-issues.md#added-on-2026-12-31)). A change to the wording of CAP-07 is proposed in [ADR-002 §3.1](rearchitecture/adr-002-hyperv-protected-bootstrap.md#31-option-e-in-detail--recommended-not-accepted) and is not in force.
-
-CAP-08. An interrupt or a cancellation during preparation MUST clean up exactly as a failure does, including the cleanup uncertainty rules of CAP-05. It MUST NOT start another attempt.
-
-CAP-09. Host-to-guest control MUST connect directly to the guest. It MUST NOT use a proxy from the environment or the system settings, and MUST NOT follow redirects.
-
-CAP-10. Argus MUST be able to list every Capsule resource it left on a host, and to remove one on request. Removal follows the ownership and cleanup checks of CAP-05.
-
-CAP-11. On a Linux host, Argus MUST check that the host applies its packet filter to bridged traffic, and MUST stop the Capsule before using it when the host does not. The check is repeated at every start.
 
 ## 5. Target selection and Chrome — ARG-03, ARG-05
 
@@ -191,8 +179,8 @@ MAT-08. Discovery remains a later optional phase. A report may identify the lowe
 |---|---|---|
 | A01 Provider setup | ARG-01; CFG-01..04 | Missing/inherited keys, valid/invalid model, unauthorized, rate-limited, unavailable endpoint and failed vision probe show the correct safe state. Live Gemini and Ollama chat smoke pass. |
 | A02 Embeddings | ARG-09; CFG-05..07 | Local and Ollama embedding configurations route correctly; embedding-only model rejected for chat; unavailable backend and dimension mismatch are explicit; existing config preserved. |
-| A03 Capsule preflight | ARG-02; CAP-01..05 | ISO in disk field, absent CA/definition/cache, mismatched image/evidence/provider and insufficient capacity fail before allocation with actionable guidance. No local fallback. With CAP-08 to CAP-11, if accepted: an interrupt at each preparation stage leaves nothing behind that Argus cannot list and remove, control works on a host that has a proxy configured, and a Linux host that does not filter bridged traffic is refused. |
-| A04 Native Capsule | CAP-06..07 | Supported Hyper-V and libvirt provisioning, fresh identities, quarantine, reconnect, old-credential rejection and cleanup verified on real hosts. **Proposed on 2026-12-31, not in force until the operator accepts it:** One command SHOULD run the whole gate (proposed name: `argus capsule accept`), and its report is the evidence. A run under software emulation finds defects but does not pass this gate. GitHub's hosted runners `windows-2025` (Hyper-V) and `ubuntu-24.04` (KVM) are real hosts for this purpose. The [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) already cover part of the gate there. They do not cover a Windows guest, Windows 10 or 11 as the host, an image that Argus built from an ISO, a desktop guest, or Linux without root rights. The [procedure](https://github.com/Varun-SV/Argus/blob/reference/p6-capsules/tests/native/README.md) of that branch names the steps for a Windows PC. |
+| A03 Capsule preflight | ARG-02; CAP-01..05 | ISO in disk field, absent CA/definition/cache, mismatched image/evidence/provider and insufficient capacity fail before allocation with actionable guidance. No local fallback. |
+| A04 Native Capsule | CAP-06..07 | Supported Hyper-V and libvirt provisioning, fresh identities, quarantine, reconnect, old-credential rejection and cleanup verified on real hosts. |
 | A05 Windows targets | ARG-03; TGT-01..04 | Quoted/unquoted exact spaced paths, explicit argv, missing executable, installed Chrome selection and single-instance handoff preserve owned process identity and unrelated sessions. |
 | A06 CLI commands | ARG-05; CLI-01,05,07 | Portable fixture and Windows commands verify stdout, stderr, zero/nonzero exit, quoted paths, working directory, timeout, Stop and cleanup. |
 | A07 Interactive CLI | ARG-04; CLI-02..07 | Command prompt and Python REPL accept input and produce expected output; EOF, prompt wait, timeout, cancellation, flood and owned-child cleanup work locally and inside supported Capsules. |

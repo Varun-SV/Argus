@@ -90,7 +90,15 @@ class DockerManager:
     def _docker_command(docker: str, *args, timeout: int = 10, env=None):
         options = {"env": env} if env is not None else {}
         try:
-            return subprocess.run([docker, *args], capture_output=True, text=True, timeout=timeout, **options)
+            return subprocess.run(
+                [docker, *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                **options,
+            )
         except (OSError, subprocess.SubprocessError):
             raise DockerOwnershipError("Docker operation could not be confirmed. Inspect Docker resources before retrying.") from None
 
@@ -101,14 +109,14 @@ class DockerManager:
                                      "--format", "{{.ID}}")
         if found.returncode != 0:
             raise DockerOwnershipError("Could not inspect managed Qdrant. Check Docker access and retry.")
-        ids = found.stdout.split()
+        ids = (found.stdout or "").split()
         if not ids:
             return None
         if len(ids) != 1 or not re.fullmatch(r"[0-9a-f]{12,64}", ids[0]):
             raise DockerOwnershipError("Managed Qdrant identity is uncertain. Inspect Docker resources before retrying.")
         result = self._docker_command(docker, "inspect", "--type", "container", ids[0])
         try:
-            parsed = json.loads(result.stdout)
+            parsed = json.loads(result.stdout or "")
             info = parsed[0]
             if (result.returncode != 0 or len(parsed) != 1 or not isinstance(info, dict)
                     or not re.fullmatch(r"[0-9a-f]{64}", info.get("Id", ""))
@@ -163,7 +171,7 @@ class DockerManager:
             result = self._docker_command(shutil.which("docker"), "exec", info["Id"],
                                           "stat", "-Lc", "%d:%i", "/qdrant/storage")
             expected = storage.stat()
-            return result.returncode == 0 and result.stdout.strip() == f"{expected.st_dev}:{expected.st_ino}"
+            return result.returncode == 0 and (result.stdout or "").strip() == f"{expected.st_dev}:{expected.st_ino}"
         try:
             # Do not trust a stale or recycled /proc/PID/fd/FD spelling. Both its
             # live directory identity and the immutable creation labels must match.
@@ -253,9 +261,13 @@ class DockerManager:
         try:
             result = subprocess.run(
                 [docker, "ps", "--filter", f"name=^/{name}$", "--format", "{{.Names}}"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
             )
-            return name in result.stdout
+            return name in (result.stdout or "")
         except Exception:
             return False
 
@@ -266,9 +278,13 @@ class DockerManager:
         try:
             result = subprocess.run(
                 [docker, "ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.Names}}"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
             )
-            return name in result.stdout
+            return name in (result.stdout or "")
         except Exception:
             return False
 

@@ -275,7 +275,6 @@ collect:
         provider,
         adapter,
         project_dir=tmp_path,
-        verdict_policy="report",
         on_step=mutate_after_step,
     )
 

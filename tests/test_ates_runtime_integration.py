@@ -111,7 +111,7 @@ steps:
         ]
     )
 
-    result = run_test(spec, provider, FakeAdapter(), project_dir=tmp_path, verdict_policy="report")
+    result = run_test(spec, provider, FakeAdapter(), project_dir=tmp_path)
     assert result.status == "pass"
     assert result.steps[0].flaky is True
 

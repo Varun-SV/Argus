@@ -77,9 +77,7 @@ def test_cli_adapter_uses_pinned_workspace_for_launch_and_later_actions(tmp_path
     adapter = CLIAdapter()
     adapter.set_working_directory(str(tmp_path))
 
-    # A single-word launch starts an interactive session (ARG-04); its pinned
-    # working directory is covered in test_cli_interactive_session.py.
-    adapter.launch("first-command --flag")
+    adapter.launch("first-command")
     adapter.act({"action": "run", "command": "second-command"})
 
     assert len(calls) == 2

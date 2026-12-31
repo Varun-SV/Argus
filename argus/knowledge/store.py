@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from argus.adapters.base import Observation
 from argus.knowledge.base import KnowledgeContext, KnowledgeStore, PastBug, SimilarState
 from argus.knowledge.storage import KnowledgeFileError
-from argus.knowledge.embeddings import EmbeddingGenerator
+from argus.knowledge.embeddings import EmbeddingGenerator, target_collections, vector_collection
 from argus.knowledge.fingerprint import fingerprint, semantic_description, summarize_action, target_key
 
 
@@ -28,10 +28,11 @@ class LocalKnowledgeStore(KnowledgeStore):
         self,
         persist_dir: Path,
         embedding_model: str = "all-MiniLM-L6-v2",
+        embedder: Optional[EmbeddingGenerator] = None,
     ) -> None:
         self._dir = persist_dir
         self._dir.mkdir(parents=True, exist_ok=True)
-        self._embedder = EmbeddingGenerator(embedding_model)
+        self._embedder = embedder or EmbeddingGenerator(embedding_model)
         self._chroma_client = None
         self._chroma_ok: Optional[bool] = None
         self._graphs: Dict[str, Any] = {}
@@ -56,13 +57,15 @@ class LocalKnowledgeStore(KnowledgeStore):
                 self._chroma_ok = False
         return self._chroma_client if self._chroma_ok else None
 
-    def _collection(self, target: str, suffix: str):
+    def _collection(self, target: str, suffix: str, embed):
+        if embed is None:
+            return None
         client = self._chroma()
         if client is None:
             return None
         key = target_key(target)
         try:
-            return client.get_or_create_collection(f"{key}_{suffix}")
+            return client.get_or_create_collection(vector_collection(self._embedder, key, suffix, len(embed)))
         except Exception:
             return None
 
@@ -135,9 +138,9 @@ class LocalKnowledgeStore(KnowledgeStore):
                 G.nodes[state_id]["visit_count"] = G.nodes[state_id].get("visit_count", 0) + 1
                 G.nodes[state_id]["last_seen"] = now
 
-        col = self._collection(target, "states")
+        embed = self._embedder.embed(desc) if self._chroma() is not None else None
+        col = self._collection(target, "states", embed)
         if col is not None:
-            embed = self._embedder.embed(desc)
             doc_id = f"{state_id}_{action_index}"
             meta: Dict[str, Any] = {
                 "state_id": state_id,
@@ -147,10 +150,7 @@ class LocalKnowledgeStore(KnowledgeStore):
                 "timestamp": now,
             }
             try:
-                if embed is not None:
-                    col.upsert(ids=[doc_id], documents=[desc], embeddings=[embed], metadatas=[meta])
-                else:
-                    col.upsert(ids=[doc_id], documents=[desc], metadatas=[meta])
+                col.upsert(ids=[doc_id], documents=[desc], embeddings=[embed], metadatas=[meta])
             except Exception:
                 pass
 
@@ -197,9 +197,9 @@ class LocalKnowledgeStore(KnowledgeStore):
         if G is not None and state_id in G.nodes:
             G.nodes[state_id]["bug_found"] = True
 
-        col = self._collection(target, "bugs")
+        embed = self._embedder.embed(text) if self._chroma() is not None else None
+        col = self._collection(target, "bugs", embed)
         if col is not None:
-            embed = self._embedder.embed(text)
             meta: Dict[str, Any] = {
                 "bug_id": bug_id,
                 "title": title,
@@ -211,10 +211,7 @@ class LocalKnowledgeStore(KnowledgeStore):
                 "actual": actual,
             }
             try:
-                if embed is not None:
-                    col.upsert(ids=[bug_id], documents=[text], embeddings=[embed], metadatas=[meta])
-                else:
-                    col.upsert(ids=[bug_id], documents=[text], metadatas=[meta])
+                col.upsert(ids=[bug_id], documents=[text], embeddings=[embed], metadatas=[meta])
             except Exception:
                 pass
 
@@ -249,17 +246,14 @@ class LocalKnowledgeStore(KnowledgeStore):
         desc = semantic_description(obs)
 
         # semantic similar-state search
-        col = self._collection(target, "states")
+        embed = self._embedder.embed(desc) if self._chroma() is not None else None
+        col = self._collection(target, "states", embed)
         if col is not None:
             try:
                 count = col.count()
                 if count > 0:
-                    embed = self._embedder.embed(desc)
                     n = min(top_k, count)
-                    if embed is not None:
-                        results = col.query(query_embeddings=[embed], n_results=n)
-                    else:
-                        results = col.query(query_texts=[desc], n_results=n)
+                    results = col.query(query_embeddings=[embed], n_results=n)
                     metas = results.get("metadatas", [[]])[0]
                     dists = results.get("distances", [[]])[0]
                     G = self._graph(target)
@@ -284,17 +278,13 @@ class LocalKnowledgeStore(KnowledgeStore):
                 pass
 
         # nearby bug search
-        bug_col = self._collection(target, "bugs")
+        bug_col = self._collection(target, "bugs", embed)
         if bug_col is not None:
             try:
                 count = bug_col.count()
                 if count > 0:
-                    embed = self._embedder.embed(desc)
                     n = min(3, count)
-                    if embed is not None:
-                        results = bug_col.query(query_embeddings=[embed], n_results=n)
-                    else:
-                        results = bug_col.query(query_texts=[desc], n_results=n)
+                    results = bug_col.query(query_embeddings=[embed], n_results=n)
                     for meta in results.get("metadatas", [[]])[0]:
                         ctx.past_bugs.append(PastBug(
                             title=meta.get("title", ""),
@@ -357,9 +347,13 @@ class LocalKnowledgeStore(KnowledgeStore):
         self._graphs.pop(key, None)
         client = self._chroma()
         if client:
-            for suffix in ("states", "bugs"):
+            names = {f"{key}_states", f"{key}_bugs"}
+            if hasattr(client, "list_collections"):
+                collections = client.list_collections()
+                names.update(target_collections(key, (getattr(c, "name", c) for c in collections)))
+            for name in sorted(names, reverse=True):
                 try:
-                    client.delete_collection(f"{key}_{suffix}")
+                    client.delete_collection(name)
                 except Exception:
                     pass
 

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import sys
 import time
-from codecs import lookup
-from io import TextIOWrapper
 from pathlib import Path
 from typing import Optional
 
@@ -14,11 +12,9 @@ from rich.console import Console
 from rich.table import Table
 
 from argus import __version__
-from argus import config as _config
-from argus.config import init_project
+from argus.config import init_project, load_config
 from argus.engine.results import RunResult, StepResult, load_runs
 from argus.engine.spec import SpecError, discover_tests, load_spec
-from argus.engine.verdicts import count_verdicts, describe_verdicts
 from argus.providers.base import ProviderError
 from argus.secrets import ArgusSecretStore, SecretStoreError
 from argus.tokens import TokenTracker
@@ -33,24 +29,6 @@ _GLYPH = {"pass": "[green]✓[/green]", "fail": "[red]✗[/red]",
 @click.version_option(__version__, prog_name="argus")
 def main() -> None:
     """Argus — universal application testing driven by multimodal LLMs."""
-
-    # A redirected Windows console can use a legacy code page. A diagnostic
-    # glyph or user-supplied label must not turn a valid run into an error.
-    # Keep the caller's encoding and escape only unrepresentable characters.
-    if (
-        isinstance(sys.stdout, TextIOWrapper)
-        and sys.stdout.errors in {"strict", "surrogateescape"}
-        and lookup(sys.stdout.encoding).name != "utf-8"
-    ):
-        sys.stdout.reconfigure(errors="backslashreplace")
-
-
-def load_config():
-    """The project's configuration; a setting that can't be used ends the command."""
-    try:
-        return _config.load_config()
-    except ValueError as exc:
-        _die(str(exc))
 
 
 # ---------------------------------------------------------------- init ----
@@ -187,10 +165,11 @@ def run(test: Optional[str], minutes: Optional[float], max_tokens: Optional[int]
             knowledge_store=ks,
             shots_dir=shots_dir,
             project_dir=cfg.project_dir,
-            verdict_policy=cfg.verdict_policy,
         )
         if ks is not None:
             ks.close()
+        if result.error:
+            console.print(f"[orange3]✗ {result.error}[/orange3]")
         _save_result(result, cfg.project_dir)
         _print_summary(result)
         exit_code = max(exit_code, result.exit_code)
@@ -222,8 +201,6 @@ def _print_step(sr: StepResult) -> None:
 
 
 def _print_summary(result: RunResult) -> None:
-    if result.error:
-        console.print(f"[orange3]✗ {result.error}[/orange3]")
     tokens = result.tokens.get("total_tokens", 0)
     console.print(
         f"\n[green]{result.passed} passed[/green] · "
@@ -231,10 +208,6 @@ def _print_summary(result: RunResult) -> None:
         f"[dim]{result.skipped} skipped[/dim] · {result.duration_s:.1f}s · "
         f"{tokens} tokens · exit {result.exit_code}"
     )
-    if result.verdicts:
-        console.print(f"[dim]plain-language steps:[/dim] {describe_verdicts(result.verdicts)}")
-    if result.pass_warning:
-        console.print(f"[yellow]![/yellow] passed, but {result.pass_warning}")
 
 
 def _resolve_tests(test: Optional[str], project_dir: Path) -> list:
@@ -406,7 +379,6 @@ def _run_all(test: Optional[str], cfg, minutes, max_tokens) -> None:
             spec, provider, adapter, budget, on_step=_print_step,
             warn=lambda m: console.print(f"[yellow]![/yellow] {m}"),
             project_dir=cfg.project_dir,
-            verdict_policy=cfg.verdict_policy,
         )
         _save_result(result, cfg.project_dir)
         _print_summary(result)
@@ -494,7 +466,7 @@ def providers() -> None:
         console.print(
             "[yellow]![/yellow] this model cannot do any vision-related testing — "
             "Argus will use the accessibility tree only. "
-            "For vision, pull a multimodal model (e.g. `ollama pull gemma3:9b`)."
+            "For vision, pull a multimodal model (e.g. `ollama pull gemma3:4b`)."
         )
     sys.exit(0 if status["ok"] else 1)
 
@@ -539,11 +511,10 @@ def report(limit: int) -> None:
         color = {"pass": "green", "fail": "red", "error": "orange3"}.get(status, "dim")
         steps = r.get("steps", [])
         passed = sum(1 for s in steps if s.get("status") == "pass")
-        unproven = count_verdicts(steps).get("unproven", 0)
         table.add_row(
             r.get("test_file", "?"),
             f"[{color}]{status}[/{color}]",
-            f"{passed}/{len(steps)}" + (f" ({unproven} unproven)" if unproven else ""),
+            f"{passed}/{len(steps)}",
             f"{r.get('duration_s', 0):.1f}s",
             str(r.get("tokens", {}).get("total_tokens", 0)),
             r.get("provider", "?"),

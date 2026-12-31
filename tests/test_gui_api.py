@@ -314,7 +314,9 @@ def test_run_job_keeps_the_provider_it_started_with(project, fake_llm, monkeypat
         return original(self, tracker)
 
     monkeypatch.setattr(ArgusConfig, "make_provider", recording)
-    (project / ".argus" / "cli.test.yaml").write_text(CLI_SPEC, encoding="utf-8")
+    spec = yaml.safe_load(CLI_SPEC)
+    spec["steps"].insert(0, "Check the output")  # A provider is only needed for instructions.
+    (project / ".argus" / "cli.test.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
     api = ArgusAPI()
     api.set_provider("openai")
     job_id = api.run_tests(["cli.test.yaml"])["job"]["id"]
