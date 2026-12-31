@@ -604,7 +604,12 @@ def test_input_the_program_never_reads_fails_instead_of_hanging(tmp_path):
 def test_close_kills_a_pipe_holding_child_that_ignores_sigterm_without_delay(adapter):
     adapter.act({
         "action": "run",
-        "command": "sh -c 'trap \"\" TERM; (trap \"\" TERM; sleep 300) & echo child=$!; cat'",
+        # Leader and child both ignore SIGTERM and EOF, so only the SIGKILL
+        # sweep stops them; the leader stays alive until then.
+        "command": (
+            "sh -c 'trap \"\" TERM; (trap \"\" TERM; sleep 300) & echo child=$!; "
+            "while :; do sleep 1; done'"
+        ),
         "interactive": True,
     })
     adapter.act({"action": "wait", "seconds": 10, "until": "child="})
