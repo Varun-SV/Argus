@@ -15,7 +15,7 @@ from argus.config import init_project, load_config
 from argus.engine.results import load_runs
 from argus.engine.runner import run_test
 from argus.engine.spec import parse_spec
-from argus.engine.verdicts import check_policy, count_verdicts, unproven_note
+from argus.engine.verdicts import check_policy, count_verdicts, default_policy, unproven_note
 from tests.conftest import FakeAdapter, FakeProvider
 
 DONE = json.dumps({"action": "done", "success": True, "note": "the total is 500 dollars"})
@@ -144,14 +144,40 @@ def write_config(tmp_path, text):
     (tmp_path / ".argus" / "config.yaml").write_text(text, encoding="utf-8")
 
 
-def test_existing_projects_keep_their_outcomes_and_new_ones_are_strict(tmp_path):
+def test_new_projects_choose_strict_and_older_ones_have_not_chosen(tmp_path):
     old, new = tmp_path / "old", tmp_path / "new"
     old.mkdir()
     new.mkdir()
     write_config(old, "provider: ollama\n")
     init_project(new)
-    assert load_config(old).verdict_policy == "report"
+    assert load_config(old).verdict_policy is None
     assert load_config(new).verdict_policy == "strict"
+
+
+@pytest.mark.parametrize("version, policy", [
+    ("0.1.8", "report"), ("0.1.10", "report"), ("0.1.9.dev3+g1234567", "report"),
+    ("0+unknown", "report"), ("0.2.0", "strict"), ("0.2.0.dev1", "strict"), ("0.10.0", "strict"),
+    ("1.0.0", "strict"),
+])
+def test_a_project_that_has_not_chosen_turns_strict_with_the_next_minor_version(version, policy):
+    assert default_policy(version) == policy
+
+
+@pytest.mark.parametrize("version, chosen, status, warned", [
+    ("0.1.9", None, "pass", True),
+    ("0.1.9", "report", "pass", False),
+    ("0.2.0", None, "error", False),
+    ("0.2.0", "report", "pass", False),
+])
+def test_the_warning_says_when_strict_starts_and_how_to_choose(
+        monkeypatch, version, chosen, status, warned):
+    monkeypatch.setattr("argus.engine.runner_impl.__version__", version)
+    result = run_test(spec('"Type hello"'), FakeProvider([DONE]), FakeAdapter(), verdict_policy=chosen)
+    assert result.status == status
+    assert ("From Argus 0.2.0, a run like this will not pass" in result.pass_warning) == warned
+    assert ("Set verdicts.policy in .argus/config.yaml to strict" in result.pass_warning) == warned
+    if status == "pass":
+        assert result.pass_warning.startswith("1 of 1 plain-language steps unproven")
 
 
 @pytest.mark.parametrize("text", [
@@ -191,7 +217,8 @@ def cli_project(tmp_path, monkeypatch):
 
     def run(policy, *args):
         if not (tmp_path / ".argus").exists():
-            write_config(tmp_path, f"verdicts: {{policy: {policy}}}\nknowledge: {{enabled: false}}\n")
+            choice = f"verdicts: {{policy: {policy}}}\n" if policy else ""
+            write_config(tmp_path, choice + "knowledge: {enabled: false}\n")
             (tmp_path / ".argus" / "total.test.yaml").write_text(UNCHECKED, encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr("argus.config.create_provider", lambda *a, **k: FakeProvider([DONE]))
@@ -214,10 +241,11 @@ def test_command_line_warns_beside_a_reported_pass(cli_project):
     assert "passed, but 1 of 1 plain-language steps unproven" in result.text
 
 
-def test_dry_run_names_the_steps_that_nothing_checks(cli_project):
-    result = cli_project("strict", "run", "--dry-run")
+def test_command_line_warns_a_project_that_has_not_chosen(cli_project, monkeypatch):
+    monkeypatch.setattr("argus.engine.runner_impl.__version__", "0.1.9")
+    result = cli_project(None, "run")
     assert result.code == 0
-    assert "unproven: no assert directly after this step" in result.text
+    assert "From Argus 0.2.0, a run like this will not pass" in result.text
 
 
 def test_desktop_app_notes_a_pass_with_unproven_steps():
@@ -227,6 +255,7 @@ def test_desktop_app_notes_a_pass_with_unproven_steps():
     steps = [{"status": "pass", "verdict": "unproven"}, {"status": "pass", "verdict": "proven"}]
     notes = _run_notes({"status": "pass", "steps": steps})
     assert any(note.startswith("1 of 2 plain-language steps unproven") for note in notes)
+    assert any("From Argus 0.2.0" in note for note in notes)
     # A strict run already says it in its error.
     assert len(_run_notes({"status": "error", "error": "unproven: …", "steps": steps})) == 2
 

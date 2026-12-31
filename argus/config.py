@@ -14,7 +14,7 @@ from typing import Mapping, Optional
 
 import yaml
 
-from argus.engine.verdicts import DEFAULT_POLICY, check_policy
+from argus.engine.verdicts import check_policy
 from argus.providers import LLMProvider, create_provider
 from argus.tokens import Budget, TokenTracker
 
@@ -184,7 +184,7 @@ class ArgusConfig:
     time_minutes: Optional[float] = 10.0
     max_tokens: Optional[int] = None
     raw: dict = field(default_factory=dict)
-    verdict_policy: str = DEFAULT_POLICY
+    verdict_policy: Optional[str] = None  # None: the project has not chosen
 
     @property
     def argus_dir(self) -> Path:
@@ -524,7 +524,7 @@ def load_config(
         verdicts_raw = {}
     if not isinstance(verdicts_raw, dict):
         raise ValueError("verdicts must be a mapping, for example verdicts: {policy: strict}")
-    verdict_policy = check_policy(verdicts_raw.get("policy", DEFAULT_POLICY))
+    verdict_policy = check_policy(verdicts_raw["policy"]) if "policy" in verdicts_raw else None
 
     kc_raw = raw.get("knowledge") or {}
     knowledge = KnowledgeConfig(

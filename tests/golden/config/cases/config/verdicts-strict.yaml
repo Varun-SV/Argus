@@ -1,0 +1,4 @@
+# A run with an unproven step does not pass.
+provider: ollama
+verdicts:
+  policy: strict

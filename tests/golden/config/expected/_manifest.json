@@ -63,6 +63,10 @@
       "config/root-scalar",
       "config/unknown-nested-keys",
       "config/unknown-top-level-keys",
+      "config/verdicts-not-a-mapping",
+      "config/verdicts-policy-unknown",
+      "config/verdicts-report",
+      "config/verdicts-strict",
       "config/wrong-type-budgets-string",
       "config/wrong-type-capsule-string",
       "config/wrong-type-execution-string",
@@ -105,6 +109,9 @@
       "spec/assert-null",
       "spec/assert-two-kinds",
       "spec/assert-unknown-kind",
+      "spec/assert-within",
+      "spec/assert-within-alone",
+      "spec/assert-within-negative",
       "spec/browser-page",
       "spec/cli-command",
       "spec/collect-absolute",
@@ -151,36 +158,37 @@
   },
   "counts": {
     "config": {
-      "error": 19,
-      "loaded": 55
+      "error": 21,
+      "loaded": 57
     },
     "programmatic": {
       "error": 12,
       "loaded": 7
     },
     "spec": {
-      "error": 33,
-      "loaded": 16
+      "error": 35,
+      "loaded": 17
     }
   },
   "generated_with": {
     "_note": "informational; ignored by --check",
-    "argus_package_version": "0.1.6.dev30+gb559e9790.d20261008",
-    "git_commit": "6512c335d5ad895445ec85f2b828351beb4b4076",
-    "loader_sources_last_commit": "d5ab6fc3e3a3da53852d669bf07a4d9e5e96f952",
-    "python": "3.13.16",
+    "argus_package_version": "unknown",
+    "git_commit": "84958e3a1bcaa087a817b962fa0e9a74b8b926df",
+    "loader_sources_last_commit": "7a6cc6203d18094775beb5a3488659c5220d8e35",
+    "python": "3.13.18",
     "pyyaml": "6.0.3"
   },
   "generator": "scripts/golden/export_config.py",
   "implementation": {
-    "loader_sources_sha256": "91d825de6af207361ade693625451dba912658345ef1fe453386424488db5006",
+    "loader_sources_sha256": "ffa3ed5e5433c8cc7d95e1c41eea6991dbc8f52f4179ddf02d9dcb062b382486",
     "name": "argus (Python)",
     "sources": {
       "argus/adapters/base.py": "3372f8570f04f8957b8e14c24631a9a173d762fb3ce7713d521329d637bff568",
       "argus/capsule/base.py": "5031df5bebe33b6b70f85638fd0e5d92fe60c76ef74c01f573ac2bd8f24e175c",
       "argus/capsule/files.py": "41a257b95994a7b0145496cc6a3cbd0516750e533040f02168a776d8521c2ca6",
-      "argus/config.py": "e42858ba44aa912599bdf339d4bd6995bd5687b6d4ecd23f21efb505688b3174",
-      "argus/engine/spec.py": "baf2a0387f3aa7939a9a5a8ee479161443949371a2fe2b660d272e9a4e04be5f",
+      "argus/config.py": "20bcee5773fa68354dc8beadbdca15374aa167c4648525efffb918d333df75df",
+      "argus/engine/spec.py": "174ff6e9ca1a36fd5b2866da7187d8ca20472a56b7217e916a4b51f09a9b8892",
+      "argus/engine/verdicts.py": "4b865bb8d9f395f441d252d3822ee1d04b33b1fc1131eac8dba8de103da95e79",
       "argus/secrets.py": "56bcf09ac7c6c99d7b318cd256e33e1041a1658c80cef42432143f86884a5db8",
       "argus/tokens.py": "06d66cc08e4aee94ca7e2b524ebc370fbdd81caf2be1466dfba3534942de96c6"
     }

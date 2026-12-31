@@ -268,9 +268,11 @@ The model that carries out a sentence also says whether it worked. Argus does no
 | Policy | A run with an unproven sentence |
 |---|---|
 | `strict` | Does not pass. It ends as an error, exit code 2, and says how many sentences are unproven. New projects start with this. |
-| `report` | Can still pass, and the unproven sentences are counted beside the result. Projects without the setting work this way. |
+| `report` | Can still pass, and the unproven sentences are counted beside the result. |
 
-`argus run --dry-run` lists the sentences that have no assert after them, without running anything. A proven sentence is only as good as its assert, so assert what should have changed.
+A project without the setting gets `report` with a warning until Argus 0.2.0, and `strict` from then on. Set it yourself to start earlier, or to keep `report`.
+
+A proven sentence is only as good as its assert, so assert what should have changed.
 
 ### Waiting for the app
 

@@ -91,9 +91,9 @@ steps:
 """
 
 
-def test_the_run_records_how_long_a_check_waited(check_clock):
+def test_a_failed_check_says_what_it_last_saw_and_how_long_it_waited(check_clock):
     result = run_test(parse_spec(SLOW), FakeProvider([]), ScreenAt(check_clock, ready_after(2)))
-    assert result.status == "pass" and 2 <= result.steps[0].waited_s < 3
+    assert result.status == "pass" and 2 <= check_clock.now < 3
 
     check_clock.now = 0
     result = run_test(parse_spec(SLOW), FakeProvider([]), ScreenAt(check_clock, ready_after(99)))

@@ -1,0 +1,9 @@
+# A limit below zero is refused.
+name: negative within
+target:
+  adapter: cli
+  launch: tool
+steps:
+  - assert:
+      stdout_contains: ready
+      within: -1

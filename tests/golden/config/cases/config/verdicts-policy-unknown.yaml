@@ -1,0 +1,4 @@
+# An unknown policy is refused, never read as the lenient one.
+provider: ollama
+verdicts:
+  policy: lenient

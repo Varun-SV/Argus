@@ -1,0 +1,32 @@
+{
+  "case": "spec/assert-within-alone",
+  "category": "spec",
+  "diagnostics": {
+    "log_records": [],
+    "stderr": "",
+    "stdout": "",
+    "warnings": []
+  },
+  "error": {
+    "category": "spec_error",
+    "message": "assert block must contain exactly one assertion, got: {}",
+    "module": "argus.engine.spec",
+    "type": "SpecError"
+  },
+  "implementation": {
+    "loader_sources_sha256": "ffa3ed5e5433c8cc7d95e1c41eea6991dbc8f52f4179ddf02d9dcb062b382486",
+    "name": "argus (Python)"
+  },
+  "input": {
+    "files": [
+      {
+        "path": "cases/spec/assert-within-alone.test.yaml",
+        "sha256": "594c837c8fff01e6530ae725c65c643cdaa532d5d1816aaed805edc8fb38de63"
+      }
+    ]
+  },
+  "loader": "argus.engine.spec.load_spec",
+  "outcome": "error",
+  "schema": "argus-golden-config-v1",
+  "value": null
+}

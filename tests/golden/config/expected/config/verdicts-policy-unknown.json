@@ -1,0 +1,35 @@
+{
+  "case": "config/verdicts-policy-unknown",
+  "category": "config",
+  "diagnostics": {
+    "log_records": [],
+    "stderr": "",
+    "stdout": "",
+    "warnings": []
+  },
+  "error": {
+    "category": "value_error",
+    "message": "verdicts.policy must be one of strict, report, got: 'lenient'",
+    "module": "builtins",
+    "type": "ValueError"
+  },
+  "implementation": {
+    "loader_sources_sha256": "ffa3ed5e5433c8cc7d95e1c41eea6991dbc8f52f4179ddf02d9dcb062b382486",
+    "name": "argus (Python)"
+  },
+  "input": {
+    "config_file": "present",
+    "env": {},
+    "files": [
+      {
+        "path": "cases/config/verdicts-policy-unknown.yaml",
+        "sha256": "d2ce6401425633c1a1576a692897743fcbc814ba982190fca1b48d44c249a431"
+      }
+    ],
+    "provider_argument": null
+  },
+  "loader": "argus.config.load_config",
+  "outcome": "error",
+  "schema": "argus-golden-config-v1",
+  "value": null
+}

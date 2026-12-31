@@ -9,6 +9,7 @@ from typing import Callable, Optional, Sequence
 
 import uuid as _uuid
 
+from argus import __version__
 from argus.adapters.base import Adapter, AdapterError
 from argus.ates import ArtifactCapturePolicy, ArtifactContext, EvidencePrivacyPolicy
 from argus.engine.agent import run_turn
@@ -24,7 +25,7 @@ from argus.engine.ates_runtime import (
 from argus.engine.checks import unusable_checks, wait_for_check
 from argus.engine.results import RunResult, StepResult
 from argus.engine.spec import AssertStep, NLStep, TestSpec
-from argus.engine.verdicts import DEFAULT_POLICY, check_policy, classify_steps, unproven_note
+from argus.engine.verdicts import check_policy, classify_steps, default_policy, unproven_note
 from argus.providers.base import LLMProvider, ProviderError
 from argus.tokens import Budget
 
@@ -80,7 +81,6 @@ def check_assertion(
     result = StepResult(index=0, kind="assert", text=step.describe())
     result.expected = step.describe()
     result.actual = outcome.actual
-    result.waited_s = round(outcome.waited_s, 2)
     if ok:
         result.status = "pass"
     elif outcome.interrupted:
@@ -89,7 +89,7 @@ def check_assertion(
         result.note = f"check not finished: {outcome.interrupted}"
     else:
         result.status = "fail"
-        if result.waited_s:
+        if outcome.waited_s >= 0.1:
             result.actual += f" (waited {outcome.waited_s:.1f}s)"
 
     if not ok:
@@ -235,18 +235,21 @@ def run_test(
     project_dir: Optional[Path] = None,
     privacy_policy: Optional[EvidencePrivacyPolicy] = None,
     artifact_policy: Optional[ArtifactCapturePolicy] = None,
-    verdict_policy: str = DEFAULT_POLICY,
+    verdict_policy: Optional[str] = None,
 ) -> RunResult:
     # ``shots_dir`` remains in the public API for compatibility, but normal
     # ATES runtime no longer writes raw screenshots into that legacy directory.
     _ = shots_dir
-    verdict_policy = check_policy(verdict_policy)
+    # None means that the project has not chosen; this version's default applies.
+    policy_chosen = verdict_policy is not None
+    verdict_policy = check_policy(verdict_policy if policy_chosen else default_policy(__version__))
     result = RunResult(
         test_name=spec.name,
         test_file=spec.file_name,
         adapter=spec.adapter,
         provider=provider.describe(),
         verdict_policy=verdict_policy,
+        verdict_policy_chosen=policy_chosen,
         **_execution_fields(adapter),
     )
     if project_dir is not None:

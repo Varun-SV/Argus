@@ -11,6 +11,7 @@ and every result view share it.
 
 from __future__ import annotations
 
+import re
 from typing import Iterable, Mapping, Optional, Sequence
 
 PROVEN = "proven"
@@ -22,9 +23,10 @@ VERDICTS = (PROVEN, UNPROVEN, FAILED, ERROR)
 # strict: a run with an unproven step does not pass.
 # report: the outcome is unchanged and the unproven steps are counted beside it.
 POLICIES = ("strict", "report")
-# Used when a project's configuration does not choose. New projects are created
-# with ``strict`` (see DEFAULT_CONFIG).
-DEFAULT_POLICY = "report"
+# The first minor version in which a project that has not chosen a policy is
+# strict. Until then it gets ``report`` and a warning that names this version.
+# New projects choose ``strict`` when they are created (see DEFAULT_CONFIG).
+STRICT_FROM = (0, 2)
 
 
 def check_policy(value: object) -> str:
@@ -33,6 +35,14 @@ def check_policy(value: object) -> str:
     if policy not in POLICIES:
         raise ValueError(f"verdicts.policy must be one of {', '.join(POLICIES)}, got: {value!r}")
     return policy
+
+
+def default_policy(argus_version: str) -> str:
+    """The policy of a project that has not chosen one, in this version of Argus."""
+    version = re.match(r"(\d+)\.(\d+)", argus_version)
+    if version and (int(version[1]), int(version[2])) >= STRICT_FROM:
+        return "strict"
+    return "report"  # also for a source tree without a version
 
 
 def is_model_step(step) -> bool:
@@ -96,3 +106,13 @@ def unproven_note(counts: Mapping[str, int]) -> str:
     total = sum(counts.values())
     return (f"{count} of {total} plain-language steps unproven: only the model says "
             f"{'it' if count == 1 else 'they'} worked. Add an assert directly after each one.")
+
+
+def pass_warning(counts: Mapping[str, int], policy_chosen: bool) -> str:
+    """What to say beside a pass with unproven steps, or an empty string."""
+    note = unproven_note(counts)
+    if not note or policy_chosen:
+        return note
+    strict_from = ".".join(str(part) for part in STRICT_FROM) + ".0"
+    return (f"{note} From Argus {strict_from}, a run like this will not pass. Set verdicts.policy "
+            "in .argus/config.yaml to strict to start now, or to report to keep today's behavior.")
