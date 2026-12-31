@@ -38,6 +38,9 @@ fn unit(input: &str) -> Option<(u64, bool)> {
 }
 
 fn parse(input: &str) -> Option<Duration> {
+    if input == "0" {
+        return Some(Duration::ZERO); // the one value humantime accepted without a unit
+    }
     let mut rest = input.trim();
     let mut total = Duration::ZERO;
     if rest.is_empty() {
@@ -143,6 +146,7 @@ mod tests {
     #[test]
     fn keeps_documented_and_legacy_duration_forms() {
         for (input, expected) in [
+            ("0", Duration::ZERO),
             ("0s", Duration::ZERO),
             ("50ms", Duration::from_millis(50)),
             ("90 sec", Duration::from_secs(90)),
@@ -166,6 +170,7 @@ mod tests {
         for input in [
             "",
             "1",
+            "00",
             "-1s",
             "1ns2",
             "0.1ns",
