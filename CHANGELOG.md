@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Redesigned project website (`index.html`) in the same design language
 ### Changed
 - Project website (`index.html`) rebuilt as a scroll-driven 3D experience: a dependency-free WebGL particle system morphs through one form per chapter (an iris that tracks the cursor, the observe/decide/act/verify loop, a Capsule VM, the three adapters, a roam graph whose findings light up, the ATES evidence helix, the Fleet constellation) and ends with a hundred eyes that follow the visitor. Includes reduced-motion support, a no-WebGL fallback, adaptive quality, keyboard-accessible tabs, and mobile layouts down to 320px
+- Every plain-language step is now reported as proven, unproven, failed or error in the command line, the desktop app, `argus serve`, `result.json` and `report.md`. A step is proven only when the asserts directly after it held. `verdicts.policy: strict` (written into new projects) ends a run with an unproven step as an error with exit code 2; `report` keeps the outcome and shows the count. A project that has not chosen gets `report` with a warning now and `strict` from 0.2.0
+- Asserts wait up to 5 seconds for their condition instead of looking once. `within: <seconds>` changes the limit and `within: 0` looks once. A finished command is not waited for
+- A test with an assert that can't decide anything now ends as an error before launch: empty text, an `element_exists` without a name or with an unknown field, `process_running` that is not true or false, or a condition the adapter never observes
 ### Security
 - A Capsule guest can no longer send the host elsewhere: Argus followed HTTP redirects from the guest agent and repeated the guest access token (a configured `guest_token` or the session bearer) to whatever address the guest named, which also let an isolated guest make the host contact other machines. Guest addresses are now contacted directly, never through a redirect or a web proxy
 - `argus serve` now requires a per-launch access token (one-time `?token=` link exchanged for an HttpOnly, SameSite=Strict cookie) on every page and `/api/*` route, refuses state-changing requests from another `Origin`, refuses a non-loopback `--host` unless `--allow-remote` is passed (with a warning), never enables the Werkzeug debugger (`--debug` only raises log verbosity), and no longer shows the project path to unauthenticated visitors (spec §8.1, SEC-01…05)
@@ -28,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Configuration and conversation-saving failures are visible; malformed saved result cards no longer prevent startup, and window reloads reconnect to existing jobs and watch mode
 - Desktop menus support keyboard navigation and active windows wait for job cancellation/cleanup before closing
 - Desktop app no longer double-counts project token usage when several runs happen in one session
+- A plain-language step no longer passes as confirmed only because the model said so (false pass)
+- In a command-line test, `text_visible` no longer finds a word that is only in the command itself; it looks at what the command printed. Argus's own message about a missing or timed-out program no longer counts as program output either; use `exit_code_is: 127` to test that a program is missing
+- `argus watch` shows why a run ended as an error, and a configuration value that can't be used is named in one line instead of a traceback
+- A model reply with `"success": "false"` in quotes is no longer read as success
 - Hybrid knowledge engine (`argus/knowledge/`) — persistent graph + vector store that accumulates learning across sessions
 - `LocalKnowledgeStore`: ChromaDB (vectors) + NetworkX (state graph), zero-config, disk-backed at `.argus/knowledge/`
 - `RemoteKnowledgeStore`: Qdrant vector DB + NetworkX graph for higher-throughput workloads

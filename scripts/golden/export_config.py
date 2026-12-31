@@ -65,6 +65,7 @@ LOADER_SOURCES = (
     "argus/capsule/files.py",
     "argus/config.py",
     "argus/engine/spec.py",
+    "argus/engine/verdicts.py",
     "argus/secrets.py",
     "argus/tokens.py",
 )
@@ -337,6 +338,8 @@ def _config_value(cfg: Any, norm: _Normalizer) -> dict[str, Any]:
         "project_dir": cfg.project_dir,
         "provider": dataclasses.asdict(cfg.provider),
         "raw": cfg.raw,
+        # Absent when the project has not chosen a policy.
+        **({} if cfg.verdict_policy is None else {"verdict_policy": cfg.verdict_policy}),
     })
 
 
@@ -352,6 +355,8 @@ def _step_value(step: Any, norm: _Normalizer) -> dict[str, Any]:
             "describe": norm.text(step.describe()),
             "expected": norm.value(step.expected),
             "kind": step.kind,
+            # Absent when the test does not set a limit.
+            **({} if step.within is None else {"within": step.within}),
         }
     return {"class": type(step).__name__, "value": norm.value(step)}
 

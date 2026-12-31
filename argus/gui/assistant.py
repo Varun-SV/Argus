@@ -1584,7 +1584,8 @@ desktop-gui: text_visible, window_title_contains, element_exists {name, control_
 browser: url_contains, page_title_contains, text_visible
 cli: exit_code_is, stdout_contains, stderr_contains
 
-Rules: keep 2-8 steps; assert the outcome the user cares about; use placeholders like
+Rules: keep 2-8 steps; put at least one assert directly after every natural-language step,
+showing that it worked; assert the outcome the user cares about; use placeholders like
 "[EXPECTED TEXT]" for facts you don't know; never add staging or collect sections."""
 
 
