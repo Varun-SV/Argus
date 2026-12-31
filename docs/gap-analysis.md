@@ -74,10 +74,10 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 
 | Rank | ID | Missing | Why it matters | Who has it | Size | Depends on |
 |---:|---|---|---|---|---|---|
-| 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. | Research only (WebTestPilot, VeriCUA) | S for the outcome, M with proposed checks | – |
+| 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. | Research only (WebTestPilot, VeriCUA) | S for the outcome (draft PR #44), M with proposed checks | – |
 | 2 | GAP-02 | **Capsules that start reliably**: one setup path, all blockers shown at once, commands to list and clean up | On `main` no Linux Capsule can start, and Hyper-V accepts only images prepared by hand. The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L (in progress) | ADR-002 decision; a Windows host |
 | 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L (in progress) | – |
-| 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Today's checks fail on any application that loads data, which pushes authors back to GAP-01. | Momentic, Playwright, Midscene | S | – |
+| 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Today's checks fail on any application that loads data, which pushes authors back to GAP-01. | Momentic, Playwright, Midscene | S (waiting is in draft PR #44; new kinds are not) | – |
 | 5 | GAP-05 | **Signed result package and `argus verify`** ([SIG](trusted-verdicts.md#7-signed-result-packages)) | Lets another person check a result without trusting the PC that made it. | Chainloop, JFrog, NovaFabric; none for GUI test verdicts | M | GAP-01 |
 | 6 | GAP-06 | **Replay of recorded steps without the model** ([recorded steps](recorded-steps.md)) | Lower cost, faster runs, the same path each time, and runs with no model available. | Momentic, Autify, Midscene, Playwright agents | M | GAP-01, 04 |
 | 7 | GAP-07 | **Proof that a test can fail** ([FLT](trusted-verdicts.md#5-proof-that-a-test-can-fail)) | Shows that a green result means something. Capsules let Argus break the environment safely, which web-only tools cannot do for desktop applications. | Mutek, for web only | M; L inside Capsules | GAP-01, 06; 02 for desktop |
@@ -110,7 +110,7 @@ A ChatGPT sign-in for the model provider, and possibly other changes, may exist 
 
 ## 6. Proposed order of work
 
-1. **GAP-01 with GAP-04**, and merge GAP-18. Small, critical, and independent of the two builds in progress.
+1. **GAP-01 with GAP-04**, and merge GAP-18. Small, critical, and independent of the two builds in progress. The first part is in draft PR #44. Next are the step counts in the evidence reports, so that a build server sees them too ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)).
 2. **Finish GAP-02 and GAP-03.**
 3. **GAP-05 and GAP-06.**
 4. **GAP-07 and GAP-08.** From here Argus does something that no tool read for this page does.

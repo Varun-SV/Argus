@@ -2,7 +2,7 @@
 
 Version: **v0.1 / DRAFT for operator review.** Date: 2026-12-31.
 
-**Status: proposed. Nothing in this document is implemented.** It covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). Whether it is built on the Python line or on the Rust core is decided by [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line).
+**Status: proposed. Nothing in this document is on `main`.** The first delivery step (section 10) is written in draft PR #44 and not merged; paragraphs marked *PR #44* describe how it settles a rule. This document covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). The first step is a critical fix and goes to the Python line under R-7. Whether the rest is built there or on the Rust core is decided by [Amendment C](rearchitecture/specification.md#19-amendment-c--proposed-new-features-on-the-python-line).
 
 Keywords MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -41,6 +41,13 @@ steps:
 
 A step written as a plain sentence keeps its meaning (C-01). A sentence directly followed by `assert` blocks SHOULD be treated as if those asserts were its conditions, so that well-written existing tests become proven without edits.
 
+*PR #44* implements the second form, with these rules:
+
+- "Directly after" follows the order of the file: setup, steps, teardown. Checks prove only the one sentence right before them. Earlier sentences stay unproven.
+- Sentences in setup and teardown count. The built-in `close` is not a sentence.
+- A sentence whose check fails is shown as failed, although the model reported success. A sentence whose check ends in an error is shown as error.
+- The model's `success` counts only when it is true. Any other value fails the step.
+
 VER-04. Argus SHOULD propose conditions for a step that has none. The proposal MUST be derived from the wording of the step and the state before it runs, not from the run that is being judged. A proposal is shown for review and enters the test file only when the operator accepts it.
 
 VER-05. Where no check can express a condition, a test MAY ask for a judgement explicitly. A judgement MUST use a separate request that sees the observations and the condition, but not the acting model's reasoning or its claim of success. It MUST be able to answer "cannot tell", which counts as unproven. It is always labelled as judged, never as proven.
@@ -56,17 +63,34 @@ VER-07. The policy is configurable:
 
 New projects use `strict`. **Operator decision VD-1:** whether existing projects stay on `report` until they choose, or move to `strict` in the next minor version. Recommendation: `report` with a visible warning for one minor version, then `strict`. Moving earlier would turn existing green runs red without warning; never moving would leave the false pass in place.
 
-VER-08. The four ATES run outcomes stay as they are. The step classification, the policy in force and the source of each condition are new evidence fields. They follow the additive-field rule R-1: opt-in, version-gated, and defined in the ATES additive-fields amendment before any code writes them.
+VER-08. The four ATES run outcomes stay as they are. The step classification is worked out from existing evidence when a report is made. The policy in force, the time waited and the source of each condition are new evidence fields. They follow the additive-field rule R-1 and are defined in the [ATES additive-fields amendment](rearchitecture/ates-additive-fields.md), which has to be accepted before any code writes them. Until the reports show the counts, VER-02 is met only outside the evidence: with *PR #44* and the policy `report`, `junit.xml` still shows a plain pass.
 
-VER-09. Generated drafts and regressions follow DRF-01 and DRF-02. A draft with an unproven step stays a draft.
+VER-09. Generated drafts and regressions follow DRF-01 and DRF-02. A draft with an unproven step stays a draft. *PR #44* asks the model for a check after every sentence, but does not enforce this rule yet.
+
+VER-10. A condition that was already true before the step ran does not show that the step did anything. Argus MUST evaluate the attached checks once on the last observation before the step, without a new action (VER-06). A step whose conditions all held before is proven but marked "already true before the step", in every place that shows the result. The mark does not change the outcome. `process_running: true` after a sentence is the usual example. For FLT-01, such a step does not count as able to fail. Not in *PR #44*.
 
 ## 4. Checks
 
 CHK-01. A check MUST wait. It is evaluated repeatedly until it holds or its time limit ends (default 5 seconds, `within:` per check). A check for absence MUST hold for a short stable period, not only once. The time waited is recorded.
 
+```yaml
+- assert:
+    text_visible: "Saved"
+    within: 20
+```
+
+`within` is a number of seconds from 0 to 3600, and 0 looks once. A command that has ended and prints nothing new between two looks is not waited for. A check that is cut off by the run's budget or by Stop ends as `error`, not `fail`, because it did not get its own time (*PR #44*).
+
 CHK-02. New kinds, in this order: `text_absent`, `element_absent`, `element_state` (enabled, checked, value), `count`, pattern matching for text and output, `file_exists` and `file_contains` for declared project or Capsule workspace paths, then `screenshot_matches` with ignored regions.
 
-CHK-03. Before launch, Argus MUST reject a check that the selected adapter can never satisfy, and name the reason. Example: `element_exists` with an adapter that reads no elements, which is the Linux desktop adapter today.
+CHK-03. Before launch, Argus MUST reject a check that the selected adapter can never satisfy, and name the reason. Example: `element_exists` with an adapter that reads no elements, which is the Linux desktop adapter today. The same holds for a check that cannot decide anything:
+
+- a text check with no text;
+- `element_exists` without a name or type, or with a field that Argus does not know;
+- `process_running` with anything but true or false;
+- `exit_code_is` with anything but a whole number.
+
+Such a file still loads (C-01), and only running it is refused, with exit code 2 and before any evidence run exists (*PR #44*).
 
 CHK-04. A failed check reports what was expected, what was last seen and how long Argus waited.
 
@@ -133,7 +157,7 @@ ACC-04. The target for false passes among **proven** steps is zero on the benchm
 
 | Gate | Requirements | Mandatory check |
 |---|---|---|
-| V01 Verdict | VER-01, 02, 07 | The reproduction in section 1 does not pass under `strict`, and shows one unproven step under `report`. |
+| V01 Verdict | VER-01, 02, 07, 08, 10 | The reproduction in section 1 does not pass under `strict`, and shows one unproven step under `report`, also in the ATES reports. A step followed only by a check that already held is marked as such. |
 | V02 Existing tests | VER-03, C-01 | All golden test files load with the same meaning. A sentence followed by a passing assertion counts as proven. |
 | V03 Independence | VER-04, 05, 06 | A judgement that sees a false claim of success in the acting transcript cannot be created, because the transcript is not part of its input. Proposed conditions are identical whether the run passed or failed. |
 | V04 Waiting | CHK-01, 04 | A label that appears after one second passes; one that never appears fails after its limit; a message that flashes and disappears does not satisfy an absence check. |
@@ -145,12 +169,13 @@ ACC-04. The target for false passes among **proven** steps is zero on the benchm
 
 ## 10. Delivery order
 
-1. VER-01, 02, 03, 07 with CHK-01 and CHK-03.
-2. CHK-02, and proposed conditions (VER-04).
-3. SIG.
-4. UNT.
-5. FLT for the browser and for altered expected values, then inside Capsules.
-6. ACC, starting with the fixtures that the gates above already need.
+1. VER-01, 02, 03, 07 with CHK-01, 03 and 04 (*PR #44*).
+2. The counts in the ATES reports (Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md)), then VER-10. With these, ARG-14 is closed.
+3. CHK-02, and proposed conditions (VER-04).
+4. SIG.
+5. UNT.
+6. FLT for the browser and for altered expected values, then inside Capsules.
+7. ACC, starting with the fixtures that the gates above already need.
 
 ## 11. Relation to existing requirements
 

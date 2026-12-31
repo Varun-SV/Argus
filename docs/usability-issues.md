@@ -63,6 +63,8 @@ Found while checking the documents against `main` at `316be2a` for the [gap anal
 | ARG-05, exit classification for interactive sessions | Written, not merged: PR #38 and PR #41. Generated regressions still use `desktop-gui` |
 | ARG-13 | Written, not merged: PR #35 |
 | ARG-02 | In progress on the Capsule work started 2026-12-31 |
+| ARG-14 | Mostly written, not merged: draft PR #44. The ATES reports still show a plain pass under the policy `report`; that needs the [additive-fields amendment](rearchitecture/ates-additive-fields.md) |
+| ARG-15; ARG-16, refusal before launch | Written, not merged: draft PR #44 |
 | ARG-19 to ARG-23 | Fixed in the Capsule work started 2026-12-31, not merged. Five Hyper-V problems found by reading are also being fixed there and still need a real Windows PC: finding the host address, no DHCP on an Internal switch, not waiting for Sysprep, looking only once for the bootstrap disk, and start-up time limits that are too short |
 | Others | Open. PR #35 and code that is not yet on GitHub may cover parts of ARG-01 and ARG-10; to be checked when they are reviewed |
 

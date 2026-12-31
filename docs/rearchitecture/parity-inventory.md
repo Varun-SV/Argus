@@ -100,7 +100,8 @@ All of ATES v0.1 is kept, and **existing evidence written by the Python implemen
 - protected artifacts, collection, commitments;
 - transactional finalization, recovery policy, status;
 - manifests, packaging and verification;
-- derived reports, requirement traceability, approval/audit records.
+- derived reports, requirement traceability, approval/audit records. Stored reports keep their version and verify with it (RPT-04 of the [additive-fields amendment](ates-additive-fields.md)).
+- from draft PR #44, once merged: `verdicts.policy` in the configuration, `within` on a check, and `verdict`, `waited_s` and `verdict_policy` in `result.json`.
 
 ## 8. Execution environments, Capsules, provisioning
 
