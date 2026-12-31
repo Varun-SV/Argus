@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from argus.adapters.base import Observation
-from argus.engine.checks import unusable_reason, wait_for_check
+from argus.engine.checks import evaluate, unusable_reason, wait_for_check
 from argus.engine.runner import run_test
 from argus.engine.spec import DEFAULT_WITHIN_S, AssertStep, SpecError, parse_spec
 from argus.tokens import Budget
@@ -114,6 +114,43 @@ def test_a_check_cut_off_by_the_budget_decides_nothing(check_clock):
     assert check_clock.now < 2
 
 
+@pytest.mark.parametrize("ready_at, spent_at", [
+    (0.5, 0.5),   # both during the same pause
+    (0.5, 0.55),  # the condition holds first, but nobody looked before the end
+    (4.99, 4.9),  # just before the check's own limit
+])
+def test_a_condition_seen_after_the_budget_ended_is_no_pass(check_clock, ready_at, spent_at):
+    class EndsAt(Budget):
+        def exhausted(self):
+            return "stopped by you" if check_clock.now >= spent_at else None
+
+    result = run_test(parse_spec(SLOW), FakeProvider([]),
+                      ScreenAt(check_clock, ready_after(ready_at)), EndsAt())
+    assert result.status == "error"
+    assert result.steps[0].note == "check not finished: stopped by you"
+
+
+def test_the_budget_can_end_during_the_look_itself(check_clock):
+    class SlowScreen(ScreenAt):
+        def observe(self, include_screenshot=True):
+            check_clock.now += 1
+            return super().observe(include_screenshot)
+
+    class EndsAt(Budget):
+        def exhausted(self):
+            return "time budget reached (2s)" if check_clock.now >= 2 else None
+
+    outcome = wait_for_check(READY, SlowScreen(check_clock, ready_after(2)), EndsAt())
+    assert not outcome.ok and outcome.interrupted == "time budget reached (2s)"
+
+
+def test_a_long_wait_looks_less_and_less_often(check_clock):
+    adapter = ScreenAt(check_clock, ready_after(9999))
+    outcome = wait_for_check(AssertStep("text_visible", "Ready", within=600), adapter)
+    assert outcome.waited_s == pytest.approx(600)
+    assert len(adapter.looks) < 120
+
+
 # ----------------------------------------------------------- the test file ----
 
 
@@ -140,6 +177,21 @@ def test_an_unclear_limit_is_refused(text):
 
 
 # ------------------------------------------------- checks that check nothing ----
+
+
+def printed(stdout="", stderr=""):
+    return Observation(window_title="cli: save-report --name Saved", stdout=stdout, stderr=stderr,
+                       exit_code=0)
+
+
+@pytest.mark.parametrize("adapter, obs, found", [
+    ("cli", printed(), False),
+    ("cli", printed(stdout="Saved 3 rows"), True),
+    ("cli", printed(stderr="warning: saved"), True),
+    ("desktop-gui", printed(), True),  # there the title belongs to the application
+])
+def test_text_in_the_command_itself_is_not_text_it_printed(adapter, obs, found):
+    assert evaluate(AssertStep("text_visible", "Saved"), obs, adapter)[0] is found
 
 
 @pytest.mark.parametrize("text", [

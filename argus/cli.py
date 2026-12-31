@@ -12,7 +12,8 @@ from rich.console import Console
 from rich.table import Table
 
 from argus import __version__
-from argus.config import init_project, load_config
+from argus import config as _config
+from argus.config import init_project
 from argus.engine.results import RunResult, StepResult, load_runs
 from argus.engine.spec import SpecError, discover_tests, load_spec
 from argus.engine.verdicts import count_verdicts, describe_verdicts
@@ -30,6 +31,14 @@ _GLYPH = {"pass": "[green]✓[/green]", "fail": "[red]✗[/red]",
 @click.version_option(__version__, prog_name="argus")
 def main() -> None:
     """Argus — universal application testing driven by multimodal LLMs."""
+
+
+def load_config():
+    """The project's configuration; a setting that can't be used ends the command."""
+    try:
+        return _config.load_config()
+    except ValueError as exc:
+        _die(str(exc))
 
 
 # ---------------------------------------------------------------- init ----
@@ -170,8 +179,6 @@ def run(test: Optional[str], minutes: Optional[float], max_tokens: Optional[int]
         )
         if ks is not None:
             ks.close()
-        if result.error:
-            console.print(f"[orange3]✗ {result.error}[/orange3]")
         _save_result(result, cfg.project_dir)
         _print_summary(result)
         exit_code = max(exit_code, result.exit_code)
@@ -203,6 +210,8 @@ def _print_step(sr: StepResult) -> None:
 
 
 def _print_summary(result: RunResult) -> None:
+    if result.error:
+        console.print(f"[orange3]✗ {result.error}[/orange3]")
     tokens = result.tokens.get("total_tokens", 0)
     console.print(
         f"\n[green]{result.passed} passed[/green] · "

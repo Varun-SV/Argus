@@ -53,7 +53,7 @@
         "value": {
           "binding_path": "<PROJECT>/.argus/runs/RUN-34765ecacaf14128acb51334a3c81eb9/run.json",
           "evidence_manifest_bytes": {
-            "sha256": "sha256:9c56431af2dc13f81ae7655f724526274db7046c6a73981aaf3107abbc9e9396",
+            "sha256": "sha256:326f68f2ffe5db840dde1cae9d9981bbcc6109f0c882d672457d9d524b7fa905",
             "size": 977
           },
           "evidence_manifest_path": "<PROJECT>/.argus/runs/RUN-34765ecacaf14128acb51334a3c81eb9/manifests/manifest-0001.json",
@@ -63,7 +63,7 @@
             "effective_status": "failed",
             "evidence_revision": 1,
             "finalization_id": "FINAL-bfe4b4981b144c51a672789d014fad53",
-            "finalized_at": "2026-01-01T00:00:00.082000+00:00",
+            "finalized_at": "2026-01-01T00:00:00.083000+00:00",
             "revision": 1,
             "run_id": "RUN-34765ecacaf14128acb51334a3c81eb9",
             "status_policy_version": "ates-status-v1",

@@ -524,6 +524,9 @@ def load_config(
         verdicts_raw = {}
     if not isinstance(verdicts_raw, dict):
         raise ValueError("verdicts must be a mapping, for example verdicts: {policy: strict}")
+    unknown = sorted(str(key) for key in set(verdicts_raw) - {"policy"})
+    if unknown:  # a misspelled policy must not silently count as "not chosen"
+        raise ValueError(f"verdicts has no setting {', '.join(unknown)}; only policy is supported")
     verdict_policy = check_policy(verdicts_raw["policy"]) if "policy" in verdicts_raw else None
 
     kc_raw = raw.get("knowledge") or {}

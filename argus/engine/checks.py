@@ -15,8 +15,10 @@ from argus.adapters.base import Adapter, Observation
 from argus.engine.spec import DEFAULT_WITHIN_S, AssertStep
 from argus.tokens import Budget
 
-# Short at first, because most applications are nearly ready.
+# Short at first, because most applications are nearly ready. A long wait looks
+# less often, since every look is written to the evidence.
 _POLL_S = (0.1, 0.2, 0.3, 0.5)
+_POLL_SHARE = 0.05  # of the time waited so far
 _now = time.monotonic
 _sleep = time.sleep
 
@@ -31,10 +33,15 @@ _NO_OUTPUT = {
     "exit_code_is": "reads no exit code",
 }
 _NO_URL = {"url_contains": "reads no web address"}
+_CLI_NAMES = ("cli", "terminal", "shell")
+# On the command line the window title is the command itself, and a command that
+# ended normally still counts as running. Those checks keep their result, but they
+# hold whatever the command did, so they prove nothing.
+_NO_PROOF_ON_CLI = frozenset({"window_title_contains", "page_title_contains", "process_running"})
 # What an adapter's observations never contain, by the adapter names tests use.
 # An adapter that is not listed here is not restricted.
 _NEVER_OBSERVED = {
-    ("cli", "terminal", "shell"): {
+    _CLI_NAMES: {
         "element_exists": "reads no interface elements",
         "dialog_open": "reads no dialogs",
         **_NO_URL,
@@ -59,9 +66,23 @@ class CheckOutcome:
     interrupted: Optional[str] = None  # why waiting stopped before the check's own limit
 
 
-def evaluate(step: AssertStep, obs: Observation) -> tuple[bool, str]:
+def _is_cli(adapter_type: str) -> bool:
+    return str(adapter_type or "").lower().strip() in _CLI_NAMES
+
+
+def can_prove(step: AssertStep, adapter_type: str) -> bool:
+    """Whether this check, when it holds, says anything about what the target did."""
+    return not (_is_cli(adapter_type) and step.assertion in _NO_PROOF_ON_CLI)
+
+
+def evaluate(step: AssertStep, obs: Observation, adapter_type: str = "") -> tuple[bool, str]:
     """Evaluate one check against one observation: (holds, what was seen)."""
     needle = str(step.expected).lower()
+    if step.assertion == "text_visible" and _is_cli(adapter_type):
+        # Only what the command printed. Its title repeats the command, so a word in
+        # the command itself would be found even when nothing was printed.
+        ok = needle in (obs.stdout or "").lower() or needle in (obs.stderr or "").lower()
+        return ok, "text found" if ok else "text not found in the program output"
     if step.assertion == "text_visible":
         ok = obs.find_text(str(step.expected))
         return ok, "text found" if ok else f'text not found in window "{obs.window_title}"'
@@ -105,32 +126,33 @@ def wait_for_check(
 ) -> CheckOutcome:
     """Look until the check holds, its limit ends, or nothing can change any more.
 
-    The first and the last look take a screenshot; the ones between do not.
+    The first and the last look take a screenshot; the ones between do not. The
+    caller checks the budget before the first look. After it, a look counts only
+    while the budget lasts, so a run that was stopped or ran out of time while a
+    check waited can't pass because the condition came true a moment later.
     """
+    adapter_type = getattr(adapter, "type_name", "")
     within = DEFAULT_WITHIN_S if step.within is None else step.within
     started = _now()
-    looks = 0
     previous: Optional[Observation] = None
-    last_look = within <= 0
-    interrupted: Optional[str] = None
+    looks = 0
     while True:
-        obs = adapter.observe(include_screenshot=last_look or looks == 0)
-        looks += 1
-        ok, actual = evaluate(step, obs)
+        first = previous is None
+        interrupted = budget.exhausted() if budget and not first else None
+        last = bool(interrupted) or _now() - started >= within
+        obs = adapter.observe(include_screenshot=first or last)
+        ok, actual = evaluate(step, obs, adapter_type)
         waited = _now() - started
-        if ok or last_look:
-            return CheckOutcome(ok, actual, obs, waited, None if ok else interrupted)
-        if _finished(previous, obs):
-            return CheckOutcome(False, actual, obs, waited)
+        if budget and not first and not interrupted:
+            interrupted = budget.exhausted()  # it may have ended during the look
+        if interrupted:
+            return CheckOutcome(False, actual, obs, waited, interrupted)
+        if ok or last or _finished(previous, obs):
+            return CheckOutcome(ok, actual, obs, waited)
         previous = obs
-        remaining = within - waited
-        if remaining > 0 and budget:
-            interrupted = budget.exhausted()
-        if remaining <= 0 or interrupted:
-            last_look = True
-            continue
-        _sleep(min(_POLL_S[min(looks, len(_POLL_S)) - 1], remaining))
-        last_look = _now() - started >= within
+        looks += 1
+        pause = max(_POLL_S[min(looks, len(_POLL_S)) - 1], waited * _POLL_SHARE)
+        _sleep(max(0.0, min(pause, within - waited)))
 
 
 def _finished(previous: Optional[Observation], obs: Observation) -> bool:

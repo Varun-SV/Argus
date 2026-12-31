@@ -2,8 +2,8 @@
 
 The model that carries out a step also says whether it worked. That report is
 not proof, so a step that rests on it alone is *unproven*. A step is *proven*
-only when Argus itself evaluated the checks written directly after it and all
-of them held.
+only when Argus itself evaluated the checks written directly after it, all of
+them held, and at least one of them says something about what the target did.
 
 This module has no imports from the rest of Argus: configuration, the runner
 and every result view share it.
@@ -12,7 +12,7 @@ and every result view share it.
 from __future__ import annotations
 
 import re
-from typing import Iterable, Mapping, Optional, Sequence
+from typing import Callable, Iterable, Mapping, Optional, Sequence
 
 PROVEN = "proven"
 UNPROVEN = "unproven"
@@ -58,19 +58,24 @@ def checks_after(steps: Sequence, index: int) -> range:
     return range(index + 1, end)
 
 
-def classify_steps(steps: Sequence, results: Sequence) -> None:
+def classify_steps(steps: Sequence, results: Sequence,
+                   can_prove: Callable[[object], bool] = lambda check: True) -> None:
     """Set ``verdict`` on the result of every sentence that ran.
 
     ``results`` holds one result per step, in order, and may stop early.
+    ``can_prove`` tells which checks count as proof when they hold.
     """
     for index, result in enumerate(results):
         if is_model_step(steps[index]):
-            attached = [results[i].status if i < len(results) else "skipped"
-                        for i in checks_after(steps, index)]
-            result.verdict = _verdict(result.status, attached)
+            attached = checks_after(steps, index)
+            result.verdict = _verdict(
+                result.status,
+                [results[i].status if i < len(results) else "skipped" for i in attached],
+                any(can_prove(steps[i]) for i in attached),
+            )
 
 
-def _verdict(status: str, checks: Sequence[str]) -> Optional[str]:
+def _verdict(status: str, checks: Sequence[str], proof: bool) -> Optional[str]:
     if status == "fail":
         return FAILED
     if status == "error":
@@ -81,7 +86,7 @@ def _verdict(status: str, checks: Sequence[str]) -> Optional[str]:
         return ERROR
     if "fail" in checks:
         return FAILED
-    if checks and all(check == "pass" for check in checks):
+    if proof and all(check == "pass" for check in checks):
         return PROVEN
     return UNPROVEN
 
@@ -105,7 +110,7 @@ def unproven_note(counts: Mapping[str, int]) -> str:
         return ""
     total = sum(counts.values())
     return (f"{count} of {total} plain-language steps unproven: only the model says "
-            f"{'it' if count == 1 else 'they'} worked. Add an assert directly after each one.")
+            f"{'it' if count == 1 else 'they'} worked. Directly after each one, add an assert on what it should have changed.")
 
 
 def pass_warning(counts: Mapping[str, int], policy_chosen: bool) -> str:

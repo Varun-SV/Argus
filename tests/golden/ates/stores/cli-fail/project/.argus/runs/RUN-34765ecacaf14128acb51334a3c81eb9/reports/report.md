@@ -46,7 +46,7 @@
       "effective_status": "failed",
       "evidence_revision": 1,
       "finalization_id": "FINAL-bfe4b4981b144c51a672789d014fad53",
-      "finalized_at": "2026-01-01T00:00:00.082000+00:00",
+      "finalized_at": "2026-01-01T00:00:00.083000+00:00",
       "revision": 1,
       "run_id": "RUN-34765ecacaf14128acb51334a3c81eb9",
       "status_policy_version": "ates-status-v1",
@@ -95,7 +95,7 @@
       },
       {
         "attempt": 1,
-        "ended_at": "2026-01-01T00:00:00.075000+00:00",
+        "ended_at": "2026-01-01T00:00:00.076000+00:00",
         "retry_reason": null,
         "started_at": "2026-01-01T00:00:00.066000+00:00",
         "status": "failed",
@@ -561,7 +561,7 @@
       {
         "record": {
           "attempt": 1,
-          "ended_at": "2026-01-01T00:00:00.075000+00:00",
+          "ended_at": "2026-01-01T00:00:00.076000+00:00",
           "retry_reason": null,
           "started_at": "2026-01-01T00:00:00.066000+00:00",
           "status": "failed",
@@ -603,13 +603,13 @@
             "effective_status": "failed",
             "evidence_revision": 1,
             "finalization_id": "FINAL-bfe4b4981b144c51a672789d014fad53",
-            "manifest_digest": "sha256:9c56431af2dc13f81ae7655f724526274db7046c6a73981aaf3107abbc9e9396",
+            "manifest_digest": "sha256:326f68f2ffe5db840dde1cae9d9981bbcc6109f0c882d672457d9d524b7fa905",
             "revision": 1,
             "run_id": "RUN-34765ecacaf14128acb51334a3c81eb9"
           },
           "event_type": "finalization.bound",
           "ledger_version": "ates-audit-ledger-v1",
-          "occurred_at": "2026-01-01T00:00:00.082000+00:00",
+          "occurred_at": "2026-01-01T00:00:00.083000+00:00",
           "previous_record_digest": null
         }
       ],
@@ -682,43 +682,43 @@
       {
         "event_id": "EVT-9fc832ec415a4110b97bc62b5f9d1e18",
         "event_type": "ARTIFACT_SUPPRESSED",
-        "occurred_at": "2026-01-01T00:00:00.073000+00:00",
+        "occurred_at": "2026-01-01T00:00:00.074000+00:00",
         "sequence": 11
       },
       {
         "event_id": "EVT-1159be904b174998ae73da4f8c18b2aa",
         "event_type": "ASSERTION_EVALUATED",
-        "occurred_at": "2026-01-01T00:00:00.074000+00:00",
+        "occurred_at": "2026-01-01T00:00:00.075000+00:00",
         "sequence": 12
       },
       {
         "event_id": "EVT-5ac8a674aa6347c49a187f4af9179101",
         "event_type": "STEP_ATTEMPT_COMPLETED",
-        "occurred_at": "2026-01-01T00:00:00.076000+00:00",
+        "occurred_at": "2026-01-01T00:00:00.077000+00:00",
         "sequence": 13
       },
       {
         "event_id": "EVT-194e8772197d40a5aaaa86eca72d5e3d",
         "event_type": "TARGET_CLOSED",
-        "occurred_at": "2026-01-01T00:00:00.078000+00:00",
+        "occurred_at": "2026-01-01T00:00:00.079000+00:00",
         "sequence": 14
       },
       {
         "event_id": "EVT-be3df88f06474ee592669ab21347ef85",
         "event_type": "ENVIRONMENT_RELEASED",
-        "occurred_at": "2026-01-01T00:00:00.080000+00:00",
+        "occurred_at": "2026-01-01T00:00:00.081000+00:00",
         "sequence": 15
       },
       {
         "event_id": "EVT-e8231540e11d4d65932ba05c0252bf75",
         "event_type": "RUN_MARKED_INCOMPLETE",
-        "occurred_at": "2026-01-01T00:00:00.081000+00:00",
+        "occurred_at": "2026-01-01T00:00:00.082000+00:00",
         "sequence": 16
       },
       {
         "event_id": "EVT-4cdcb13ef7494702bdf9237593a7def2",
         "event_type": "RUN_COMPLETED",
-        "occurred_at": "2026-01-01T00:00:00.082000+00:00",
+        "occurred_at": "2026-01-01T00:00:00.083000+00:00",
         "sequence": 17
       }
     ]
@@ -737,7 +737,7 @@
           },
           {
             "path": "audit.jsonl",
-            "sha256": "sha256:fe750860902b3af41158b54ca98651bbaf1fe11cd0fd4d78e9088ae3e9aea64d",
+            "sha256": "sha256:5ca3391fea6be8b7053be30352c340c6765170391bd7b5996ffaaa28fee88503",
             "size_bytes": 574,
             "state": "present"
           }
@@ -745,7 +745,7 @@
         "snapshot_version": "ates-detached-ledger-snapshot-v1"
       },
       "evidence_manifest_path": "manifests/manifest-0001.json",
-      "evidence_manifest_sha256": "sha256:9c56431af2dc13f81ae7655f724526274db7046c6a73981aaf3107abbc9e9396",
+      "evidence_manifest_sha256": "sha256:326f68f2ffe5db840dde1cae9d9981bbcc6109f0c882d672457d9d524b7fa905",
       "evidence_revision": 1,
       "finalization_id": "FINAL-bfe4b4981b144c51a672789d014fad53",
       "run_id": "RUN-34765ecacaf14128acb51334a3c81eb9"

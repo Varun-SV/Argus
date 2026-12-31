@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Desktop menus support keyboard navigation and active windows wait for job cancellation/cleanup before closing
 - Desktop app no longer double-counts project token usage when several runs happen in one session
 - A plain-language step no longer passes as confirmed only because the model said so (false pass)
+- In a command-line test, `text_visible` no longer finds a word that is only in the command itself; it looks at what the command printed
+- `argus watch` shows why a run ended as an error, and a configuration value that can't be used is named in one line instead of a traceback
 - A model reply with `"success": "false"` in quotes is no longer read as success
 - Hybrid knowledge engine (`argus/knowledge/`) — persistent graph + vector store that accumulates learning across sessions
 - `LocalKnowledgeStore`: ChromaDB (vectors) + NetworkX (state graph), zero-config, disk-backed at `.argus/knowledge/`

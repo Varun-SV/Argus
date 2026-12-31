@@ -22,7 +22,7 @@ from argus.engine.ates_runtime import (
     AtesRuntimeRecorder,
     resolve_runtime_project_dir,
 )
-from argus.engine.checks import unusable_checks, wait_for_check
+from argus.engine.checks import can_prove, unusable_checks, wait_for_check
 from argus.engine.results import RunResult, StepResult
 from argus.engine.spec import AssertStep, NLStep, TestSpec
 from argus.engine.verdicts import check_policy, classify_steps, default_policy, unproven_note
@@ -432,6 +432,21 @@ def run_test(
                 f"artifact collection failed: {transfer_error}",
             )
 
+    def unproven_error() -> str:
+        """Why a run that did not fail still does not pass under ``strict``, or "".
+
+        It is recorded before anything that can close the target: an environment
+        that keeps failed runs decides at that moment whether to keep this one.
+        """
+        classify_steps(spec.steps, result.steps,
+                       lambda check: can_prove(check, getattr(adapter, "type_name", "")))
+        if failed or verdict_policy != "strict" or not result.unproven:
+            return ""
+        reason = "unproven: " + unproven_note(result.verdicts)
+        _record_environment_failure_reason(adapter, reason)
+        return reason
+
+    unproven = ""
     try:
         for index, step in enumerate(spec.steps):
             step_started = time.monotonic()
@@ -497,13 +512,14 @@ def run_test(
             elif step.text == "close" and step.kind == "teardown":
                 ates.begin_step(index, 1)
                 collect_once()
+                unproven = unproven_error()
                 try:
                     adapter.close()
                 except Exception as exc:
                     retention_error = _retention_failure(adapter)
                     if retention_error is None:
                         raise
-                    teardown_failed = not failed
+                    teardown_failed = not failed and not unproven
                     sr = StepResult(
                         index=index,
                         kind="teardown",
@@ -562,6 +578,7 @@ def run_test(
         result.error = f"execution failed: {execution_error}"
     finally:
         collect_once()
+        unproven = unproven_error()
         if _retention_failure(adapter) is None:
             try:
                 adapter.close()
@@ -574,7 +591,8 @@ def run_test(
     result.failure_capsule = _retained_failure(adapter)
     result.failure_capsule_error = _retention_failure(adapter)
     result.duration_s = time.monotonic() - started
-    classify_steps(spec.steps, result.steps)
+    if unproven:
+        result.error = f"{unproven}; {result.error}" if result.error else unproven
     if (
         execution_error is not None
         or cleanup_error is not None
@@ -584,9 +602,8 @@ def run_test(
         result.status = "error"
     elif failed:
         result.status = "fail"
-    elif verdict_policy == "strict" and result.unproven:
+    elif unproven:
         result.status = "error"
-        result.error = "unproven: " + unproven_note(result.verdicts)
     else:
         result.status = "pass"
     result.tokens = provider.tracker.snapshot()

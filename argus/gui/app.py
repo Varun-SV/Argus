@@ -1781,10 +1781,17 @@ def _run_card_status(data: dict) -> str:
     """Only a recorded user interruption can turn a run result into Stopped."""
     status = data["status"]
     steps = data.get("steps") or []
-    if (status != "fail" or data.get("error") or data.get("transfer_error") or
-            data.get("failure_capsule_error") or
+    stopped_check = "check not finished: stopped by you"
+    waiting = [step for step in steps
+               if step.get("status") == "error" and step.get("note") == stopped_check]
+    if waiting:  # Stop came while an assert was waiting, so the run ended as an error.
+        steps = [step for step in steps if step not in waiting]
+    if ((status != "fail" and not (status == "error" and waiting)) or
+            data.get("error") or data.get("transfer_error") or data.get("failure_capsule_error") or
             any(step.get("status") in ("fail", "error") for step in steps)):
         return status
+    if waiting:
+        return "stopped"
     for step in steps:
         note = step.get("note") or ""
         if (step.get("status") == "skipped" and note == "skipped: stopped by you"):

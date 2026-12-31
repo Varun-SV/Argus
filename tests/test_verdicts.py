@@ -90,6 +90,21 @@ def test_a_check_proves_only_the_sentence_right_before_it():
     assert result.status == "error"
 
 
+@pytest.mark.parametrize("checks, verdict", [
+    (["{process_running: true}"], "unproven"),
+    (["{window_title_contains: echo}"], "unproven"),
+    (["{process_running: true}", "{page_title_contains: cli}"], "unproven"),
+    (["{process_running: true}", "{stdout_contains: hello}"], "proven"),
+    (["{exit_code_is: 0}"], "proven"),
+])
+def test_a_check_that_holds_for_every_command_proves_nothing(tmp_path, checks, verdict):
+    asserts = "".join(f"  - assert: {check}\n" for check in checks)
+    result = run_test(parse_spec(UNCHECKED + asserts), FakeProvider([DONE]), create_adapter("cli"),
+                      project_dir=tmp_path, verdict_policy="report")
+    assert result.status == "pass"
+    assert result.steps[0].verdict == verdict
+
+
 def test_a_failed_check_fails_the_run_and_the_sentence_it_belongs_to():
     result = run_test(spec('"Type hello"', "assert: {text_visible: goodbye}"),
                       FakeProvider([TYPE_HELLO, DONE]), FakeAdapter(), verdict_policy="strict")
@@ -182,6 +197,7 @@ def test_the_warning_says_when_strict_starts_and_how_to_choose(
 
 @pytest.mark.parametrize("text", [
     "verdicts: {policy: lenient}", "verdicts: {policy: }", "verdicts: strict", "verdicts: [strict]",
+    "verdicts: {plicy: strict}", "verdicts: {policy: strict, extra: 1}",
 ])
 def test_an_unclear_policy_is_refused(tmp_path, text):
     write_config(tmp_path, text)
@@ -233,6 +249,21 @@ def test_command_line_shows_the_unproven_step_and_exits_2(cli_project):
     assert result.code == 2
     assert "unproven: 1 of 1 plain-language steps unproven" in result.text
     assert "0 proven · 1 unproven" in result.text
+
+
+def test_watch_says_why_a_run_ended_as_an_error(cli_project, tmp_path, monkeypatch, capsys):
+    import argus.cli as cli
+
+    cli_project("strict", "--version")
+    monkeypatch.chdir(tmp_path)
+    cli._run_all(None, load_config(), None, None)
+    assert "unproven: 1 of 1 plain-language steps unproven" in " ".join(capsys.readouterr().out.split())
+
+
+def test_command_line_names_a_setting_it_cannot_use(cli_project):
+    result = cli_project("lenient", "run")
+    assert result.code == 2
+    assert "verdicts.policy must be one of strict, report, got: 'lenient'" in result.text
 
 
 def test_command_line_warns_beside_a_reported_pass(cli_project):
