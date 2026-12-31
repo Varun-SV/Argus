@@ -153,3 +153,15 @@ def test_windows_powershell_gets_its_own_module_path(monkeypatch):
     assert provider._run_ps("'ok'") == "ok"
     assert "PATH" in {name.upper() for name in seen}
     assert "PSMODULEPATH" not in {name.upper() for name in seen}
+
+
+def test_every_stateful_rule_names_its_protocol(tmp_path):
+    rules = [
+        part for script in _collected_scripts(tmp_path) for part in script.split("; ")
+        if part.startswith("Add-VMNetworkAdapterExtendedAcl")
+    ]
+    assert [rule for rule in rules if "-Stateful $true" in rule and "-Protocol" not in rule] == []
+    allowed = [rule for rule in rules if "10.20.30.0/24" in rule]
+    assert {"TCP", "UDP"} == {word for rule in allowed for word in rule.split() if word in ("TCP", "UDP")}
+    weights = [rule.split("-Weight ")[1].split()[0] for rule in rules[: len(rules) // 2]]
+    assert len(weights) == len(set(weights)) + 1  # both final denials share the lowest weight

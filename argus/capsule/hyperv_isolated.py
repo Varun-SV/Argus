@@ -189,12 +189,14 @@ class IsolatedHyperVProvider(HyperVProvider):
 
         weight = 800
         for network in egress_allowlist:
-            commands.append(
-                "Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow "
-                f"-Direction Outbound -RemoteIPAddress {_ps_quote(network)} "
-                f"-Weight {weight} -Stateful $true"
-            )
-            weight -= 1
+            # Hyper-V rejects a stateful rule that names no protocol.
+            for protocol in ("TCP", "UDP"):
+                commands.append(
+                    "Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow "
+                    f"-Direction Outbound -RemoteIPAddress {_ps_quote(network)} "
+                    f"-Protocol {protocol} -Weight {weight} -Stateful $true"
+                )
+                weight -= 1
 
         commands.extend(
             [
