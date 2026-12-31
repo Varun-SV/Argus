@@ -276,7 +276,7 @@ def test_kept_capsule_reconnects_without_giving_its_user_the_new_credentials(bui
         with pytest.raises(AdapterError):
             old_client.health()
 
-        assert _run(environment, "cat marker || cat ~/marker") == "kept"
+        assert _run(environment, "sh -c 'cat ~/marker'") == "kept"
         loot = _run(environment, "sh -c 'sort ~/loot.txt | uniq -c | sort -rn | head -60'")
         print(loot)
         assert "round" in loot, "the attack never ran, so this proves nothing"
