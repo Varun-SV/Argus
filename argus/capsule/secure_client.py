@@ -19,7 +19,11 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from argus.capsule.files import validate_session_id
-from argus.capsule.guest import CapsuleGuestError, GuestAgentClient
+from argus.capsule.guest import (
+    CapsuleGuestError,
+    GuestAgentClient,
+    direct_guest_opener,
+)
 
 
 _PIN_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -97,9 +101,7 @@ class SecureGuestAgentClient(GuestAgentClient):
                         "Capsule TLS certificate pin must be a lowercase SHA-256 digest"
                     )
                 if opener is None:
-                    opener = urllib.request.build_opener(
-                        _PinnedHTTPSHandler(pin)
-                    ).open
+                    opener = direct_guest_opener(_PinnedHTTPSHandler(pin))
             else:
                 if ca_path is None or not ca_path.is_file():
                     raise CapsuleGuestError(
@@ -112,9 +114,9 @@ class SecureGuestAgentClient(GuestAgentClient):
                     )
                     context.check_hostname = False
                     context.verify_mode = ssl.CERT_REQUIRED
-                    opener = urllib.request.build_opener(
+                    opener = direct_guest_opener(
                         urllib.request.HTTPSHandler(context=context)
-                    ).open
+                    )
         elif scheme == "http":
             if not allow_insecure_http:
                 raise CapsuleGuestError(
