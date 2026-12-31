@@ -713,6 +713,53 @@ class FleetHeartbeatRegistry:
         finally:
             conn.close()
 
+    def prune_history(self, node_id: str, *, keep: int = 500) -> None:
+        """Drop old heartbeats and clock probes beyond the newest ``keep``.
+
+        Replay protection does not depend on the dropped rows: a repeated old
+        heartbeat still fails the per-boot sequence check, and a pruned probe
+        is unknown.
+        """
+        if not isinstance(keep, int) or isinstance(keep, bool) or keep < 1:
+            raise FleetHeartbeatError("heartbeat history must keep at least one row")
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                """
+                DELETE FROM fleet_heartbeats
+                 WHERE node_id=?1
+                   AND rowid NOT IN (
+                       SELECT rowid FROM fleet_heartbeats
+                        WHERE node_id=?1 ORDER BY rowid DESC LIMIT ?2)
+                   AND heartbeat_id NOT IN (
+                       SELECT heartbeat_id FROM fleet_node_latest_heartbeat)
+                """,
+                (node_id, keep),
+            )
+            stale_probes = """
+                SELECT probe_id FROM fleet_clock_probes
+                 WHERE node_id=?1
+                   AND rowid NOT IN (
+                       SELECT rowid FROM fleet_clock_probes
+                        WHERE node_id=?1 ORDER BY rowid DESC LIMIT ?2)
+                   AND probe_id NOT IN (SELECT probe_id FROM fleet_node_latest_clock)
+            """
+            conn.execute(
+                f"DELETE FROM fleet_clock_assessments WHERE probe_id IN ({stale_probes})",
+                (node_id, keep),
+            )
+            conn.execute(
+                f"DELETE FROM fleet_clock_probes WHERE probe_id IN ({stale_probes})",
+                (node_id, keep),
+            )
+            conn.commit()
+        except sqlite3.Error as exc:
+            conn.rollback()
+            raise FleetHeartbeatError("cannot prune Fleet heartbeat history") from exc
+        finally:
+            conn.close()
+
     def begin_clock_probe(
         self,
         node_id: str,

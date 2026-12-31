@@ -12,6 +12,12 @@ from argus.providers.base import LLMProvider, LLMResponse
 from argus.tokens import TokenTracker, Usage
 
 
+@pytest.fixture(autouse=True)
+def _no_fleet_by_default(tmp_path_factory, monkeypatch):
+    """Tests never touch the Fleet that this user's own PC may have joined."""
+    monkeypatch.setenv("ARGUS_FLEET_DIR", str(tmp_path_factory.getbasetemp() / "no-fleet"))
+
+
 class FakeProvider(LLMProvider):
     """Replays a scripted list of replies; counts fake tokens."""
 

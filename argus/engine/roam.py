@@ -8,6 +8,7 @@ from functools import wraps
 from argus.ates import RunStatus, recover_revision_one
 from argus.engine import roam_ates_impl as _impl
 from argus.engine.ates_runtime import resolve_runtime_project_dir
+from argus.engine.run_feed import run_feed
 _original_roam = _impl.roam
 _original_exit_code = _impl.roam_exit_code
 _ROAM_SIGNATURE = inspect.signature(_original_roam)
@@ -31,6 +32,14 @@ def _bound_arguments(args, kwargs):
 
 @wraps(_original_roam)
 def _finalizing_roam(*args, **kwargs):
+    with run_feed() as feed:
+        session = _roam_and_finalize(*args, **kwargs)
+        status = str(getattr(session, "execution_status", "") or "")
+        feed.outcome(status, error=getattr(session, "stopped_reason", "") if status == "error" else None)
+        return session
+
+
+def _roam_and_finalize(*args, **kwargs):
     session = _original_roam(*args, **kwargs)
     run_id = getattr(session, "ates_run_id", None)
     if not run_id:

@@ -8,6 +8,7 @@ from functools import wraps
 from argus.ates import RunStatus, recover_revision_one
 from argus.engine import runner_impl as _impl
 from argus.engine.ates_runtime import resolve_runtime_project_dir
+from argus.engine.run_feed import run_feed
 _original_run_test = _impl.run_test
 _RUN_TEST_SIGNATURE = inspect.signature(_original_run_test)
 
@@ -31,6 +32,13 @@ def _bound_arguments(args, kwargs):
 
 @wraps(_original_run_test)
 def _finalizing_run_test(*args, **kwargs):
+    with run_feed() as feed:
+        result = _run_and_finalize(*args, **kwargs)
+        feed.outcome(result.status, error=result.error, steps=result.steps)
+        return result
+
+
+def _run_and_finalize(*args, **kwargs):
     result = _original_run_test(*args, **kwargs)
     run_id = getattr(result, "ates_run_id", None)
     if not run_id:
