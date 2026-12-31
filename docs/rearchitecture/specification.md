@@ -451,10 +451,9 @@ R-9. The pull requests that were open on 2026-12-31 are treated like this:
 |---|---|
 | #44, #39 | Critical: they correct false or wrong verdicts (ARG-14, ARG-15; Windows consoles with an older encoding) |
 | #46 | Critical: a security fix. A Capsule guest could redirect Argus and receive its session token (part of ARG-21) |
-| #36 | Needed: without it no macOS package can be built from `main` |
+| #37 | Needed: it contains #36, without which no macOS package can be built from `main`, and the refresh of the Rust dependencies. Merge before P1 |
 | #38 with #41 | Stay an exception. The operator asked for interactive commands on the Python line earlier |
-| #37 | Rust dependencies. Merge before P1 |
-| #35 | Not critical. **Operator decision.** Recommendation: keep it as a reference for P5, because #43 proposes a new desktop design. Its macOS build fix is also in #36. ARG-13 then stays open on the Python line |
+| #35 | Not critical. **Operator decision.** Recommendation: keep it as a reference for P5, because #43 proposes a new desktop design. Its macOS build fix is also in #37. ARG-13 then stays open on the Python line |
 | #45 | A working model of the view of several PCs, and the reference for P7a. Not merged |
 | #43 | A design for P5. It differs from E-1, so it needs an operator decision before P5 |
 

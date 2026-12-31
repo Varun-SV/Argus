@@ -61,7 +61,7 @@ VER-07. The policy is configurable:
 | `strict` | The run does not pass. It ends as `error`, exit code 2, with the reason "unproven". |
 | `report` | The outcome is unchanged, and the summary says "passed, N of M steps unproven". |
 
-New projects use `strict`. **Operator decision VD-1:** whether existing projects stay on `report` until they choose, or move to `strict` in the next minor version. Recommendation: `report` with a visible warning for one minor version, then `strict`. Moving earlier would turn existing green runs red without warning; never moving would leave the false pass in place.
+New projects use `strict`. **Operator decision VD-1 (2026-12-31): warn first.** Existing projects without `verdicts.policy` run as `report`, with a visible count of unproven steps, for one minor version. In the next minor version they move to `strict`. A project can choose either policy at any time. The release notes of both versions MUST say so.
 
 VER-08. The four ATES run outcomes stay as they are. The step classification is worked out from existing evidence when a report is made. The policy in force, the time waited and the source of each condition are new evidence fields. They follow the additive-field rule R-1 and are defined in the [ATES additive-fields amendment](rearchitecture/ates-additive-fields.md), which has to be accepted before any code writes them. Until the reports show the counts, VER-02 is met only outside the evidence: with *PR #44* and the policy `report`, `junit.xml` still shows a plain pass.
 

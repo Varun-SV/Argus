@@ -17,7 +17,7 @@ The working title "PR #24" below is not pull request #24 on GitHub, which is the
 
 The operator decided on 2026-12-31: Rust first ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)). The phase of every gap is in [§19.4](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to); the reasons for the ranking are in the [gap analysis](gap-analysis.md#6-order-of-work).
 
-1. **On the Python line, now:** the critical fixes. A pass that is confirmed and checks that wait (PR #44), the step counts in the evidence reports, the limit on what the model may do (ARG-18), the Capsule security fix (#46), and the waiting pull requests #36, #39 and #38 with #41.
+1. **On the Python line, now:** the critical fixes. A pass that is confirmed and checks that wait (PR #44), the step counts in the evidence reports, the limit on what the model may do (ARG-18), the Capsule security fix (#46), and the waiting pull requests #37 (which contains #36), #39 and #38 with #41.
 2. **P1 Core**, once the P0 gate is closed or the operator accepts its open point.
 3. **P2 Evidence**, reading half first.
 4. **P7a, the view of several PCs**, beside P3 Adapters and the rest of P2, which includes signed results.
