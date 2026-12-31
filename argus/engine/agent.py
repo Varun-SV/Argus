@@ -73,7 +73,8 @@ def build_action_schema(
             else:
                 lines.append('  {"action":"type","text":"...","why":"..."}')
         elif kind == "key":
-            lines.append('  {"action":"key","keys":"ctrl+s","why":"..."}')
+            for example in spec.get("keys") or ["ctrl+s"]:
+                lines.append(f'  {{"action":"key","keys":"{example}","why":"..."}}')
         elif kind == "scroll":
             lines.append(
                 '  {"action":"scroll","direction":"down","amount":3,"why":"..."}'
@@ -88,6 +89,8 @@ def build_action_schema(
             )
         elif kind == "wait":
             lines.append('  {"action":"wait","seconds":1,"why":"..."}')
+            if spec.get("until"):
+                lines.append('  {"action":"wait","seconds":1,"until":"...","why":"..."}')
         elif kind == "done":
             lines.append('  {"action":"done","success":true|false,"note":"..."}')
 
@@ -183,6 +186,30 @@ def extract_actions(reply: str) -> List[dict]:
     raise AgentParseError(f"unbalanced JSON in model reply: {reply[:200]!r}")
 
 
+_TERMINAL_STDOUT_CHARS = 3000
+_TERMINAL_STDERR_CHARS = 1500
+
+
+def _tail(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return f"[... {len(text) - limit} earlier characters omitted ...]\n" + text[-limit:]
+
+
+def _terminal_text(obs: Observation) -> str:
+    """Bounded terminal section for CLI observations (empty for GUI/browser)."""
+    if obs.stdout is None and obs.stderr is None and obs.exit_code is None:
+        return ""
+    lines = ["TERMINAL OUTPUT (most recent):"]
+    lines.append("stdout:")
+    lines.append(_tail(obs.stdout or "", _TERMINAL_STDOUT_CHARS) or "(empty)")
+    lines.append("stderr:")
+    lines.append(_tail(obs.stderr or "", _TERMINAL_STDERR_CHARS) or "(empty)")
+    if obs.exit_code is not None:
+        lines.append(f"exit code: {obs.exit_code}")
+    return "\n".join(lines)
+
+
 def observation_prompt(
     obs: Observation,
     goal: str,
@@ -205,6 +232,10 @@ def observation_prompt(
     parts.append("UI TREE (element_id, type, name, rect):")
     parts.append(obs.tree_text())
     parts.append("")
+    terminal = _terminal_text(obs)
+    if terminal:
+        parts.append(terminal)
+        parts.append("")
 
     if action_schema is not None:
         schema = action_schema
