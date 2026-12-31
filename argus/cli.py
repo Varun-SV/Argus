@@ -15,6 +15,13 @@ from argus import __version__
 from argus.config import init_project, load_config
 from argus.engine.results import RunResult, StepResult, load_runs
 from argus.engine.spec import SpecError, discover_tests, load_spec
+from argus.engine.verdicts import (
+    checks_after,
+    count_verdicts,
+    describe_verdicts,
+    is_model_step,
+    unproven_note,
+)
 from argus.providers.base import ProviderError
 from argus.secrets import ArgusSecretStore, SecretStoreError
 from argus.tokens import TokenTracker
@@ -137,6 +144,8 @@ def run(test: Optional[str], minutes: Optional[float], max_tokens: Optional[int]
                 kind = step.kind
                 text = step.describe() if isinstance(step, AssertStep) else step.text
                 console.print(f"  {i+1}. [{kind}] {text}")
+                if is_model_step(step) and not checks_after(spec.steps, i):
+                    console.print("     [yellow]unproven: no assert directly after this step[/yellow]")
             continue
 
         from argus.adapters import AdapterError, create_adapter
@@ -165,6 +174,7 @@ def run(test: Optional[str], minutes: Optional[float], max_tokens: Optional[int]
             knowledge_store=ks,
             shots_dir=shots_dir,
             project_dir=cfg.project_dir,
+            verdict_policy=cfg.verdict_policy,
         )
         if ks is not None:
             ks.close()
@@ -208,6 +218,10 @@ def _print_summary(result: RunResult) -> None:
         f"[dim]{result.skipped} skipped[/dim] · {result.duration_s:.1f}s · "
         f"{tokens} tokens · exit {result.exit_code}"
     )
+    if result.verdicts:
+        console.print(f"[dim]plain-language steps:[/dim] {describe_verdicts(result.verdicts)}")
+    if result.unproven and result.status == "pass":
+        console.print(f"[yellow]![/yellow] passed, but {unproven_note(result.verdicts)}")
 
 
 def _resolve_tests(test: Optional[str], project_dir: Path) -> list:
@@ -379,6 +393,7 @@ def _run_all(test: Optional[str], cfg, minutes, max_tokens) -> None:
             spec, provider, adapter, budget, on_step=_print_step,
             warn=lambda m: console.print(f"[yellow]![/yellow] {m}"),
             project_dir=cfg.project_dir,
+            verdict_policy=cfg.verdict_policy,
         )
         _save_result(result, cfg.project_dir)
         _print_summary(result)
@@ -503,6 +518,7 @@ def report(limit: int) -> None:
     table.add_column("test")
     table.add_column("status")
     table.add_column("steps", justify="right")
+    table.add_column("unproven", justify="right")
     table.add_column("duration", justify="right")
     table.add_column("tokens", justify="right")
     table.add_column("provider")
@@ -515,6 +531,7 @@ def report(limit: int) -> None:
             r.get("test_file", "?"),
             f"[{color}]{status}[/{color}]",
             f"{passed}/{len(steps)}",
+            str(count_verdicts(steps).get("unproven", "–")),
             f"{r.get('duration_s', 0):.1f}s",
             str(r.get("tokens", {}).get("total_tokens", 0)),
             r.get("provider", "?"),

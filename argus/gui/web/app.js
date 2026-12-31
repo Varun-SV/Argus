@@ -703,7 +703,7 @@ const RENDER = {
     h("div", { class: "table-row th" }, h("span", { text: "Test" }), h("span", { text: "Status" }), h("span", { text: "Steps" }), h("span", { text: "Time" }), h("span", { class: "r", text: "Tokens" })),
     m.rows.map((r) => h("div", { class: "table-row" },
       h("span", { text: r.test, title: r.provider }),
-      h("span", { class: "st-" + (["pass", "fail", "error"].includes(r.status) ? r.status : "other"), text: STATUS_LABEL[r.status] || r.status }),
+      h("span", { class: "st-" + (["pass", "fail", "error"].includes(r.status) ? r.status : "other"), text: r.status === "pass" && r.unproven ? `Passed · ${r.unproven} unproven` : STATUS_LABEL[r.status] || r.status }),
       h("span", { class: "muted", text: r.steps }), h("span", { class: "muted", text: r.duration + "s" }),
       h("span", { class: "muted r", text: fmt(r.tokens) })))),
   knowledge: (m) => {
@@ -760,6 +760,8 @@ function renderRun(m) {
   const planned = r.planned || [];
   const rows = [];
   const total = Math.max(planned.length, r.steps.length);
+  // Known only when the run ends: the checks after a sentence decide it.
+  const judged = (i) => ((res.steps || [])[i] || {}).verdict;
   for (let i = 0; i < total; i++) {
     const sr = r.steps[i];
     let st, text;
@@ -780,21 +782,25 @@ function renderRun(m) {
         sr.actual ? h("div", { class: "act", text: "actual    " + sr.actual }) : null,
         sr.note ? h("div", { class: "note", text: sr.note }) : null) : null,
       sr && sr.status === "skipped" && sr.note ? h("div", { class: "step-subs" }, h("div", { text: sr.note })) : null,
+      judged(i) === "unproven" ? h("div", { class: "step-subs" }, h("div", { text: "unproven: no check confirmed this step" })) : null,
       sr && sr.flaky ? h("div", { class: "step-subs" }, h("div", { text: "passed on retry" })) : null));
   }
   const steps = res.steps || r.steps;
+  const verdicts = ["proven", "unproven"].map((v) => [v, steps.filter((s) => s.verdict === v).length]);
+  const unproven = verdicts[1][1];
   const passed = steps.filter((s) => s.status === "pass").length;
   const failedN = steps.filter((s) => s.status === "fail" || s.status === "error").length;
   const skipped = steps.filter((s) => s.status === "skipped").length + Math.max(0, planned.length - steps.length);
   const tokens = (res.tokens || {}).total_tokens || 0;
   const exit = r.status === "pass" ? 0 : r.status === "error" ? 2 : 1;
-  const summary = `${passed} passed · ${failedN} failed · ${skipped} skipped · ${(res.duration_s || 0).toFixed(1)}s · ${fmt(tokens)} tokens · exit ${exit}`;
+  const confirmed = verdicts.some(([, n]) => n) ? verdicts.map(([v, n]) => `${n} ${v} · `).join("") : "";
+  const summary = `${passed} passed · ${failedN} failed · ${skipped} skipped · ${confirmed}${(res.duration_s || 0).toFixed(1)}s · ${fmt(tokens)} tokens · exit ${exit}`;
   const progress = planned.length ? Math.round(100 * Math.min(r.steps.length, planned.length) / planned.length) : 0;
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, iconEl("flask", "icon-tile"),
       h("span", { class: "head-text" }, h("b", { text: r.file }),
         h("span", { text: `${adapterShort(r.adapter)} · ${m.meta.env_label} · ${m.meta.provider}` })),
-      h("span", { class: "badge " + r.status, text: STATUS_LABEL[r.status] || r.status })),
+      h("span", { class: "badge " + r.status, text: r.status === "pass" && unproven ? `Passed · ${unproven} unproven` : STATUS_LABEL[r.status] || r.status })),
     r.status === "running" ? h("div", { class: "progress" }, h("div", { style: { width: progress + "%" } })) : null,
     rows.length ? h("div", { class: "steps" }, rows) : null,
     h("div", { class: "card-foot" },

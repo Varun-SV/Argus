@@ -30,6 +30,7 @@ from argus import __version__
 from argus.config import ArgusConfig, _env_bool, init_project, load_config
 from argus.engine.results import load_runs, run_history_paths, valid_run_history
 from argus.engine.spec import AssertStep, SpecError, discover_tests, load_spec, parse_spec
+from argus.engine.verdicts import count_verdicts, unproven_note
 from argus.gui import assistant
 from argus.gui.state import ProjectLease, ProjectInUse, gui_state_root, project_identity
 from argus.providers.base import ProviderError
@@ -729,6 +730,7 @@ class ArgusAPI:
                 warn=lambda msg: run["notes"].append(msg),
                 knowledge_store=ks,
                 project_dir=cfg.project_dir,
+                verdict_policy=cfg.verdict_policy,
             )
             if isinstance(getattr(provider, "_vision", None), bool):
                 self._job_vision[job["id"]] = provider._vision
@@ -1481,6 +1483,7 @@ class ArgusAPI:
                 "id": "history:" + hid,
                 "test": r.get("test_file", "?"), "status": r.get("status", "?"),
                 "steps": f"{sum(1 for s in steps if s.get('status') == 'pass')}/{len(steps)}",
+                "unproven": count_verdicts(steps).get("unproven", 0),
                 "duration": round(float(r.get("duration_s") or 0), 1),
                 "tokens": (r.get("tokens") or {}).get("total_tokens", 0),
                 "provider": r.get("provider", ""), "started_at": r.get("started_at"),
@@ -1647,6 +1650,9 @@ def _run_notes(data: dict) -> List[str]:
         notes.append(f"Transfer error: {data['transfer_error']}")
     if data.get("error"):
         notes.append(data["error"])
+    counts = count_verdicts(data.get("steps") or [])
+    if data.get("status") == "pass" and unproven_note(counts):
+        notes.append(unproven_note(counts))
     return notes
 
 
@@ -1721,7 +1727,7 @@ def _reserve_roam_dir(cfg: ArgusConfig) -> Path:
 
 def _restored_result(card_result: dict) -> dict:
     """The fields of a card's saved run result that an explanation uses, nothing else."""
-    steps = [dict((k, st.get(k)) for k in ("index", "kind", "text", "status", "expected",
+    steps = [dict((k, st.get(k)) for k in ("index", "kind", "text", "status", "verdict", "expected",
                                            "actual", "note", "actions"))
              for st in (card_result.get("steps") or [])[:200] if isinstance(st, dict)]
     out = {k: card_result.get(k) for k in ("test_file", "status", "error", "environment_type")}

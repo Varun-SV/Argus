@@ -21,8 +21,10 @@ from argus.engine.ates_runtime import (
     AtesRuntimeRecorder,
     resolve_runtime_project_dir,
 )
+from argus.engine.checks import unusable_checks, wait_for_check
 from argus.engine.results import RunResult, StepResult
 from argus.engine.spec import AssertStep, NLStep, TestSpec
+from argus.engine.verdicts import DEFAULT_POLICY, check_policy, classify_steps, unproven_note
 from argus.providers.base import LLMProvider, ProviderError
 from argus.tokens import Budget
 
@@ -71,65 +73,27 @@ def check_assertion(
     state_id: str = "",
     target: str = "",
     session_id: str = "",
+    budget: Optional[Budget] = None,
 ) -> StepResult:
-    obs = adapter.observe(include_screenshot=True)
+    outcome = wait_for_check(step, adapter, budget)
+    ok = outcome.ok
     result = StepResult(index=0, kind="assert", text=step.describe())
     result.expected = step.describe()
-
-    ok = False
-    actual = ""
-    if step.assertion == "text_visible":
-        ok = obs.find_text(str(step.expected))
-        actual = "text found" if ok else f'text not found in window "{obs.window_title}"'
-    elif step.assertion == "window_title_contains":
-        ok = str(step.expected).lower() in obs.window_title.lower()
-        actual = f'window title is "{obs.window_title}"'
-    elif step.assertion == "element_exists":
-        want = step.expected if isinstance(step.expected, dict) else {"name": step.expected}
-        name = str(want.get("name", "")).lower()
-        ctype = str(want.get("control_type", "")).lower()
-        ok = any(
-            (not name or name in el.name.lower())
-            and (not ctype or ctype == el.control_type.lower())
-            for el in obs.elements
-        )
-        actual = "element found" if ok else "no matching element in UI tree"
-    elif step.assertion == "process_running":
-        ok = obs.process_alive == bool(step.expected)
-        actual = "process alive" if obs.process_alive else (obs.error or "process exited")
-    elif step.assertion == "dialog_open":
-        needle = str(step.expected).lower()
-        ok = any(needle in d.lower() for d in obs.dialogs)
-        actual = f"open dialogs: {', '.join(obs.dialogs) or 'none'}"
-    elif step.assertion == "stdout_contains":
-        needle = str(step.expected).lower()
-        stdout = (obs.stdout or "").lower()
-        ok = needle in stdout
-        actual = f"stdout: {(obs.stdout or '').strip()[:120]!r}"
-    elif step.assertion == "stderr_contains":
-        needle = str(step.expected).lower()
-        stderr = (obs.stderr or "").lower()
-        ok = needle in stderr
-        actual = f"stderr: {(obs.stderr or '').strip()[:120]!r}"
-    elif step.assertion == "exit_code_is":
-        expected_code = int(step.expected)
-        ok = obs.exit_code == expected_code
-        actual = f"exit code: {obs.exit_code}"
-    elif step.assertion == "url_contains":
-        needle = str(step.expected).lower()
-        url = (obs.url or "").lower()
-        ok = needle in url
-        actual = f"url: {obs.url!r}"
-    elif step.assertion == "page_title_contains":
-        needle = str(step.expected).lower()
-        ok = needle in obs.window_title.lower()
-        actual = f'page title: "{obs.window_title}"'
-
-    result.status = "pass" if ok else "fail"
-    result.actual = actual
+    result.actual = outcome.actual
+    result.waited_s = round(outcome.waited_s, 2)
+    if ok:
+        result.status = "pass"
+    elif outcome.interrupted:
+        # The check was cut off before its own limit, so it decided nothing.
+        result.status = "error"
+        result.note = f"check not finished: {outcome.interrupted}"
+    else:
+        result.status = "fail"
+        if result.waited_s:
+            result.actual += f" (waited {outcome.waited_s:.1f}s)"
 
     if not ok:
-        _capture_failure_bytes(adapter, obs.screenshot_png)
+        _capture_failure_bytes(adapter, outcome.observation.screenshot_png)
 
     if knowledge_store is not None and not ok and state_id:
         try:
@@ -271,15 +235,18 @@ def run_test(
     project_dir: Optional[Path] = None,
     privacy_policy: Optional[EvidencePrivacyPolicy] = None,
     artifact_policy: Optional[ArtifactCapturePolicy] = None,
+    verdict_policy: str = DEFAULT_POLICY,
 ) -> RunResult:
     # ``shots_dir`` remains in the public API for compatibility, but normal
     # ATES runtime no longer writes raw screenshots into that legacy directory.
     _ = shots_dir
+    verdict_policy = check_policy(verdict_policy)
     result = RunResult(
         test_name=spec.name,
         test_file=spec.file_name,
         adapter=spec.adapter,
         provider=provider.describe(),
+        verdict_policy=verdict_policy,
         **_execution_fields(adapter),
     )
     if project_dir is not None:
@@ -291,6 +258,14 @@ def run_test(
             result.status = "error"
             result.error = f"Could not reserve this run's place in run history ({exc}); the test was not run."
             return result
+    unusable = unusable_checks(spec.steps, getattr(adapter, "type_name", ""))
+    if unusable:
+        # Nothing is launched: a check that cannot tell right from wrong would only
+        # look like proof, or fail whatever the application does.
+        result.status = "error"
+        result.error = "this test has a check that can't work: " + "; ".join(unusable)
+        result.tokens = provider.tracker.snapshot()
+        return result
     started = time.monotonic()
     session_id = str(_uuid.uuid4())[:8]
     target = spec.launch or spec.name
@@ -506,6 +481,7 @@ def run_test(
                     state_id="",
                     target=target,
                     session_id=session_id,
+                    budget=budget,
                 )
                 sr.index = index
                 ates.record_assertion(
@@ -595,6 +571,7 @@ def run_test(
     result.failure_capsule = _retained_failure(adapter)
     result.failure_capsule_error = _retention_failure(adapter)
     result.duration_s = time.monotonic() - started
+    classify_steps(spec.steps, result.steps)
     if (
         execution_error is not None
         or cleanup_error is not None
@@ -604,6 +581,9 @@ def run_test(
         result.status = "error"
     elif failed:
         result.status = "fail"
+    elif verdict_policy == "strict" and result.unproven:
+        result.status = "error"
+        result.error = "unproven: " + unproven_note(result.verdicts)
     else:
         result.status = "pass"
     result.tokens = provider.tracker.snapshot()
@@ -784,7 +764,9 @@ def _run_nl_step(
             _attach_screenshot(sr, adapter, index)
             return sr
         if turn.action.get("action") == "done":
-            sr.status = "pass" if turn.action.get("success") else "fail"
+            # Some models quote the value, and any non-empty text would count as true.
+            success = str(turn.action.get("success")).strip().lower() == "true"
+            sr.status = "pass" if success else "fail"
             sr.note = str(turn.action.get("note", ""))
             sr.actions = history
             if sr.status != "pass":

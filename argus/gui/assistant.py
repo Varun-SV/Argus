@@ -1584,7 +1584,8 @@ desktop-gui: text_visible, window_title_contains, element_exists {name, control_
 browser: url_contains, page_title_contains, text_visible
 cli: exit_code_is, stdout_contains, stderr_contains
 
-Rules: keep 2-8 steps; assert the outcome the user cares about; use placeholders like
+Rules: keep 2-8 steps; put at least one assert directly after every natural-language step,
+showing that it worked; assert the outcome the user cares about; use placeholders like
 "[EXPECTED TEXT]" for facts you don't know; never add staging or collect sections."""
 
 
@@ -1662,7 +1663,8 @@ _EXPLAIN_SYSTEM = """You explain Argus test failures to a developer.
 Given one run result as JSON, say in plain prose (at most 120 words, no markdown):
 which step failed, what was expected versus what happened, whether it looks like a
 product bug, a flaky environment or a problem in the test itself, and one concrete next step.
-Assertions are deterministic: never claim the model judged them."""
+Assertions are deterministic: never claim the model judged them. A step whose verdict is
+"unproven" was only reported as done by the model; the next step is then to add an assert after it."""
 
 
 def explain_failure(provider, result: Mapping) -> str:
@@ -1672,7 +1674,8 @@ def explain_failure(provider, result: Mapping) -> str:
         "error": result.get("error"),
         "environment": result.get("environment_type"),
         "steps": [
-            {k: s.get(k) for k in ("index", "kind", "text", "status", "expected", "actual", "note", "actions")}
+            {k: s.get(k) for k in ("index", "kind", "text", "status", "verdict", "expected", "actual",
+                                   "note", "actions")}
             for s in result.get("steps", [])
         ],
     }

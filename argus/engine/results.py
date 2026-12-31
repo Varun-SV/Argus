@@ -17,6 +17,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
+from argus.engine.verdicts import UNPROVEN, count_verdicts, describe_verdicts, unproven_note
+
 STATUSES = ("pass", "fail", "error", "running", "skipped")
 _storage_order_lock = threading.Lock()
 _last_storage_order = 0
@@ -205,6 +207,10 @@ class StepResult:
     note: Optional[str] = None
     flaky: bool = False
     screenshot_path: Optional[str] = None
+    # How a sentence was confirmed (argus.engine.verdicts); None for checks and for
+    # sentences that never ran.
+    verdict: Optional[str] = None
+    waited_s: Optional[float] = None  # how long a check waited for its condition
 
 
 @dataclass
@@ -227,6 +233,7 @@ class RunResult:
     transfer_error: Optional[str] = None
     failure_capsule: Optional[dict] = None
     failure_capsule_error: Optional[dict] = None
+    verdict_policy: Optional[str] = None
 
     def __post_init__(self):
         # Storage identity is private: it is not an ATES/Capsule identifier or
@@ -268,6 +275,14 @@ class RunResult:
     @property
     def skipped(self) -> int:
         return sum(1 for s in self.steps if s.status == "skipped")
+
+    @property
+    def verdicts(self) -> dict:
+        return count_verdicts(vars(step) for step in self.steps)
+
+    @property
+    def unproven(self) -> int:
+        return self.verdicts.get(UNPROVEN, 0)
 
     @property
     def exit_code(self) -> int:
@@ -372,6 +387,7 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
         f"- **Duration:** {result.duration_s:.1f}s",
         f"- **Tokens:** {result.tokens.get('total_tokens', 0)} "
         f"({result.tokens.get('calls', 0)} LLM calls)",
+        f"- **Plain-language steps:** {describe_verdicts(result.verdicts) or 'none'}",
         f"- **Staged files:** {len(result.staged_files)}",
         f"- **Collected artifacts:** {len(result.artifacts)}",
     ]
@@ -388,16 +404,18 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
             f"- **Recovery VM:** `{result.failure_capsule_error.get('vm_name', 'unknown')}`",
             f"- **Recovery storage:** `{result.failure_capsule_error.get('root_dir', 'unknown')}`",
         ]
+    if result.unproven and result.status == "pass":
+        lines += ["", f"> {unproven_note(result.verdicts)}"]
     lines += [
         "",
-        "| # | Step | Kind | Status | Duration |",
-        "|---|------|------|--------|----------|",
+        "| # | Step | Kind | Status | Confirmed | Duration |",
+        "|---|------|------|--------|-----------|----------|",
     ]
     for sr in result.steps:
         status_icon = {"pass": "✅", "fail": "❌", "error": "💥", "skipped": "⏭"}.get(sr.status, sr.status)
         lines.append(
             f"| {sr.index + 1} | {sr.text[:60]} | {sr.kind} "
-            f"| {status_icon} {sr.status} | {sr.duration_s:.1f}s |"
+            f"| {status_icon} {sr.status} | {sr.verdict or ''} | {sr.duration_s:.1f}s |"
         )
     lines.append("")
 
@@ -457,6 +475,8 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
         lines += [f"### Step {sr.index + 1}: {sr.text}", ""]
         lines.append(f"**Status:** {status_icon} `{sr.status}`  ")
         lines.append(f"**Kind:** {sr.kind}  ")
+        if sr.verdict:
+            lines.append(f"**Confirmed:** {sr.verdict}  ")
         lines.append(f"**Duration:** {sr.duration_s:.1f}s")
         if sr.expected:
             lines.append(f"  \n**Expected:** {sr.expected}")

@@ -232,6 +232,8 @@ steps:
   - assert:
       url_contains: "example.com"
   - "Click the first link"
+  - assert:
+      url_contains: "iana.org"
 
 teardown:
   - close
@@ -254,7 +256,35 @@ steps:
 
 Supported assertions include `text_visible`, `window_title_contains`, `element_exists`, `process_running`, `dialog_open`, `stdout_contains`, `stderr_contains`, `exit_code_is`, `url_contains`, and `page_title_contains`.
 
-**Exit codes:** `0` all pass · `1` failure · `2` error/crash
+### What a pass means
+
+The model that carries out a sentence also says whether it worked. Argus does not take its word for it:
+
+- **Proven:** one or more asserts directly after the sentence, and all of them held.
+- **Unproven:** nothing but the model's own report says the sentence worked.
+
+`verdicts.policy` in `.argus/config.yaml` decides what an unproven sentence does to the run:
+
+| Policy | A run with an unproven sentence |
+|---|---|
+| `strict` | Does not pass. It ends as an error, exit code 2, and says how many sentences are unproven. New projects start with this. |
+| `report` | Can still pass, and the unproven sentences are counted beside the result. Projects without the setting work this way. |
+
+`argus run --dry-run` lists the sentences that have no assert after them, without running anything. A proven sentence is only as good as its assert, so assert what should have changed.
+
+### Waiting for the app
+
+An assert waits up to 5 seconds for its condition. `within` changes that, and `within: 0` looks exactly once:
+
+```yaml
+  - assert:
+      text_visible: "Export finished"
+      within: 60
+```
+
+A test does not start if one of its asserts could never work: no text to look for, an unknown `element_exists` field, `process_running` in quotes, or something the adapter can't see, such as program output in a browser test.
+
+**Exit codes:** `0` all pass · `1` failure · `2` error/crash, or unproven under `strict`
 
 ---
 

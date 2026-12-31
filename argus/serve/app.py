@@ -81,12 +81,13 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <h2>Recent Runs</h2>
 {% if runs %}
 <table>
-<tr><th>Test</th><th>Status</th><th>Steps</th><th>Duration</th><th>Tokens</th><th>Provider</th></tr>
+<tr><th>Test</th><th>Status</th><th>Steps</th><th>Unproven</th><th>Duration</th><th>Tokens</th><th>Provider</th></tr>
 {% for r in runs %}
 <tr>
   <td>{{ r.test_file }}</td>
   <td class="{{ r.status }}">{{ r.status }}</td>
   <td>{{ r.passed }}/{{ r.total }}</td>
+  <td>{{ r.unproven }}</td>
   <td>{{ "%.1f"|format(r.duration_s) }}s</td>
   <td class="tokens">{{ r.total_tokens }}</td>
   <td>{{ r.provider }}</td>
@@ -293,6 +294,7 @@ def create_app(cfg: "ArgusConfig", *, access_token: str):
         ) from exc
 
     from argus.engine.results import load_runs
+    from argus.engine.verdicts import count_verdicts
 
     flask_app = Flask(__name__)
     # Never run with Flask debug on, even if FLASK_DEBUG is set (SEC-04).
@@ -364,6 +366,7 @@ def create_app(cfg: "ArgusConfig", *, access_token: str):
                 "status": r.get("status", "?"),
                 "passed": sum(1 for s in steps if s.get("status") == "pass"),
                 "total": len(steps),
+                "unproven": count_verdicts(steps).get("unproven", "–"),
                 "duration_s": r.get("duration_s", 0),
                 "total_tokens": r.get("tokens", {}).get("total_tokens", 0),
                 "provider": r.get("provider", "?"),
