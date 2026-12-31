@@ -497,7 +497,7 @@ steps:
     assert page.evaluate("window.asked") == 1
     assert page.evaluate("flushConversationsForClose()") == {"ok": False}
     page.evaluate("resumeAfterCloseFailure()")
-    dialog.get_by_text("this test has unsaved changes", exact=False).wait_for()
+    dialog.get_by_text("this form has unsaved changes", exact=False).wait_for()
     dialog.get_by_role("button", name="Save test", exact=True).click()
     dialog.get_by_text("The form can't keep comments", exact=False).wait_for()
     saved = yaml.safe_load(path.read_text())
