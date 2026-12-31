@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Asserts wait up to 5 seconds for their condition instead of looking once. `within: <seconds>` changes the limit and `within: 0` looks once. A finished command is not waited for
 - A test with an assert that can't decide anything now ends as an error before launch: empty text, an `element_exists` without a name or with an unknown field, `process_running` that is not true or false, or a condition the adapter never observes
 ### Security
+- A Capsule guest can no longer send the host elsewhere: Argus followed HTTP redirects from the guest agent and repeated the guest access token (a configured `guest_token` or the session bearer) to whatever address the guest named, which also let an isolated guest make the host contact other machines. Guest addresses are now contacted directly, never through a redirect or a web proxy
 - `argus serve` now requires a per-launch access token (one-time `?token=` link exchanged for an HttpOnly, SameSite=Strict cookie) on every page and `/api/*` route, refuses state-changing requests from another `Origin`, refuses a non-loopback `--host` unless `--allow-remote` is passed (with a warning), never enables the Werkzeug debugger (`--debug` only raises log verbosity), and no longer shows the project path to unauthenticated visitors (spec §8.1, SEC-01…05)
 ### Fixed
 - Browser adapter: closing a browser really ends its driver, so a second browser test in the same process starts (ARG-13). A browser that can't be closed now ends the run as an error
