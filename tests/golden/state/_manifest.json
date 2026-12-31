@@ -243,7 +243,7 @@
   "generated_with": {
     "_note": "informational; ignored by --check",
     "argus_package_version": "unknown",
-    "git_commit": "206c42d3e1db37706672f318c2a39b968cdad82e",
+    "git_commit": "05e6755d6d71187e62d12cbb1e430ffdd206dc01",
     "python": "3.13.18",
     "sources_last_commit": "206c42d3e1db37706672f318c2a39b968cdad82e",
     "sqlite": "3.45.1"
