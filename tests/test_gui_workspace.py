@@ -125,9 +125,9 @@ def _project(tmp_path, config="", **tests):
     argus = tmp_path / ".argus"
     argus.mkdir()
     if config:
-        (argus / "config.yaml").write_text(config)
+        (argus / "config.yaml").write_text(config, encoding="utf-8")
     for name, text in tests.items():
-        (argus / f"{name}.test.yaml").write_text(text)
+        (argus / f"{name}.test.yaml").write_text(text, encoding="utf-8")
     return ArgusAPI(tmp_path), argus
 
 
