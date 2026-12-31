@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shlex
 import signal
+import subprocess
 import sys
 import textwrap
 import time
@@ -42,6 +43,13 @@ while True:
 """
 
 
+def _cmdline(*args: str) -> str:
+    """A command line in the quoting the adapter reads on this platform."""
+    if os.name == "nt":
+        return subprocess.list2cmdline([str(a) for a in args])
+    return shlex.join(str(a) for a in args)
+
+
 class FastCLIAdapter(CLIAdapter):
     startup_wait_s = 2.0
     settle_idle_s = 0.2
@@ -59,7 +67,7 @@ def adapter():
 def prompt_fixture(tmp_path):
     script = tmp_path / "prompt_fixture.py"
     script.write_text(textwrap.dedent(PROMPT_FIXTURE), encoding="utf-8")
-    return f"{shlex.quote(sys.executable)} -u {shlex.quote(str(script))}"
+    return _cmdline(sys.executable, "-u", script)
 
 
 def _start_fixture(adapter, command):
@@ -107,6 +115,18 @@ def test_windows_session_commands_keep_backslashes_and_quoted_spaces():
     assert split("python3 -c 'print(1)'", windows=False) == ["python3", "-c", "print(1)"]
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["python", "-i", "-c", 'print("hello world")'],
+        [r"C:\Program Files\App\app.exe", "--repl"],
+        ["tool", "a b", "trailing\\", 'mixed\\"quote', "", r"\\server\share"],
+    ],
+)
+def test_windows_session_commands_follow_windows_argument_rules(argv):
+    assert _split_session_command(subprocess.list2cmdline(argv), windows=True) == argv
+
+
 def test_only_signal_deaths_and_windows_fault_codes_count_as_crashes():
     assert _is_crash_exit(0, windows=False) is False
     assert _is_crash_exit(3, windows=False) is False
@@ -128,7 +148,7 @@ def test_session_killed_by_a_signal_is_reported_as_a_crash(adapter, tmp_path):
         "os.kill(os.getpid(), signal.SIGSEGV)\n",
         encoding="utf-8",
     )
-    command = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}"
+    command = _cmdline(sys.executable, script)
     _start_fixture(adapter, command)
     adapter.act({"action": "type", "text": "go"})
     deadline = time.monotonic() + 10
@@ -236,7 +256,7 @@ def test_no_argument_launch_of_missing_program_is_command_not_found(adapter):
 
 def test_command_mode_never_inherits_argus_stdin(adapter):
     code = "import sys; print('read=' + repr(sys.stdin.read()))"
-    command = f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
+    command = _cmdline(sys.executable, "-c", code)
     adapter.act({"action": "run", "command": command})
     obs = adapter.observe()
     assert obs.exit_code == 0
@@ -263,7 +283,7 @@ def test_output_flood_is_bounded_and_close_is_prompt(adapter, tmp_path):
     )
     adapter.act({
         "action": "run",
-        "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}",
+        "command": _cmdline(sys.executable, script),
         "interactive": True,
     })
     time.sleep(0.5)
@@ -363,7 +383,7 @@ def test_session_ending_from_requested_interrupt_is_not_a_crash(adapter, tmp_pat
         "sys.stdin.readline()\n",
         encoding="utf-8",
     )
-    _start_fixture(adapter, f"{shlex.quote(sys.executable)} -u {shlex.quote(str(script))}")
+    _start_fixture(adapter, _cmdline(sys.executable, "-u", script))
 
     assert adapter.act({"action": "key", "keys": "ctrl+c"}).startswith("sent interrupt")
     deadline = time.monotonic() + 5
@@ -552,3 +572,46 @@ def test_no_argument_command_leaves_its_background_work_running(adapter, tmp_pat
             os.kill(child, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+def test_input_the_program_never_reads_fails_instead_of_hanging(tmp_path):
+    cli = FastCLIAdapter(timeout=10)
+    script = tmp_path / "ignores_input.py"
+    script.write_text(
+        "import sys, time\nsys.stdout.write('fixture> '); sys.stdout.flush()\ntime.sleep(60)\n",
+        encoding="utf-8",
+    )
+    adapter = PolicyAdapter(cli)
+    try:
+        _start_fixture(adapter, _cmdline(sys.executable, "-u", script))
+        cli._session.input_write_timeout_s = 0.5
+        started = time.monotonic()
+        with pytest.raises(AdapterError, match="did not accept"):
+            adapter.act({"action": "type", "text": "x" * (4 * 1024 * 1024)})
+        assert time.monotonic() - started < 5
+        with pytest.raises(AdapterError, match="not reading its input"):
+            adapter.act({"action": "type", "text": "more"})
+    finally:
+        started = time.monotonic()
+        adapter.close()
+        assert time.monotonic() - started < 10
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+def test_close_kills_a_pipe_holding_child_that_ignores_sigterm_without_delay(adapter):
+    adapter.act({
+        "action": "run",
+        "command": "sh -c 'trap \"\" TERM; (trap \"\" TERM; sleep 300) & echo child=$!; cat'",
+        "interactive": True,
+    })
+    adapter.act({"action": "wait", "seconds": 10, "until": "child="})
+    child = int(adapter.observe().stdout.split("child=")[1].split()[0])
+    started = time.monotonic()
+    adapter.close()
+    # The SIGKILL sweep comes right after the grace period, before the
+    # readers are joined, so a pipe-holding child can't delay it.
+    assert time.monotonic() - started < 2.0
+    deadline = time.monotonic() + 5
+    while not _gone(child) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _gone(child)

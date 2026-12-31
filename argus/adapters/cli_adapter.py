@@ -46,23 +46,77 @@ def _session_argv(argv: List[str]) -> List[str]:
     return list(argv)
 
 
+def _split_windows_command(command: str) -> List[str]:
+    """Split a command line the way the Microsoft C runtime builds argv.
+
+    This is the inverse of :func:`subprocess.list2cmdline`: quotes group
+    words, ``\\"`` is a literal quote, backslashes are literal unless they
+    precede a quote, and ``""`` inside quotes is a literal quote. The program
+    name (first word) takes its quotes literally and never escapes.
+    """
+    args: List[str] = []
+    i, n = 0, len(command)
+    while i < n and command[i] in " \t":
+        i += 1
+    if i >= n:
+        return args
+    # argv[0]: quotes toggle, backslashes are plain characters.
+    word, in_quotes = [], False
+    while i < n and (in_quotes or command[i] not in " \t"):
+        if command[i] == '"':
+            in_quotes = not in_quotes
+        else:
+            word.append(command[i])
+        i += 1
+    args.append("".join(word))
+    while True:
+        while i < n and command[i] in " \t":
+            i += 1
+        if i >= n:
+            return args
+        word, in_quotes = [], False
+        while i < n and (in_quotes or command[i] not in " \t"):
+            ch = command[i]
+            if ch == "\\":
+                start = i
+                while i < n and command[i] == "\\":
+                    i += 1
+                count = i - start
+                if i < n and command[i] == '"':
+                    word.append("\\" * (count // 2))
+                    if count % 2:
+                        word.append('"')
+                        i += 1
+                else:
+                    word.append("\\" * count)
+                continue
+            if ch == '"':
+                if in_quotes and i + 1 < n and command[i + 1] == '"':
+                    word.append('"')
+                    i += 2
+                    continue
+                in_quotes = not in_quotes
+                i += 1
+                continue
+            word.append(ch)
+            i += 1
+        args.append("".join(word))
+
+
 def _split_session_command(command: str, *, windows: Optional[bool] = None) -> List[str]:
     """Split a session command line into argv.
 
     POSIX quoting treats a backslash as an escape, which turns a Windows path
     such as ``C:\\Tools\\python.exe`` into ``C:Toolspython.exe``. On Windows
-    the command is split without escapes and surrounding quotes are removed,
-    so a quoted path with spaces stays one argument.
+    the command is split by the Windows rules instead (see
+    :func:`_split_windows_command`), so ``subprocess.list2cmdline`` output
+    round-trips and the program sees the arguments the command line means.
     """
     if windows is None:
         windows = os.name == "nt"
     if not windows:
         return shlex.split(command)
-    argv = shlex.split(command, posix=False)
-    return [
-        arg[1:-1] if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in "\"'" else arg
-        for arg in argv
-    ]
+    return _split_windows_command(command)
 
 
 def _is_crash_exit(code: int, *, windows: Optional[bool] = None) -> bool:

@@ -78,6 +78,9 @@ class _StreamBuffer:
 class CLISession:
     """One owned interactive process with bounded, incrementally read output."""
 
+    #: How long one ``send`` may wait for the target to accept its input.
+    input_write_timeout_s = 5.0
+
     def __init__(
         self,
         argv: List[str],
@@ -97,6 +100,7 @@ class CLISession:
         self._stderr = _StreamBuffer()
         self._closed = False
         self._stdin_closed = False
+        self._writer: Optional[threading.Thread] = None
         self._exit_code: Optional[int] = None
         self._reaped = False  # True once the leader's PID may be reused
         self.started_at = time.monotonic()
@@ -158,18 +162,44 @@ class CLISession:
             raise CLISessionError("session input is closed (end of input was sent)")
         if self.returncode is not None:
             raise CLISessionError(f"session has exited with code {self.returncode}")
+        if self._writer is not None and self._writer.is_alive():
+            raise CLISessionError(
+                "the program is not reading its input; earlier input is still waiting"
+            )
         data = str(text).encode(self._encoding, errors="replace")
-        try:
-            self._proc.stdin.write(data)
-            self._proc.stdin.flush()
-        except (BrokenPipeError, OSError, ValueError) as exc:
-            raise CLISessionError(f"session stopped accepting input: {exc}") from exc
+        failure: list = []
+
+        def write() -> None:
+            try:
+                self._proc.stdin.write(data)
+                self._proc.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError) as exc:
+                failure.append(exc)
+
+        # A target that stops reading lets the pipe fill and would block this
+        # write forever, so it runs on a daemon thread with a time limit.
+        self._writer = threading.Thread(
+            target=write, name=f"argus-cli-stdin-{self.pid}", daemon=True
+        )
+        self._writer.start()
+        self._writer.join(self.input_write_timeout_s)
+        if self._writer.is_alive():
+            raise CLISessionError(
+                f"the program did not accept {len(data)} bytes of input within "
+                f"{self.input_write_timeout_s:g}s; it may not be reading its input"
+            )
+        if failure:
+            raise CLISessionError(f"session stopped accepting input: {failure[0]}") from failure[0]
 
     def close_input(self) -> None:
         """Send end-of-input (EOF) to the target."""
         if self._stdin_closed:
             return
         self._stdin_closed = True
+        if sys.platform == "win32" and self._writer is not None and self._writer.is_alive():
+            # Closing a handle that a blocked write holds would block here too;
+            # it is closed once the write fails (the target exits or is stopped).
+            return
         try:
             self._proc.stdin.close()
         except OSError:
@@ -293,15 +323,20 @@ class CLISession:
                     last = current
                     quiet_since = time.monotonic()
 
-    def wait_exit(self, timeout: float) -> Optional[int]:
-        """Wait up to *timeout* for the target to exit (without reaping it)."""
+    def wait_exit(self, timeout: float, *, join_readers: bool = True) -> Optional[int]:
+        """Wait up to *timeout* for the target to exit (without reaping it).
+
+        With *join_readers* it also waits briefly for the output readers, so
+        the final output is in the buffers when it returns.
+        """
         deadline = time.monotonic() + max(0.0, timeout)
         while self._peek_exit() is None:
             if time.monotonic() >= deadline:
                 return None
             time.sleep(0.02)
-        for reader in self._readers:
-            reader.join(timeout=1.0)
+        if join_readers:
+            for reader in self._readers:
+                reader.join(timeout=1.0)
         return self._exit_code
 
     # ------------------------------------------------------------- cleanup
@@ -314,14 +349,14 @@ class CLISession:
         """
         if self._closed:
             return
+        if self.returncode is None:  # still running after all: stop it properly
+            self.close()
+            return
         self._closed = True
         self.close_input()
-        try:
-            self._proc.wait(timeout=1.0)
-        except subprocess.TimeoutExpired:  # pragma: no cover - caller saw it exit
-            pass
+        self._proc.wait()  # it has exited, so this returns at once
         self._reaped = True
-        self._finish_readers()
+        self._finish_readers(join_timeout=0.1)
 
     def close(self, grace: float = 1.0) -> None:
         """Stop the session and every process in its owned group. Idempotent."""
@@ -330,7 +365,7 @@ class CLISession:
         self._closed = True
         if sys.platform == "win32":
             self.close_input()
-            if self.wait_exit(min(grace, 0.5)) is None:
+            if self.wait_exit(min(grace, 0.5), join_readers=False) is None:
                 self._stop_windows_tree()
         else:
             # While the leader is unreaped (running, or a zombie kept by
@@ -339,7 +374,9 @@ class CLISession:
             # children the target left running in the background.
             self._signal_group(signal.SIGTERM)
             self.close_input()
-            self.wait_exit(grace)
+            # Readers are joined only after the sweep: a child that ignores
+            # SIGTERM and holds the pipes must not delay its SIGKILL.
+            self.wait_exit(grace, join_readers=False)
             self._signal_group(signal.SIGKILL)
         try:
             self._proc.wait(timeout=max(grace, 1.0))  # reap the leader last
@@ -349,19 +386,24 @@ class CLISession:
         self._reaped = True
         self._finish_readers()
 
-    def _finish_readers(self) -> None:
+    def _finish_readers(self, join_timeout: float = 1.0) -> None:
         # A process outside our reach (on Windows, a child that outlived the
         # leader) can keep a pipe open. Closing a pipe while its reader is
         # blocked in read() can block on Windows, so only pipes whose reader
         # has finished are closed; the daemon reader keeps the other one.
         streams = (self._proc.stdout, self._proc.stderr)
         for reader, pipe in zip(self._readers, streams):
-            reader.join(timeout=1.0)
+            reader.join(timeout=join_timeout)
             if reader.is_alive() or pipe is None:
                 continue
             try:
                 pipe.close()
             except OSError:
+                pass
+        if self._writer is None or not self._writer.is_alive():
+            try:
+                self._proc.stdin.close()
+            except (OSError, ValueError):
                 pass
 
     def _signal_group(self, signum: int) -> None:
