@@ -23,13 +23,15 @@ Argus separates **how a target is driven** from **where the test executes**.
 
 For production, destructive, exploratory, or otherwise high-risk testing, use an **Argus Capsule**. A Capsule runs the test inside a disposable VM rather than directly on the operator's interactive host.
 
+> **Current state (2026-12-31):** no Capsule can start in version 0.1.8, on Windows or on Linux. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See the [issue register](usability-issues.md#added-on-2026-12-31).
+
 Current providers:
 
 | Provider | Host | Guest | Status |
 |---|---|---|---|
-| Hyper-V | Windows | Windows | Implemented for images you prepare; images built by Argus are blocked ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)); no recorded acceptance on a real host |
-| libvirt/QEMU/KVM | Linux | Linux | In the code, but no Capsule can be reached on `main` ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)); planned for phase P6 |
-| `auto` | Windows or Linux | matching supported guest | Implemented |
+| Hyper-V | Windows | Windows | In the code, but cannot start in 0.1.8 ([ARG-24](usability-issues.md#added-on-2026-12-31)); images built by Argus are also blocked by design ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)); planned for phase P6 |
+| libvirt/QEMU/KVM | Linux | Linux | In the code, but cannot start in 0.1.8 ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)); planned for phase P6 |
+| `auto` | Windows or Linux | matching supported guest | Selects one of the two above |
 | Apple Virtualization | macOS | macOS | Not implemented |
 
 Read:
@@ -58,7 +60,7 @@ The current execution architecture includes:
 7. pinned HTTPS control, per-session bearer rotation, network isolation, and Hyper-V side-channel restrictions;
 8. provider-aware multi-OS Capsules with Linux libvirt/QEMU/KVM support.
 
-These capabilities are implemented today. Failure Capsule retention should not be inferred for execution paths that do not currently call the failure-recording hook, including `argus roam` findings.
+These parts are in the code today, but no Capsule can start in 0.1.8 (see above), so points 4 to 8 don't work end to end. Failure Capsule retention should not be inferred for execution paths that do not currently call the failure-recording hook, including `argus roam` findings.
 
 ## Next architecture
 

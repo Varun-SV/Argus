@@ -1,5 +1,7 @@
 # Hyper-V Argus Capsules
 
+> **Current state (2026-12-31):** no Capsule can start in version 0.1.8, on Windows or on Linux. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. On Windows, Argus never finds the PC's own address on the virtual switch ([ARG-24](usability-issues.md#added-on-2026-12-31)). This guide describes how Capsules are meant to work.
+
 Argus can execute a test inside a disposable Hyper-V virtual machine instead of on the interactive host desktop. The Capsule execution environment owns VM allocation, guest-agent readiness, network isolation, secure control authentication, test execution, optional failure retention, explicit file staging/collection, and teardown.
 
 ## Lifecycle
@@ -175,6 +177,8 @@ Collection is transactional across the declared set: if a later artifact fails, 
 
 ## Validation boundary
 
-Hosted GitHub Actions exercises TLS/auth policy, bearer rotation and lost-response recovery, credential-file consumption, network-policy generation/order, management-vNIC resolution, forensic-only retention, rollback behavior, integration-service policy, protocol/lifecycle code, path containment, Windows/POSIX handle behavior, quotas, and simulated provider/client paths. Hosted CI still does **not** provide nested Hyper-V, so a manual/on-prem Hyper-V smoke test remains necessary before claiming hardware-backed host↔Windows-guest isolation validation.
+Hosted GitHub Actions exercises TLS/auth policy, bearer rotation and lost-response recovery, credential-file consumption, network-policy generation/order, management-vNIC resolution, forensic-only retention, rollback behavior, integration-service policy, protocol/lifecycle code, path containment, Windows/POSIX handle behavior, quotas, and simulated provider/client paths. The regular CI does not start a real Capsule.
+
+GitHub's `windows-2025` runners do have Hyper-V. The [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) run there on Windows Server 2025. They create and remove Capsules on the host, and start one with an Ubuntu guest that reaches neither the host nor the internet. They do not cover a Windows guest, or Windows 10 or 11 with the built-in *Default Switch* as the host. A test on a real Windows PC therefore remains necessary before claiming hardware-backed isolation between the host and a Windows guest. The [procedure](https://github.com/Varun-SV/Argus/blob/reference/p6-capsules/tests/native/README.md) lists the steps.
 
 PR6 does not automate certificate issuance/rotation for golden images and does not use Hyper-V sockets or mTLS. Those can be future hardening layers without weakening the current pinned-HTTPS, per-session-bearer, default-deny network boundary.

@@ -108,13 +108,13 @@ All of ATES v0.1 is kept, and **existing evidence written by the Python implemen
 | Item | Parity |
 |---|---|
 | `ExecutionEnvironment` boundary: `local`, `capsule` (`auto`, `hyperv`, `libvirt`) | Keep |
-| Hyper-V Capsules, isolated Hyper-V, libvirt/QEMU/KVM | Keep (libvirt contract and Linux guest rules in [Linux platform §5–6](linux-platform.md#5-libvirt-capsules)) |
-| Secure guest control: pinned HTTPS, per-generation credentials, bearer rotation, network isolation, Hyper-V side-channel restrictions | Keep |
+| Hyper-V Capsules, isolated Hyper-V, libvirt/QEMU/KVM | **Fix** (ARG-19, ARG-20, ARG-24 to ARG-26). In 0.1.8 no Capsule can start on either system, so there is no working behaviour to compare with. The measure is this specification and the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) (libvirt contract and Linux guest rules in [Linux platform §5–6](linux-platform.md#5-libvirt-capsules)) |
+| Secure guest control: pinned HTTPS, per-generation credentials, bearer rotation, network isolation, Hyper-V side-channel restrictions | Keep; Fix (ARG-21, proposed CAP-09) |
 | Guest agent, secure guest agent, target worker (non-admin target user), Windows target-user bootstrap | Keep; **native Rust guest binary** replaces the PyInstaller bundle |
 | Bootstrap media (ISO 9660 builder, protected delivery guard) | Keep (CAP-07 guard unchanged; Hyper-V protected delivery is an open design, [ADR-002](adr-002-hyperv-protected-bootstrap.md), decided before P6; the libvirt medium is ejected, not unplugged, ARG-20) |
 | Explicit staging and artifact collection, safe open/output | Keep |
-| Failure Capsule retention, quarantine, reconnect, cleanup uncertainty | Keep |
-| OS environment provisioning: definitions, plans, Windows/Ubuntu unattended, runtime bundle, baseline, image publication, provisioning evidence | Keep; Capsule preflight Fix (ARG-02, CAP-01…05; proposed CAP-08…10) |
+| Failure Capsule retention, quarantine, reconnect, cleanup uncertainty | Keep; Fix (ARG-22, ARG-25; proposed CAP-08, CAP-10) |
+| OS environment provisioning: definitions, plans, Windows/Ubuntu unattended, runtime bundle, baseline, image publication, provisioning evidence | Keep; Capsule preflight Fix (ARG-02, CAP-01…05; proposed CAP-11); Windows image build Fix (ARG-27) |
 
 ## 9. Fleet
 

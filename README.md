@@ -52,7 +52,9 @@ ExecutionEnvironment
 
 Use a **Capsule** for production, destructive, exploratory, or otherwise high-risk testing. Capsules execute inside disposable virtual machines and preserve the isolation boundary between Argus-driven input and the operator's desktop.
 
-Implemented Capsule providers:
+> **Current state (2026-12-31):** no Capsule can start in version 0.1.8, on Windows or on Linux. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See the [issue register](docs/usability-issues.md#added-on-2026-12-31).
+
+Capsule providers in the code:
 
 | Provider | Host | Guest | Notes |
 |---|---|---|---|

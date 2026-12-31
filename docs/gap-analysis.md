@@ -22,7 +22,7 @@ The operator's goal is an Argus that has no equivalent. This page compares what 
 | Assertions | "Executed deterministically" | True, but each one looks once and does not wait (`check_assertion`). Text that appears one second after launch fails. Ten kinds; none for absence, patterns, values, counts, files or pictures. |
 | Fleet | `docs/fleet.md`: "not yet implemented". README, website, `docs/README.md`: "execution plane implemented". | Neither is right. Identity, enrollment, heartbeats, placement, Node execution and evidence transport exist as tested Python modules (`argus/fleet`, about 4,500 lines). There is no network code, no Control Center or Node program, no command and no screen. The PR #23 acceptance gate has not been shown on two real machines. |
 | ATES | `docs/ates.md`: "not yet implemented by the Argus runtime" | Implemented for `run` and `roam`: events, privacy, artifacts, finalization, manifests, and JSON, Markdown, HTML and JUnit reports per run. Not implemented: evidence profiles and signing of manifests. The JUnit file names the run identifier, not the test. |
-| Capsules | "Implemented" for Hyper-V and libvirt | The code is there and fails closed. Setup needs a hand-made guest image and certificate; blockers appear one at a time; images built by Argus cannot start on Hyper-V ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)). On Linux no Capsule can be reached at all: its network filter drops all IP traffic, and images built by Argus fail at a later step as well ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)). No recorded acceptance on a real host. |
+| Capsules | "Implemented" for Hyper-V and libvirt | **No Capsule can start in 0.1.8, on Linux or on Windows.** On Linux the network filter drops all IP traffic; on Windows Argus never finds the PC's own address ([ARG-19, ARG-20, ARG-24](usability-issues.md#added-on-2026-12-31)). It fails closed: the test stops instead of running without isolation. The repairs are written and pass on real Hyper-V and KVM hosts with Ubuntu guests ([draft PR #47](https://github.com/Varun-SV/Argus/pull/47), not merged). Setup needs a hand-made guest image and certificate, and blockers appear one at a time. Images built by Argus stay blocked on Hyper-V ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)). No Windows guest has been run yet. |
 | Desktop testing on Linux | Listed as supported | Pictures and coordinates only. No elements are read, so `element_exists` can never pass and `text_visible` sees only the window title. |
 | Desktop testing on macOS | macOS installers are published | The desktop adapter stops with "macOS support is on the roadmap". Browser and command line only. |
 | Repeat runs | – | Every plain-language step calls the model again on every run. Nothing is recorded for replay. |
@@ -34,7 +34,7 @@ The operator's goal is an Argus that has no equivalent. This page compares what 
 
 | | Desktop, browser and command line | Fresh machine per run, on your own PCs | Many machines, watched live | Repeat without the model | How a pass is decided | Signed evidence | Self-hosted |
 |---|---|---|---|---|---|---|---|
-| **Argus today** | Windows and Linux desktop (Linux without elements), Chromium, commands | Coded; not shown on a real host | Modules only | No | Model's word, or an assertion | Hashes only | Yes, MIT |
+| **Argus today** | Windows and Linux desktop (Linux without elements), Chromium, commands | Coded; cannot start in 0.1.8 | Modules only | No | Model's word, or an assertion | Hashes only | Yes, MIT |
 | **AskUI** | Desktop, web, mobile, embedded | Not found | Yes: device fleets, live run streaming | Prompt caching only | Agent compares with the expected result; two attempts per step | Not found; plain files | Yes, commercial, offline option |
 | **Autify Aximo** | Web, mobile, Windows and macOS | Not found | Not found | Yes: records Playwright code | Agent compares with the expected result | Not found | Not found |
 | **testRigor** | Web, mobile, Windows | No: a Windows PC you prepare | Not found | Not stated | Plain-English checks | Not found | Not found |
@@ -75,7 +75,7 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | Rank | ID | Missing | Why it matters | Who has it | Size | Depends on |
 |---:|---|---|---|---|---|---|
 | 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. | Research only (WebTestPilot, VeriCUA) | S for the outcome (draft PR #44), M with proposed checks | – |
-| 2 | GAP-02 | **Capsules that start reliably**: one setup path, all blockers shown at once, commands to list and clean up | On `main` no Linux Capsule can start, and Hyper-V accepts only images prepared by hand. The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L | ADR-002 decision; a Windows host |
+| 2 | GAP-02 | **Capsules that start reliably**: one setup path, help with making a guest, all blockers shown at once, commands to list and clean up | On `main` no Capsule can start on either system. The repairs exist (draft PR #47). The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L | ADR-002 decision; a Windows PC for the Windows guest. The rest runs on GitHub's hosted runners |
 | 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L | Rust core and evidence reading |
 | 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Today's checks fail on any application that loads data, which pushes authors back to GAP-01. | Momentic, Playwright, Midscene | S (waiting is in draft PR #44; new kinds are not) | – |
 | 5 | GAP-05 | **Signed result package and `argus verify`** ([SIG](trusted-verdicts.md#7-signed-result-packages)) | Lets another person check a result without trusting the PC that made it. | Chainloop, JFrog, NovaFabric; none for GUI test verdicts | M | GAP-01 |
@@ -122,7 +122,7 @@ The ranking in section 5 says what matters most. The order below also follows wh
 | 6. Desktop app, Capsules | GAP-15, 16, 12; GAP-02 and the rest of GAP-07 | P5, P6 |
 | 7. Switch and after | GAP-09, 17, 19; then GAP-20, 10, 11 (macOS) and 13 | P7b, P8, after the switch |
 
-The cost of this order: Capsules (rank 2) come late, and until then Linux Capsules do not work in the shipped version (ARG-19, ARG-20). The bug fixes for them are written on a Python branch. Merging them would be an exception that only the operator can make.
+The cost of this order: Capsules (rank 2) come late, and until then no Capsule works in the shipped version (ARG-19, ARG-24). The repairs are written in Python and pass on real hosts (draft PR #47). Shipping them would be an exception that only the operator can make.
 
 ## 7. Sources and limits
 
