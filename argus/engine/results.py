@@ -17,6 +17,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
+from argus.engine.verdicts import UNPROVEN, count_verdicts, describe_verdicts, pass_warning
+
 STATUSES = ("pass", "fail", "error", "running", "skipped")
 _storage_order_lock = threading.Lock()
 _last_storage_order = 0
@@ -205,6 +207,9 @@ class StepResult:
     note: Optional[str] = None
     flaky: bool = False
     screenshot_path: Optional[str] = None
+    # How a sentence was confirmed (argus.engine.verdicts); None for checks and for
+    # sentences that never ran.
+    verdict: Optional[str] = None
 
 
 @dataclass
@@ -227,6 +232,8 @@ class RunResult:
     transfer_error: Optional[str] = None
     failure_capsule: Optional[dict] = None
     failure_capsule_error: Optional[dict] = None
+    verdict_policy: Optional[str] = None
+    verdict_policy_chosen: bool = False
 
     def __post_init__(self):
         # Storage identity is private: it is not an ATES/Capsule identifier or
@@ -270,6 +277,19 @@ class RunResult:
         return sum(1 for s in self.steps if s.status == "skipped")
 
     @property
+    def verdicts(self) -> dict:
+        return count_verdicts(vars(step) for step in self.steps)
+
+    @property
+    def unproven(self) -> int:
+        return self.verdicts.get(UNPROVEN, 0)
+
+    @property
+    def pass_warning(self) -> str:
+        """What to say beside a pass that rests partly on the model's word."""
+        return pass_warning(self.verdicts, self.verdict_policy_chosen) if self.status == "pass" else ""
+
+    @property
     def exit_code(self) -> int:
         if self.status == "pass":
             return 0
@@ -284,7 +304,16 @@ class RunResult:
         )
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        # Verdict fields appear only where there is something to say, so every other
+        # saved result keeps the shape it always had.
+        for item in (data, *data["steps"]):
+            for key in ("verdict", "verdict_policy"):
+                if item.get(key, "") is None:
+                    del item[key]
+        if not data["verdict_policy_chosen"]:
+            del data["verdict_policy_chosen"]
+        return data
 
     def run_dir(self, project_dir: Path) -> Path:
         with self._storage_lock:
@@ -375,6 +404,8 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
         f"- **Staged files:** {len(result.staged_files)}",
         f"- **Collected artifacts:** {len(result.artifacts)}",
     ]
+    if result.verdicts:
+        lines.append(f"- **Plain-language steps:** {describe_verdicts(result.verdicts)}")
     if result.failure_capsule:
         lines += [
             f"- **Failure Capsule:** `{result.failure_capsule.get('failure_id', 'retained')}`",
@@ -388,6 +419,8 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
             f"- **Recovery VM:** `{result.failure_capsule_error.get('vm_name', 'unknown')}`",
             f"- **Recovery storage:** `{result.failure_capsule_error.get('root_dir', 'unknown')}`",
         ]
+    if result.pass_warning:
+        lines += ["", f"> {result.pass_warning}"]
     lines += [
         "",
         "| # | Step | Kind | Status | Duration |",
@@ -397,7 +430,8 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
         status_icon = {"pass": "✅", "fail": "❌", "error": "💥", "skipped": "⏭"}.get(sr.status, sr.status)
         lines.append(
             f"| {sr.index + 1} | {sr.text[:60]} | {sr.kind} "
-            f"| {status_icon} {sr.status} | {sr.duration_s:.1f}s |"
+            f"| {status_icon} {sr.status}{f' ({sr.verdict})' if sr.verdict else ''} "
+            f"| {sr.duration_s:.1f}s |"
         )
     lines.append("")
 
@@ -457,6 +491,8 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
         lines += [f"### Step {sr.index + 1}: {sr.text}", ""]
         lines.append(f"**Status:** {status_icon} `{sr.status}`  ")
         lines.append(f"**Kind:** {sr.kind}  ")
+        if sr.verdict:
+            lines.append(f"**Confirmed:** {sr.verdict}  ")
         lines.append(f"**Duration:** {sr.duration_s:.1f}s")
         if sr.expected:
             lines.append(f"  \n**Expected:** {sr.expected}")

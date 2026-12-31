@@ -29,6 +29,7 @@ import yaml
 from argus import __version__
 from argus.config import ArgusConfig, _env_bool, init_project, load_config
 from argus.engine.results import load_runs, run_history_paths, valid_run_history
+from argus.engine.verdicts import count_verdicts, pass_warning
 from argus.engine.spec import AssertStep, SpecError, discover_tests, load_spec, parse_spec
 from argus.gui import assistant
 from argus.gui.state import ProjectLease, ProjectInUse, gui_state_root, project_identity
@@ -729,6 +730,7 @@ class ArgusAPI:
                 warn=lambda msg: run["notes"].append(msg),
                 knowledge_store=ks,
                 project_dir=cfg.project_dir,
+                verdict_policy=cfg.verdict_policy,
             )
             if isinstance(getattr(provider, "_vision", None), bool):
                 self._job_vision[job["id"]] = provider._vision
@@ -1485,6 +1487,9 @@ class ArgusAPI:
                 "tokens": (r.get("tokens") or {}).get("total_tokens", 0),
                 "provider": r.get("provider", ""), "started_at": r.get("started_at"),
             })
+            unproven = count_verdicts(steps).get("unproven", 0)
+            if unproven:
+                rows[-1]["unproven"] = unproven
         return rows
 
     # ---- conversations -----------------------------------------------------------
@@ -1647,6 +1652,10 @@ def _run_notes(data: dict) -> List[str]:
         notes.append(f"Transfer error: {data['transfer_error']}")
     if data.get("error"):
         notes.append(data["error"])
+    warning = pass_warning(count_verdicts(data.get("steps") or []),
+                           bool(data.get("verdict_policy_chosen")))
+    if data.get("status") == "pass" and warning:
+        notes.append(warning)
     return notes
 
 
@@ -1772,10 +1781,17 @@ def _run_card_status(data: dict) -> str:
     """Only a recorded user interruption can turn a run result into Stopped."""
     status = data["status"]
     steps = data.get("steps") or []
-    if (status != "fail" or data.get("error") or data.get("transfer_error") or
-            data.get("failure_capsule_error") or
+    stopped_check = "check not finished: stopped by you"
+    waiting = [step for step in steps
+               if step.get("status") == "error" and step.get("note") == stopped_check]
+    if waiting:  # Stop came while an assert was waiting, so the run ended as an error.
+        steps = [step for step in steps if step not in waiting]
+    if ((status != "fail" and not (status == "error" and waiting)) or
+            data.get("error") or data.get("transfer_error") or data.get("failure_capsule_error") or
             any(step.get("status") in ("fail", "error") for step in steps)):
         return status
+    if waiting:
+        return "stopped"
     for step in steps:
         note = step.get("note") or ""
         if (step.get("status") == "skipped" and note == "skipped: stopped by you"):

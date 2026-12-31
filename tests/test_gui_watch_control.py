@@ -116,6 +116,11 @@ def test_real_user_interruption_is_stopped_from_recorded_result(tmp_path, monkey
     ({"status": "fail", "error": "ATES finalization failed", "steps": [{"status": "skipped", "note": "skipped: stopped by you"}]}, "fail"),
     ({"status": "fail", "steps": [{"status": "skipped", "note": "skipped: time limit reached"}]}, "fail"),
     ({"status": "fail", "steps": [{"kind": "teardown", "status": "pass", "note": "run budget exhausted before teardown: stopped by you"}]}, "stopped"),
+    ({"status": "error", "steps": [{"status": "error", "note": "check not finished: stopped by you"},
+                                   {"status": "skipped", "note": "skipped after failure"}]}, "stopped"),
+    ({"status": "error", "steps": [{"status": "fail"}, {"status": "error", "note": "check not finished: stopped by you"}]}, "error"),
+    ({"status": "error", "steps": [{"status": "error", "note": "check not finished: time budget reached (60s)"}]}, "error"),
+    ({"status": "error", "error": "cleanup failed", "steps": [{"status": "error", "note": "check not finished: stopped by you"}]}, "error"),
     ({"status": "pass", "steps": []}, "pass"),
 ])
 def test_interruption_never_hides_failures_errors_or_other_budget_limits(data, expected):
