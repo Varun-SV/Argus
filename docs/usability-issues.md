@@ -97,7 +97,8 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 | ARG-21 | Fixed (PR #46, 0.1.10): no proxy and no redirects |
 | ARG-19, ARG-20, ARG-22 to ARG-26 | P6, because new Python work is limited to critical fixes ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)). The repairs are written in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is a reference, and Capsules start there on real Hyper-V and KVM. Not in it: a command that lists and removes leftovers (CAP-10). Not covered by its native checks: the clean-up after an interrupt (unit tests only) and the rules after a restart of the PC. Shipping the repairs in the Python version is an operator decision |
 | ARG-27 | P6. Only the wait for Sysprep is in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47); nothing of it has run on a Windows guest |
-| ARG-28 to ARG-31 | Open. ARG-28 belongs to the Capsule repairs. ARG-31 came in with the December 25 app and is best repaired before that app is published |
+| ARG-28 to ARG-30 | Open. ARG-28 belongs to the Capsule repairs |
+| ARG-31 | Fixed on `main` after `fb0cbfe`, not published: links on the way to the user's own folders are accepted, links below them are refused ([PTH-02](desktop-app-rules.md#8-folders-that-lead-elsewhere)). Tested with junctions on Windows and links on Linux and macOS |
 
 ## Reproduction status and follow-up
 
