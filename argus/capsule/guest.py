@@ -30,6 +30,30 @@ class CapsuleGuestError(CapsuleError):
     """Raised when the guest agent cannot satisfy a host request."""
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """A guest never sends the host elsewhere, least of all with its bearer.
+
+    Every redirect ends as an HTTPError, before its Location is even parsed.
+    """
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        return None
+
+    http_error_301 = http_error_303 = http_error_302
+    http_error_307 = http_error_308 = http_error_302
+
+
+def direct_guest_opener(*handlers: urllib.request.BaseHandler) -> Callable:
+    """Open guest URLs on the host-only network itself, never through a web proxy.
+
+    urllib picks up HTTP(S)_PROXY and the Windows system proxy by default. A proxy cannot
+    reach a host-only Capsule address, so control would time out on any machine that has one.
+    """
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _RefuseRedirects(), *handlers
+    ).open
+
+
 def _observation_from_dict(data: dict) -> Observation:
     elements = [
         UIElement(
@@ -93,7 +117,7 @@ class GuestAgentClient:
         self.token = token
         self.timeout_seconds = float(timeout_seconds)
         self.require_target_desktop = require_target_desktop
-        self._opener = opener or urllib.request.urlopen
+        self._opener = opener or direct_guest_opener()
         # Staged-path provenance remains host-side. Only paths returned by a
         # successful guest commit are eligible for automatic literal launch.
         self._staged_guest_paths: set[str] = set()
