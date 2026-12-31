@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 
@@ -22,9 +23,10 @@ TYPE_HELLO = json.dumps({"action": "type", "text": "hello", "element_id": 1})
 
 # The false pass this module exists for: the program prints "hello", and nothing
 # but the model's word says anything about an invoice.
-UNCHECKED = """\
+ECHO = "cmd.exe /d /c echo" if sys.platform == "win32" else "/bin/echo"
+UNCHECKED = f"""\
 name: invoice total
-target: {adapter: cli, launch: python3 -c "print('hello')"}
+target: {{adapter: cli, launch: {ECHO} hello}}
 steps:
   - "Check that the program reports the invoice total as 500 dollars"
 """
@@ -193,8 +195,6 @@ def cli_project(tmp_path, monkeypatch):
             (tmp_path / ".argus" / "total.test.yaml").write_text(UNCHECKED, encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr("argus.config.create_provider", lambda *a, **k: FakeProvider([DONE]))
-        monkeypatch.setattr(cli.console, "width", 300, raising=False)
-        monkeypatch.setattr(cli.console, "file", None, raising=False)
         result = CliRunner().invoke(cli.main, list(args))
         return SimpleNamespace(code=result.exit_code, text=" ".join(result.output.split()))
 
