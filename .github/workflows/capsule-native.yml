@@ -44,11 +44,6 @@ jobs:
       - name: Show guest setup output
         if: failure()
         run: sudo tail -n 60 /var/lib/libvirt/images/argus-guests/*-console.log || true
-      - name: Run Capsules
-        env:
-          ARGUS_NATIVE_CAPSULE: "1"
-          ARGUS_NATIVE_GUESTS: /var/lib/libvirt/images/argus-guests
-        run: sudo -E "$(which python)" -m pytest tests/native -v -rA -p no:cacheprovider
       - name: Prepare the same guest for Hyper-V
         run: |
           mkdir guests
@@ -63,6 +58,11 @@ jobs:
           path: guests
           retention-days: 1
           compression-level: 1
+      - name: Run Capsules
+        env:
+          ARGUS_NATIVE_CAPSULE: "1"
+          ARGUS_NATIVE_GUESTS: /var/lib/libvirt/images/argus-guests
+        run: sudo -E "$(which python)" -m pytest tests/native -v -rA -p no:cacheprovider
 
   hyperv:
     name: Hyper-V host
@@ -89,6 +89,7 @@ jobs:
   hyperv-guest:
     name: Hyper-V with a real guest
     needs: kvm
+    if: ${{ !cancelled() }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:

@@ -260,8 +260,7 @@ def test_kept_capsule_reconnects_without_giving_its_user_the_new_credentials(bui
     with _capsule(built, retain_on_failure=True) as environment:
         encoded = base64.b64encode(STALKER.encode()).decode()
         _run(environment, "sh -c " + shlex.quote(
-            f"echo {encoded} | base64 -d > ~/stalk.py; echo kept > ~/marker; "
-            "echo '@reboot python3 ~/stalk.py' | crontab -; sync"
+            f"echo {encoded} | base64 -d > ~/startup.py && echo kept > ~/marker && sync"
         ))
         before, old_client = environment._handle, environment._client
         environment.record_failure("native check")
@@ -277,7 +276,7 @@ def test_kept_capsule_reconnects_without_giving_its_user_the_new_credentials(bui
             old_client.health()
 
         assert _run(environment, "sh -c 'cat ~/marker'") == "kept"
-        loot = _run(environment, "sh -c 'sort ~/loot.txt | uniq -c | sort -rn | head -60'")
+        loot = _run(environment, "sh -c 'sed s:/proc/[0-9]*:/proc/N: ~/loot.txt | sort | uniq -c | sort -rn | head -60'")
         print(loot)
         assert "round" in loot, "the attack never ran, so this proves nothing"
         assert "READ" not in loot

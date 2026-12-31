@@ -95,6 +95,19 @@ NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
 """
+# A desktop runs a user's own start-up programs at login. This server guest has no login, so
+# the theft attempt in test_capsule_guest.py gets the same chance from the first moment.
+USER_STARTUP_UNIT = """[Unit]
+Description=Run the target user's own start-up program
+After=local-fs.target
+
+[Service]
+User=argus
+ExecStart=/bin/sh -c 'if [ -f "$HOME/startup.py" ]; then exec python3 "$HOME/startup.py"; fi'
+
+[Install]
+WantedBy=multi-user.target
+"""
 OPTICAL_RULE = (
     'SUBSYSTEM=="block", ENV{ID_CDROM}=="1", TAG-="uaccess", OWNER="root", GROUP="root", MODE="0600"\n'
     'SUBSYSTEM=="scsi_generic", SUBSYSTEMS=="scsi", ATTRS{type}=="4|5", TAG-="uaccess", '
@@ -130,7 +143,8 @@ chmod 0700 /var/lib/argus
 install -m 644 /run/argus-seed/identity.jsn /etc/argus/runtime-identity.json
 install -m 644 /run/argus-seed/optical.txt /etc/udev/rules.d/72-argus-optical.rules
 install -m 644 /run/argus-seed/unit.txt /etc/systemd/system/argus-bootstrap.service
-systemctl enable argus-bootstrap.service
+install -m 644 /run/argus-seed/startup.txt /etc/systemd/system/argus-user-startup.service
+systemctl enable argus-bootstrap.service argus-user-startup.service
 """
 FINISH = f"""umount /run/argus-seed
 touch /etc/cloud/cloud-init.disabled
@@ -252,6 +266,7 @@ def main() -> None:
             entrypoint = json.loads(bundle.read("argus-runtime-manifest.json"))["entrypoint"]
         jobs.append(("built", COMMON + BUILT.format(entrypoint=entrypoint), {
             "runtime.zip": args.runtime.read_bytes(), "optical.txt": OPTICAL_RULE.encode(),
+            "startup.txt": USER_STARTUP_UNIT.encode(),
             "unit.txt": BUILT_UNIT.format(entrypoint=entrypoint).encode(),
             "identity.jsn": json.dumps({"runtime_identity": RUNTIME_IDENTITY}).encode(),
         }))
