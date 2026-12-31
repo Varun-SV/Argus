@@ -54,7 +54,8 @@ def user_folders() -> list[Path]:
     state = env("ARGUS_GUI_STATE_DIR")
     if state:
         # This one names Argus's own folder, so only the folders above it are given.
-        named.append(os.path.dirname(os.path.expanduser(state)))
+        # Path drops a trailing slash, which would otherwise make the folder its own parent.
+        named.append(str(Path(os.path.expanduser(state)).parent))
     return [Path(folder) for folder in (home, *named) if folder and os.path.isabs(folder)]
 
 

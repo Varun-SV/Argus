@@ -108,9 +108,10 @@ def test_a_state_folder_below_a_link_is_accepted_but_is_no_link_itself(tmp_path,
     monkeypatch.setenv("ARGUS_GUI_STATE_DIR", str(link / "state"))
     ProjectLease(project).close()
     assert (outside / "state" / "window-locks").is_dir()
-    monkeypatch.setenv("ARGUS_GUI_STATE_DIR", str(link))
-    with pytest.raises(OSError, match="symlink or reparse point"):
-        ProjectLease(project)
+    for spelling in (str(link), str(link) + os.sep, os.path.join(str(link), ".")):
+        monkeypatch.setenv("ARGUS_GUI_STATE_DIR", spelling)
+        with pytest.raises(OSError, match="symlink or reparse point"):
+            ProjectLease(project)
     assert not (outside / "window-locks").exists()
 
 
