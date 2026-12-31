@@ -46,6 +46,16 @@ def _ps_quote(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def powershell_environment() -> dict[str, str]:
+    """Environment for a Windows PowerShell child, without the parent's module path.
+
+    Started from a PowerShell 7 terminal, Argus inherits that version's PSModulePath, and
+    Windows PowerShell then fails to load its own modules, such as the one with Set-Acl.
+    Without the variable each version uses its own default.
+    """
+    return {name: value for name, value in os.environ.items() if name.upper() != "PSMODULEPATH"}
+
+
 class HyperVProvider(CapsuleProvider):
     """Create a Generation-2 VM backed by a per-session differencing VHDX.
 
@@ -107,6 +117,7 @@ class HyperVProvider(CapsuleProvider):
                 text=True,
                 errors="replace",
                 timeout=timeout_seconds,
+                env=powershell_environment(),
                 creationflags=flags,
                 check=False,
             )

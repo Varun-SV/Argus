@@ -137,3 +137,19 @@ def test_every_start_installs_the_network_rules_for_the_current_host_address(tmp
     rules = [i for i, script in enumerate(scripts) if "Add-VMNetworkAdapterExtendedAcl" in script]
     assert len(rules) == 2  # at allocation and again right before the start
     assert rules[-1] < start
+
+
+def test_windows_powershell_gets_its_own_module_path(monkeypatch):
+    monkeypatch.setenv("PSModulePath", r"C:\Program Files\PowerShell\7\Modules")
+    seen = {}
+
+    def run(argv, **options):
+        seen.update(options["env"])
+        return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    monkeypatch.setattr("argus.capsule.hyperv.subprocess.run", run)
+    provider = IsolatedHyperVProvider()
+    provider._powershell = "powershell.exe"
+    assert provider._run_ps("'ok'") == "ok"
+    assert "PATH" in {name.upper() for name in seen}
+    assert "PSMODULEPATH" not in {name.upper() for name in seen}
