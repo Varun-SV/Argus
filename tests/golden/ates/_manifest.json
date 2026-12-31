@@ -181,15 +181,15 @@
   "generated_with": {
     "_note": "informational; ignored by --check",
     "argus_package_version": "unknown",
-    "git_commit": "615807d0127dc3b3c80ae7dee79bbea7aab95a7c",
+    "git_commit": "206c42d3e1db37706672f318c2a39b968cdad82e",
     "python": "3.13.18",
-    "sources_last_commit": "61c16af6bf31bf694806e70bfb3badd12fcaba34"
+    "sources_last_commit": "206c42d3e1db37706672f318c2a39b968cdad82e"
   },
   "generator": "scripts/golden/export_ates.py",
   "implementation": {
     "name": "argus (Python)",
     "sources": {
-      "argus/adapters/cli_adapter.py": "2621796cd60387d02819bfaf3a2170d073e451b1ce2b3ec748a2f8c8934b3c77",
+      "argus/adapters/cli_adapter.py": "d9d2c4e292b506fa697e374988b56a631af25a5a30ddd12020c04c28e98d306b",
       "argus/ates/artifacts.py": "946e27b58ef06b6925686a87af055e9aeff72ed4fb0a58bf1769df0aca27c455",
       "argus/ates/audit.py": "dabbe3ccc26ae589d4fb88a0206fac8a70295cc5ae2510264f1eadae8c8578d8",
       "argus/ates/core.py": "a27c40d3e92522afc7ff29d1cb4146da746ad55ccf9c7547b83f61288261c950",
@@ -201,10 +201,10 @@
       "argus/ates/reports.py": "4cbf4e89f4dde218c84a01bf2365f96b6bfa0bd65e6394251a9074e9bc86efd3",
       "argus/ates/status.py": "f09a1072a036ecf1ba3fb74e5bbd5504dd3bca008b50f085ef9767cacc50007e",
       "argus/ates/store.py": "7281acad7d362475b64b62fba7ed0096e6da472d517350fd262d3c01c98a8468",
-      "argus/engine/ates_runtime.py": "e2be96ef63b154cd89659e592eca4bbeadd766ff6ef30dc558943c6159b64f8b",
+      "argus/engine/ates_runtime.py": "7d7afdcf5751b8161676dcd8c0492624ad9321fb198013df77b55c2b388d0625",
       "argus/engine/runner_impl.py": "b36fff42ad89f774b844c112d1d63396a75d73c1b90765f31446449b7847e5ef"
     },
-    "sources_sha256": "1aecbd7039acf3a753397930d15688130946b4fd2e3b6265e5451530b87e05c7"
+    "sources_sha256": "25580a2d83e845361f24ea355edcb8889d527dfd12de2fec9f23783f6e38af33"
   },
   "pinned_version": "0.0.0+golden",
   "schema": "argus-golden-ates-v1"
