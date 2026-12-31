@@ -1,0 +1,1977 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Argus Desktop Prototype</title>
+<style>
+
+
+:root {
+  color-scheme: light;
+  --canvas: #f3f6f3;
+  --paper: #fff;
+  --ink: #152526;
+  --text: #314448;
+  --muted: #53666a;
+  --quiet: #6a7d80;
+  --line: #dce5df;
+  --wash: #f0f5ef;
+  --nav: #152223;
+  --nav-line: #2c3d3f;
+  --nav-text: #c1cecd;
+  --nav-muted: #a4b5b4;
+  --lime: #c9ee8c;
+  --lime-hover: #b6e277;
+  --pine: #1b4c3d;
+  --focus: #287e69;
+  --pass: #1c6649;
+  --pass-bg: #e5f2e8;
+  --fail: #9b303e;
+  --fail-bg: #f9e9ea;
+  --warn: #82501a;
+  --warn-bg: #fff0d6;
+  --blue: #315f70;
+  --blue-bg: #e7f1f4;
+  --radius: 14px;
+  --small-radius: 8px;
+  --shadow: 0 1px 2px #13272208;
+  --font: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { min-width: 320px; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 14px/1.45 var(--font); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+a { color: inherit; text-decoration: none; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(26px, 2.7vw, 38px); line-height: 1.06; font-weight: 720; letter-spacing: -.055em; }
+h2 { font-size: 17px; font-weight: 680; letter-spacing: -.022em; line-height: 1.26; }
+h3 { font-size: 14px; font-weight: 670; }
+svg.icon { width: 17px; height: 17px; flex: 0 0 auto; vertical-align: middle; }
+.muted, small { color: var(--muted); }
+small { font-size: 12px; }
+.mono { font-family: var(--mono); }
+.meta { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.eyebrow { font-size: 11px; font-weight: 680; letter-spacing: .09em; text-transform: uppercase; }
+.stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.stack.compact { gap: 10px; }
+.inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.split { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 35px; padding: 7px 12px; border: 1px solid var(--line); border-radius: var(--small-radius);
+  background: var(--paper); box-shadow: var(--shadow); font-size: 13px; font-weight: 650; text-align: center;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.button:hover:not(:disabled) { background: var(--wash); border-color: #b6c9bc; }
+.button.primary { color: #182b1c; background: var(--lime); border-color: #afd476; }
+.button.primary:hover:not(:disabled) { background: var(--lime-hover); border-color: #99c364; }
+.button.quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }
+.button.quiet:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
+.button.danger { color: var(--fail); border-color: #e5bdc3; }
+.button.danger:hover:not(:disabled) { background: var(--fail-bg); }
+.button.icon-only { min-width: 34px; padding-inline: 7px; }
+.button.small { min-height: 30px; padding: 4px 9px; font-size: 12px; }
+.button svg.icon { width: 15px; height: 15px; }
+.text-button { background: none; border: 0; padding: 0; color: var(--pine); font-weight: 680; }
+.text-button:hover { text-decoration: underline; }
+.app { min-height: 100dvh; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+.rail {
+  position: sticky; top: 0; height: 100dvh; min-height: 0; overflow: auto; display: flex; flex-direction: column;
+  background: var(--nav); color: var(--nav-text); padding: 22px 14px 14px; border-right: 1px solid #122223;
+}
+.brand { margin: 0 8px 25px; display: flex; align-items: center; gap: 11px; color: #f4f9f4; font-size: 24px; letter-spacing: -.055em; font-weight: 720; }
+.brand-mark { width: 35px; height: 35px; display: grid; place-items: center; color: var(--lime); background: #283c37; border: 1px solid #3e5650; border-radius: 10px; }
+.brand-mark svg.icon { width: 24px; height: 24px; }
+.project-switch {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%;
+  text-align: start; border: 1px solid var(--nav-line); border-radius: 10px; padding: 8px;
+  background: #1b2b2c; color: #eef5f0;
+}
+.project-switch:hover { background: #253838; }
+.project-letter {
+  width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #3a534a;
+  color: var(--lime); font: 650 15px var(--mono);
+}
+.project-switch strong, .project-switch small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-switch strong { font-size: 13px; }
+.project-switch small { color: var(--nav-muted); }
+.project-switch > .icon { width: 14px; }
+.rail nav { margin-top: 23px; display: grid; gap: 17px; }
+.nav-group { display: grid; gap: 3px; }
+.nav-group > .eyebrow { margin: 0 10px 5px; color: var(--nav-muted); }
+.nav-link {
+  border-radius: 8px; display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  min-height: 38px; font-size: 13px; font-weight: 570;
+}
+.nav-link .nav-label { flex: 1; }
+.nav-link:hover { color: #fff; background: #233536; }
+.nav-link[aria-current="page"] { background: #2c403a; color: #e8f8d7; box-shadow: inset 2px 0 #b4df80; }
+.nav-link .nav-count { font: 11px var(--mono); color: #c0d0c8; }
+.rail-footer { margin-top: auto; padding-top: 24px; display: grid; gap: 6px; }
+.rail-health {
+  display: flex; gap: 8px; align-items: center; color: #e1ece7; padding: 10px;
+  border-top: 1px solid var(--nav-line); border-bottom: 1px solid var(--nav-line);
+  font-size: 12px; font-weight: 570;
+}
+.rail-health:hover { color: white; }
+.ready-dot { height: 7px; width: 7px; border-radius: 50%; background: #9bd67b; box-shadow: 0 0 0 3px #84b88124; }
+.rail-footer .button { width: 100%; justify-content: flex-start; color: var(--nav-text); text-align: start; }
+.rail-footer .button:hover { background: #233536; color: #fff; }
+.workspace { min-width: 0; }
+.topbar {
+  min-height: 57px; display: flex; align-items: center; gap: 14px; background: var(--paper);
+  border-bottom: 1px solid var(--line); padding: 9px 28px; position: sticky; top: 0; z-index: 4;
+}
+.breadcrumb { min-width: 0; margin-right: auto; display: flex; align-items: center; gap: 9px; color: var(--muted); white-space: nowrap; font-size: 13px; }
+.breadcrumb .project-name { overflow: hidden; text-overflow: ellipsis; }
+.breadcrumb .icon { width: 12px; color: var(--quiet); }
+.breadcrumb strong { color: var(--ink); }
+.quick-search { color: var(--muted); justify-content: flex-start; min-width: 158px; background: #fafcfb; }
+kbd { border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; font: 10px var(--mono); white-space: nowrap; }
+.quick-search kbd { margin-left: auto; }
+.mode-pill { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 620; white-space: nowrap; }
+.mode-pill .icon { width: 13px; height: 13px; }
+.mobile-toggle, .rail-scrim { display: none; }
+.page { width: 100%; max-width: 1530px; margin: 0 auto; padding: 27px 28px 36px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 15px; margin-bottom: 22px; flex-wrap: wrap; }
+.page-head > div:first-child { display: grid; gap: 6px; }
+.page-head .inline { margin-bottom: 1px; }
+.page-head p { font-size: 13px; }
+.back-link { justify-self: start; margin-bottom: 4px; display: inline-flex; gap: 4px; align-items: center; color: var(--pine); font-size: 13px; font-weight: 650; }
+.back-link:hover { text-decoration: underline; }
+.active-strip {
+  margin: -2px 0 16px; background: var(--blue-bg); color: var(--blue); border: 1px solid #c9dce0;
+  padding: 7px 10px; border-radius: var(--small-radius); font-weight: 600; font-size: 13px;
+}
+.dashboard-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(286px, 330px); gap: 18px; align-items: start; }
+.panel {
+  min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.panel-head { padding: 15px 17px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
+.panel-head > div { min-width: 0; }
+.panel-head small { display: block; margin-top: 3px; }
+.panel-body { padding: 17px; min-width: 0; }
+.panel-foot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.spotlight {
+  min-height: 244px; border-radius: 15px; position: relative; isolation: isolate; overflow: hidden;
+  background: radial-gradient(ellipse at 100% 10%, #2f4c3d, transparent 65%), linear-gradient(112deg, #172426, #1c3330);
+  color: #f4faf5; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(165px, .9fr); gap: 16px;
+  align-items: center; padding: 22px; border: 1px solid #233b36; box-shadow: 0 5px 22px #263e3319;
+}
+.spotlight::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; opacity: .55;
+  background-image: linear-gradient(#94c3891d 1px, transparent 1px), linear-gradient(90deg, #94c3891d 1px, transparent 1px);
+  background-size: 25px 25px; mask-image: linear-gradient(90deg, transparent 16%, #000 70%);
+}
+.spotlight-copy { display: grid; gap: 11px; align-content: start; }
+.spotlight .eyebrow, .spotlight .meta { color: #b7d1c1; }
+.spotlight h2 { font-size: clamp(20px, 2.5vw, 34px); line-height: 1.07; letter-spacing: -.05em; max-width: 21ch; overflow-wrap: anywhere; }
+.spotlight .button.quiet { color: #e3f2e8; border-color: #6c8979; }
+.spotlight .button.quiet:hover { color: #fff; background: #476258; }
+.spotlight .inline { margin-top: 5px; }
+.spotlight .chip { box-shadow: none; }
+.spotlight .chip.failed { background: #592e36; color: #ffd5d8; border-color: #88545b; }
+.spotlight .chip.running, .spotlight .chip.passed { background: #2d4f3a; color: #daf7b6; border-color: #5c8057; }
+.spotlight .chip.unknown, .spotlight .chip.error, .spotlight .chip.cancelled { background: #574226; color: #ffebc6; border-color: #7e653f; }
+.trace { min-width: 0; padding: 9px 0 3px; }
+.trace-label { color: #dbebe0; font: 600 11px var(--mono); }
+.trace-stages { display: flex; align-items: start; gap: 6px; padding: 15px 0; position: relative; }
+.trace-stage { flex: 1 1 0; position: relative; min-width: 0; display: grid; justify-items: center; gap: 5px; color: #c0d5ca; font-size: 10px; }
+.trace-stage::before { content: ""; height: 1px; background: #607e6c; width: calc(100% + 6px); position: absolute; transform: translateX(50%); top: 14px; z-index: -1; }
+.trace-stage:last-child::before { display: none; }
+.trace-node { display: grid; place-items: center; width: 29px; height: 29px; background: #273e37; border: 1px solid #698879; border-radius: 9px; }
+.trace-node .icon { width: 14px; height: 14px; }
+.trace-node.passed { background: #344d3c; color: #c9ee8c; }
+.trace-node.failed, .trace-node.error { background: #61353e; color: #ffd1d4; border-color: #bc7780; box-shadow: 0 0 18px #e76d6d35; }
+.trace-node.running { border-color: var(--lime); color: var(--lime); }
+.trace-node.skipped { border-style: dashed; }
+.trace-node.unknown, .trace-node.cancelled { color: #ffd694; }
+.trace-summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font: 11px var(--mono); color: #bfd5c7; }
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.metric {
+  min-width: 0; padding: 12px 15px; border: 0; border-right: 1px solid var(--line); background: none; text-align: left;
+  display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 8px;
+}
+.metric:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.metric:last-child { border-right: 0; border-radius: 0 var(--radius) var(--radius) 0; }
+.metric:hover { background: var(--wash); }
+.metric b { display: block; font-size: 18px; font-weight: 720; letter-spacing: -.04em; line-height: 1.3; }
+.metric span { display: block; font-size: 11px; color: var(--muted); }
+.metric-icon { display: grid !important; place-items: center; width: 28px; height: 28px; background: #edf3ea; color: var(--pine) !important; border-radius: 8px; }
+.metric-icon .icon { width: 15px; }
+.chip {
+  display: inline-flex; align-items: center; justify-self: start; gap: 4px; padding: 2px 7px;
+  border: 1px solid transparent; border-radius: 20px; background: var(--wash);
+  color: var(--muted); font-size: 11px; font-weight: 680; white-space: nowrap;
+}
+.chip .icon { height: 12px; width: 12px; }
+.chip.passed, .chip.ready, .chip.verified { color: var(--pass); background: var(--pass-bg); border-color: #d4e8d9; }
+.chip.failed, .chip.error, .chip.mismatch { color: var(--fail); background: var(--fail-bg); border-color: #efd0d5; }
+.chip.blocked, .chip.unknown { color: var(--warn); background: var(--warn-bg); border-color: #f3dfbd; }
+.chip.running, .chip.cancelling, .chip.checking { color: var(--blue); background: var(--blue-bg); border-color: #d4e6ea; }
+.chip.running .icon, .chip.checking .icon, .chip.cancelling .icon { animation: spin 1.3s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; white-space: nowrap; }
+th { color: var(--muted); background: #f9fbf9; padding: 8px 12px; font-size: 11px; font-weight: 670; border-bottom: 1px solid var(--line); }
+td { padding: 8px 12px; border-bottom: 1px solid #e8eee9; }
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover { background: #f9fbf8; }
+tr > :first-child { padding-left: 16px; }
+tr > :last-child { padding-right: 16px; text-align: right; }
+.first-cell { display: flex; align-items: center; gap: 8px; }
+.cell-icon { width: 27px; height: 27px; display: grid; place-items: center; background: #eef3f1; color: #3a6258; border-radius: 7px; }
+.cell-icon .icon { width: 14px; }
+.row-title { color: var(--ink); font-weight: 650; }
+.row-title:hover { text-decoration: underline; }
+.row-sub { display: block; font-size: 11px; color: var(--muted); }
+.inspector .panel-head { border-bottom-color: var(--line); }
+.inspector .panel-body { padding: 13px 15px; display: grid; gap: 13px; }
+.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 3px; }
+.step-row {
+  min-width: 0; width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px;
+  padding: 7px 8px; border: 1px solid transparent; background: none; text-align: left; border-radius: 8px;
+}
+.step-row:hover { background: var(--wash); }
+.step-row[aria-pressed="true"] { background: #f2f6f1; border-color: #dae8dc; }
+.step-row.failed[aria-pressed="true"], .step-row.error[aria-pressed="true"] { background: var(--fail-bg); border-color: #efd1d5; }
+.step-row strong { font-size: 13px; display: block; overflow-wrap: anywhere; }
+.step-row small { display: block; }
+.step-row .step-time { font: 11px var(--mono); color: var(--muted); }
+.step-icon { width: 24px; height: 24px; display: grid; place-items: center; color: var(--quiet); background: #f0f3f2; border-radius: 7px; }
+.step-icon .icon { width: 13px; height: 13px; }
+.step-icon.passed { color: var(--pass); background: var(--pass-bg); }
+.step-icon.failed, .step-icon.error { color: var(--fail); background: #f4dce1; }
+.step-icon.running { color: var(--blue); background: var(--blue-bg); }
+.step-icon.running .icon { animation: spin 1.3s linear infinite; }
+.diagnosis {
+  border: 1px solid var(--line); background: #f9fbf9; border-radius: 10px; padding: 10px;
+  display: grid; gap: 7px; overflow-wrap: anywhere;
+}
+.diagnosis.failed, .diagnosis.error { border-color: #eee0e1; background: #fdf8f8; }
+.diagnosis dl, .facts { margin: 0; display: grid; gap: 8px; }
+.diagnosis dl > div { display: grid; gap: 2px; }
+.diagnosis dt, .facts dt { color: var(--muted); font-size: 11px; font-weight: 670; }
+.diagnosis dd, .facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.diagnosis dd { border: 1px solid var(--line); background: var(--paper); border-radius: 6px; padding: 4px 6px; font: 11px/1.45 var(--mono); }
+.diagnosis dd.actual { color: var(--fail); }
+.tab-list { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px; background: #e8eee9; border-radius: 9px; width: fit-content; margin-bottom: 15px; }
+.tab-list .button { background: transparent; border-color: transparent; box-shadow: none; }
+.tab-list .button[aria-current="true"] { background: var(--paper); border-color: var(--line); box-shadow: var(--shadow); }
+.filters { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.filters input, .filters select { min-height: 34px; }
+.filters .search-field { flex: 1 1 180px; max-width: 340px; }
+.filters .filter-select { width: auto; }
+.search-field { position: relative; display: flex; align-items: center; }
+.search-field .icon { color: var(--muted); position: absolute; left: 9px; width: 14px; pointer-events: none; }
+.search-field input { padding-left: 31px; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .52fr); gap: 18px; align-items: start; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.field { min-width: 0; display: grid; align-content: start; gap: 4px; }
+.field > label { font-size: 13px; font-weight: 650; }
+.field small { display: block; }
+.input-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.input-row > input, .input-row > select { flex: 1 1 180px; }
+input:not([type="checkbox"]), select, textarea {
+  display: block; width: 100%; min-width: 0; min-height: 36px; color: var(--ink); background: var(--paper);
+  border: 1px solid #c9d7cf; border-radius: 7px; padding: 6px 9px;
+}
+input::placeholder, textarea::placeholder { color: var(--quiet); }
+textarea { min-height: 71px; resize: vertical; }
+input[type="checkbox"] { accent-color: var(--pine); width: 16px; height: 16px; margin: 0; }
+input[type="file"] { font-size: 12px; }
+.check-field { display: flex; align-items: start; gap: 8px; }
+.check-field input { margin-top: 2px; }
+.check-field strong, .check-field small { display: block; }
+.step-editor { padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #f9fbf9; display: grid; gap: 9px; }
+.step-editor .step-index { color: var(--muted); font: 11px var(--mono); }
+.editor-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.actions-on-right { margin-left: auto; }
+.status-box { display: flex; align-items: start; gap: 9px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--wash); color: var(--text); font-size: 13px; }
+.status-box .icon { width: 15px; margin-top: 2px; }
+.status-box.fail { background: var(--fail-bg); border-color: #efd1d6; color: var(--fail); }
+.status-box.warn { background: var(--warn-bg); border-color: #f4dfbf; color: var(--warn); }
+.status-box.good { background: var(--pass-bg); border-color: #d4e9d7; color: var(--pass); }
+.status-box.info { background: var(--blue-bg); border-color: #d4e5e8; color: var(--blue); }
+.status-box strong { display: block; }
+.status-box p { margin-top: 2px; }
+.summary-list { display: grid; gap: 8px; }
+.summary-row { border-bottom: 1px solid var(--line); padding: 7px 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+.summary-row:first-child { padding-top: 0; }
+.summary-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.summary-row strong { overflow-wrap: anywhere; }
+.empty { padding: 23px 17px; color: var(--muted); display: grid; gap: 8px; justify-items: start; }
+.empty strong { color: var(--ink); font-size: 15px; }
+.facts > div { display: grid; align-items: baseline; grid-template-columns: minmax(90px, .5fr) minmax(0, 1fr); gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 7px; }
+.facts > div:last-child { border-bottom: 0; }
+.progress-track { height: 5px; background: #e6eeea; border-radius: 5px; overflow: hidden; }
+.progress-fill { height: 100%; background: #68a46a; transition: width .3s; }
+.run-log { white-space: pre-wrap; padding: 13px; overflow-wrap: anywhere; margin: 0; border-radius: 9px; background: #172627; color: #d8edde; font: 12px/1.6 var(--mono); max-height: 390px; overflow: auto; }
+.run-header-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.environments { display: grid; gap: 8px; }
+.env-row {
+  text-align: left; width: 100%; padding: 12px; border: 1px solid var(--line); background: var(--paper); border-radius: 10px;
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+}
+.env-row:hover { background: var(--wash); }
+.env-row[aria-pressed="true"] { background: #edf5ed; border-color: #b6d2bb; }
+.env-row b, .env-row small { display: block; overflow-wrap: anywhere; }
+.env-row .cell-icon { height: 34px; width: 34px; }
+dialog {
+  width: min(590px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0;
+  color: var(--ink); border: 1px solid #bbcfc5; border-radius: 15px; background: var(--paper); box-shadow: 0 26px 100px #12262353;
+}
+dialog::backdrop { background: #15272870; }
+.dialog-head { padding: 14px 17px; border-bottom: 1px solid var(--line); }
+.dialog-body { padding: 15px 17px 17px; }
+.dialog-head h2 { font-size: 20px; }
+.command-list { display: grid; gap: 2px; }
+.command-item { min-height: 37px; display: flex; align-items: center; justify-content: space-between; text-align: left; color: var(--ink); }
+.toast {
+  position: fixed; z-index: 12; right: 20px; bottom: 19px; padding: 10px 13px; border-radius: 9px;
+  background: #213833; color: #fff; box-shadow: 0 7px 24px #12272438; max-width: calc(100vw - 40px);
+}
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 1160px) {
+  .app { grid-template-columns: 191px minmax(0, 1fr); }
+  .page { padding-inline: 23px; }
+  .topbar { padding-inline: 23px; }
+  .dashboard-grid { grid-template-columns: minmax(0, 1fr) minmax(260px, 285px); gap: 13px; }
+  .spotlight { padding: 18px; column-gap: 10px; }
+  .metric { padding-inline: 9px; }
+}
+@media (max-width: 1000px) {
+  .app { grid-template-columns: 174px minmax(0, 1fr); }
+  .rail { padding-inline: 10px; }
+  .dashboard-grid, .detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .inspector { max-width: none; }
+}
+@media (max-width: 740px) {
+  .app { display: block; }
+  .rail { position: fixed; left: 0; top: 0; z-index: 10; width: min(247px, 80vw); transform: translateX(-102%); transition: transform .17s; }
+  .rail.open { transform: translateX(0); }
+  .rail-scrim.visible { display: block; position: fixed; inset: 0; z-index: 9; background: #15272870; border: 0; width: 100%; height: 100%; }
+  .mobile-toggle { display: inline-flex; }
+  .topbar { gap: 8px; padding-inline: 12px; }
+  .page { padding: 18px 12px 30px; }
+  .page-head { margin-bottom: 15px; }
+  .quick-search { min-width: 0; min-height: 32px; padding-inline: 8px; }
+  .quick-search kbd, .quick-search .search-label { display: none; }
+  .mode-pill { font-size: 11px; }
+  .breadcrumb { gap: 5px; font-size: 12px; }
+}
+@media (max-width: 480px) {
+  .spotlight { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .trace-stages { padding-block: 9px; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .metric { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .metric-icon { display: none !important; }
+  th, td { padding-inline: 8px; }
+  tr > :first-child { padding-left: 10px; }
+  tr > :last-child { padding-right: 10px; }
+  .row-title { white-space: normal; }
+  .row-sub { white-space: normal; }
+  .panel-head, .panel-body { padding-inline: 12px; }
+  .filters .search-field { flex-grow: 1; max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail" id="rail" aria-label="Argus workspace">
+    <a class="brand" href="#overview" aria-label="Argus overview">
+      <span class="brand-mark">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>
+          <circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      Argus
+    </a>
+    <button class="project-switch" id="project-switch" data-action="projects" type="button" aria-haspopup="dialog" aria-label="Switch project"></button>
+    <nav id="main-navigation" aria-label="Workspace sections"></nav>
+    <div class="rail-footer">
+      <a class="rail-health" id="rail-health" href="#environments"></a>
+      <button class="button quiet" type="button" data-action="search" aria-haspopup="dialog">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <path d="M8 8H6a2 2 0 1 1 2-2v12a2 2 0 1 1-2-2h12a2 2 0 1 1-2 2V6a2 2 0 1 1 2 2H8Z"/>
+        </svg>
+        Quick actions
+      </button>
+    </div>
+  </aside>
+  <button type="button" id="rail-scrim" class="rail-scrim" data-action="hide-menu" aria-label="Close navigation"></button>
+  <div class="workspace">
+    <header class="topbar">
+      <button type="button" id="menu-toggle" class="button icon-only mobile-toggle" data-action="show-menu" aria-controls="rail" aria-expanded="false" aria-label="Toggle navigation">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="breadcrumb" id="breadcrumb" aria-label="Current view"></div>
+      <button class="button quick-search" type="button" data-action="search" aria-haspopup="dialog" aria-label="Search workspace">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.6" cy="10.6" r="5.6"/><path d="m15 15 4 4"/></svg>
+        <span class="search-label">Search</span><kbd>Ctrl K</kbd>
+      </button>
+      <span class="mode-pill" title="Runs use sample data">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+        Simulation
+      </span>
+    </header>
+    <main class="page" id="content" aria-label="Argus work area">
+      <noscript>This interactive preview needs JavaScript enabled in your browser.</noscript>
+    </main>
+  </div>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <div class="dialog-head split">
+    <h2 id="dialog-title"></h2>
+    <button class="button quiet icon-only" type="button" data-action="close-dialog" aria-label="Close dialog">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="dialog-body" id="dialog-body"></div>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+
+
+"use strict";
+
+const ICONS = {
+  mark: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+  overview: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 10h18m-10 0v11"/>',
+  flask: '<path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8"/>',
+  activity: '<path d="M3 12h4l3-7 5 14 3-7h3"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
+  layers: '<path d="M12 3 3 8l9 5 9-5-9-5ZM3 12l9 5 9-5m-18 4 9 5 9-5"/>',
+  settings: '<path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h5m4 0h9"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
+  search: '<circle cx="10.6" cy="10.6" r="5.6"/><path d="m15 15 4 4"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  back: '<path d="m14 7-5 5 5 5"/>',
+  switch: '<path d="m8 9 4-4 4 4m-8 6 4 4 4-4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  play: '<path d="m8 5 11 7-11 7V5Z"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
+  browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-14-2h.01m3 0h.01"/>',
+  monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  shield: '<path d="M12 3 4.5 6v5.7c0 4.5 3 7.5 7.5 9.3 4.5-1.8 7.5-4.8 7.5-9.3V6L12 3Z"/><path d="m9 12 2 2 4-4"/>',
+  check: '<path d="m5 12 4 4 10-10"/>',
+  cross: '<path d="m6 6 12 12M18 6 6 18"/>',
+  alert: '<path d="M10.4 4.7a1.8 1.8 0 0 1 3.2 0l7.6 13.2a1.8 1.8 0 0 1-1.6 2.7H4.4a1.8 1.8 0 0 1-1.6-2.7l7.6-13.2ZM12 9v4m0 3h.01"/>',
+  circle: '<circle cx="12" cy="12" r="7"/>',
+  spinner: '<path d="M20 12a8 8 0 1 1-8-8"/>',
+  minus: '<path d="M6 12h12"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  command: '<path d="M8 8H6a2 2 0 1 1 2-2v12a2 2 0 1 1-2-2h12a2 2 0 1 1-2 2V6a2 2 0 1 1 2 2H8Z"/>',
+  disk: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M7 14h10m-9 3h.01m4 0h.01"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  file: '<path d="M6 3h8l4 4v14H6zM14 3v5h4m-9 5h6m-6 4h6"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
+  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  up: '<path d="M12 19V5m-5 5 5-5 5 5"/>',
+  down: '<path d="M12 5v14m-5-5 5 5 5-5"/>',
+  refresh: '<path d="M19 8a8 8 0 1 0 1 7m-1-11v5h-5"/>',
+  download: '<path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/>',
+  edit: '<path d="m5 14 10-10 5 5-10 10-6 1 1-6ZM13 6l5 5"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-4 4 3 3m-1-5 3 3"/>'
+};
+const NAV = [
+  { title: "Workspace", entries: [
+    ["overview", "Overview", "overview"],
+    ["tests", "Tests", "flask"],
+    ["runs", "Runs", "activity"],
+    ["roam", "Roam", "compass"],
+  ] },
+  { title: "Setup", entries: [
+    ["environments", "Environments", "layers"],
+    ["settings", "Settings", "settings"],
+  ] },
+];
+const ADAPTERS = {
+  browser: { name: "Browser", icon: "browser", target: "Website URL", cue: "https://northstar.example/checkout",
+    checks: [["page_title_contains", "Page title contains"], ["text_visible", "Text is visible"], ["url_contains", "URL contains"]] },
+  "desktop-gui": { name: "Desktop", icon: "monitor", target: "Application path", cue: "C:\\Apps\\Northstar\\Northstar.exe",
+    checks: [["window_title_contains", "Window title contains"], ["text_visible", "Text is visible"], ["element_exists", "Element exists"], ["process_running", "Process is running"], ["dialog_open", "Dialog is open"]] },
+  cli: { name: "Command", icon: "terminal", target: "Command", cue: "python -m northstar --version",
+    checks: [["exit_code_is", "Exit code is"], ["stdout_contains", "Output contains"], ["stderr_contains", "Error output contains"]] },
+};
+const PROVIDERS = {
+  ollama: { name: "Ollama", model: "qwen2.5:7b", endpoint: "http://localhost:11434" },
+  openai: { name: "OpenAI-compatible", model: "gpt-4o", endpoint: "https://api.openai.com/v1", key: true },
+  anthropic: { name: "Anthropic", model: "claude-sonnet", endpoint: "https://api.anthropic.com", key: true },
+  gemini: { name: "Gemini", model: "gemini-flash", endpoint: "https://generativelanguage.googleapis.com", key: true },
+};
+const STATUS = {
+  passed: ["Passed", "check"], failed: ["Failed", "cross"], running: ["Running", "spinner"],
+  cancelled: ["Cancelled", "stop"], cancelling: ["Stopping", "spinner"], unknown: ["Outcome unknown", "alert"],
+  error: ["Error", "alert"], skipped: ["Skipped", "minus"], queued: ["Queued", "circle"],
+  ready: ["Ready", "check"], blocked: ["Blocked", "alert"], draft: ["Draft", "file"],
+  verified: ["Verified", "shield"], unchecked: ["Unverified", "circle"], checking: ["Verifying", "spinner"],
+  unavailable: ["Unavailable", "minus"], mismatch: ["Mismatch", "alert"],
+  untouched: ["Unused", "minus"],
+};
+const PROVISION_STAGES = [
+  ["media_verified", "Verify installation media and runtime"],
+  ["provider_selected", "Check hypervisor and host policy"],
+  ["installation", "Install OS and guest runtime"],
+  ["baseline_validated", "Validate Capsule baseline"],
+  ["image_hashed", "Record image digest"],
+  ["publication", "Publish verified image and evidence"],
+];
+const RUN_OUTCOMES = [["passed", "Pass"], ["failed", "Fail a check"], ["error", "Runtime error"], ["unknown", "Lose contact with runner"]];
+const FIXTURE_HASH = "0ade8a1ccf0d1cfb4f0433ab580db89486e8bc349e0439d3e5e6744caf91b789";
+const RUNTIME_HASH = "113acf96535f8c231b8b15adae52a16e90db1dac94d082f920f8b3f6f218314d";
+const STORE_KEY = "argus.desktop.design.v1";
+
+const $ = (id) => document.getElementById(id);
+const safe = (value = "") => String(value ?? "").replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[character]));
+const icon = (name) => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || ICONS.circle) + "</svg>";
+const option = (key, label, current) => '<option value="' + safe(key) + '"' + (key === current ? " selected" : "") + ">" + safe(label) + "</option>";
+const adapterOptions = (selected) => Object.entries(ADAPTERS).map(([key, value]) => option(key, value.name, selected)).join("");
+const statusText = (status) => (STATUS[status] || STATUS.untouched)[0];
+const statusIcon = (status) => icon((STATUS[status] || STATUS.untouched)[1]);
+const chip = (status, label) => '<span class="chip ' + safe(status) + '">' + statusIcon(status) + safe(label || statusText(status)) + "</span>";
+const btn = (label, action, settings = {}) => {
+  const { symbol, kind = "", id, disabled = false, title, value, index, focus } = settings;
+  return '<button type="button" class="button ' + safe(kind) + '" data-action="' + safe(action) + '"'
+    + (id ? ' data-id="' + safe(id) + '"' : "")
+    + (value !== undefined ? ' data-value="' + safe(value) + '"' : "")
+    + (index !== undefined ? ' data-index="' + safe(index) + '"' : "")
+    + (focus ? ' data-focus="' + safe(focus) + '"' : "")
+    + (title ? ' aria-label="' + safe(title) + '" title="' + safe(title) + '"' : "")
+    + (disabled ? " disabled" : "") + ">" + (symbol ? icon(symbol) : "") + (label ? safe(label) : "") + "</button>";
+};
+const link = (label, route, symbol, kind = "") => '<a class="button ' + safe(kind) + '" href="#' + safe(route) + '">' + (symbol ? icon(symbol) : "") + safe(label) + "</a>";
+const notice = (message, detail = "", tone = "") => '<div class="status-box ' + tone + '" role="status">'
+  + icon(tone === "good" ? "check" : tone === "warn" || tone === "fail" ? "alert" : "circle")
+  + "<div><strong>" + safe(message) + "</strong>" + (detail ? "<p>" + safe(detail) + "</p>" : "") + "</div></div>";
+const selected = (value) => value ? " checked" : "";
+let fieldSequence = 0;
+function field(label, markup, help = "") {
+  const openingTag = markup.slice(0, markup.indexOf(">"));
+  const existingId = /\sid="([^"]+)"/.exec(openingTag)?.[1];
+  const id = existingId || "field-" + (++fieldSequence);
+  const control = existingId ? markup : markup.replace(/^<(input|select|textarea)/, '$& id="' + id + '"');
+  return '<div class="field"><label for="' + id + '">' + safe(label) + "</label>" + control
+    + (help ? "<small>" + safe(help) + "</small>" : "") + "</div>";
+}
+function textInput(name, value, attrs = "") {
+  return '<input name="' + safe(name) + '" value="' + safe(value) + '" ' + attrs + ">";
+}
+function dropdown(name, choices, selectedValue, attrs = "") {
+  return '<select name="' + safe(name) + '" ' + attrs + ">" + choices.map(([key, label]) => option(key, label, selectedValue)).join("") + "</select>";
+}
+function facts(entries) {
+  return '<dl class="facts">' + entries.map(([label, value]) => "<div><dt>" + safe(label) + "</dt><dd>" + safe(value) + "</dd></div>").join("") + "</dl>";
+}
+function empty(title, detail = "", action = "") {
+  return '<div class="empty"><strong>' + safe(title) + "</strong>" + (detail ? "<span>" + safe(detail) + "</span>" : "") + action + "</div>";
+}
+function formatTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return date.toDateString() === new Date().toDateString() ? time : date.toLocaleDateString([], { month: "short", day: "numeric" }) + " · " + time;
+}
+function duration(seconds) {
+  return Number.isFinite(seconds) ? seconds.toFixed(1) + "s" : "—";
+}
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+const actionStep = (label, instruction = label) => ({ kind: "action", label, instruction });
+const checkStep = (label, check, expect) => ({ kind: "check", label, check, expect });
+
+function defaultEnvironments(withDemoImage) {
+  const local = { id: "local", name: "This computer", type: "Local", provider: "Local process", status: "ready",
+    detail: "Uses this computer’s installed test runtimes.", network: "Host session" };
+  const windows = { id: "win11", name: "Windows 11 Capsule", type: "Capsule", provider: "Hyper-V", status: "blocked",
+    detail: "Protected Hyper-V bootstrap requires native validation.", network: "Host-only" };
+  const ubuntu = { id: "ubuntu", name: "Ubuntu 24.04 Capsule", type: "Capsule", provider: "libvirt / KVM", status: "ready",
+    detail: "Example published image with verified provisioning evidence.", network: "Host-only", image: "ENV-DEMO-019" };
+  return withDemoImage ? [local, ubuntu, windows] : [local, windows];
+}
+function newProject(id, name, path, demo = false) {
+  return { id, name, path, demo, tests: [], runs: [], environments: defaultEnvironments(demo),
+    settings: { model: { provider: "ollama", model: PROVIDERS.ollama.model, endpoint: PROVIDERS.ollama.endpoint,
+      credential: false, connection: demo ? "ready" : "unchecked" },
+      runtimes: { browser: demo ? "ready" : "blocked", "desktop-gui": "blocked", cli: "ready" },
+      defaultEnvironment: "local", retain: true, minutes: 5, memory: true },
+    build: null };
+}
+function seedRun(id, test, status, seconds, age, environment = "This computer") {
+  const split = (index) => {
+    if (status === "failed" && index > 2) return null;
+    if (test.id === "checkout" && status === "failed") return seconds * [4.2, 5.7, 8.7][index] / 18.6;
+    return seconds / test.steps.length;
+  };
+  const steps = test.steps.map((step, index) => ({
+    ...clone(step), status: status === "failed" && index === 2 ? "failed" :
+      status === "failed" && index > 2 ? "skipped" : "passed",
+    elapsed: split(index),
+  }));
+  return { id, testId: test.id, title: test.name, adapter: test.adapter, target: test.target, kind: "test",
+    status, expectedOutcome: status, steps, elapsed: seconds, environment, model: "Ollama · " + PROVIDERS.ollama.model,
+    startedAt: Date.now() - age * 60_000, evidence: "verified", retained: null, log: ["Run started", "Target launched", "Result recorded"] };
+}
+function seed() {
+  const project = newProject("northstar", "Northstar QA", "Samples / Northstar QA", true);
+  project.tests = [
+    { id: "checkout", name: "Checkout order confirmation", adapter: "browser", target: "https://northstar.example/checkout", group: "Commerce",
+      steps: [actionStep("Open the storefront"), actionStep("Submit the fixture order"), checkStep("Confirm order status", "text_visible", "Order confirmed"),
+        checkStep("Verify confirmation number", "text_visible", "Order #2481")] },
+    { id: "login", name: "Customer sign-in", adapter: "browser", target: "https://northstar.example/sign-in", group: "Account",
+      steps: [actionStep("Sign in as the sample user"), checkStep("Check dashboard title", "page_title_contains", "Account overview")] },
+    { id: "inventory", name: "Inventory export", adapter: "cli", target: "northstar inventory export", group: "Data",
+      steps: [checkStep("Check exit code", "exit_code_is", "0"), checkStep("Check export output", "stdout_contains", "Export complete")] },
+    { id: "preferences", name: "Preferences persist after restart", adapter: "desktop-gui", target: "Northstar.exe", group: "Desktop",
+      steps: [actionStep("Change a sample preference"), checkStep("Check saved preference", "text_visible", "Compact view")] },
+    { id: "receipt", name: "Receipt preview opens", adapter: "browser", target: "https://northstar.example/receipt", group: "Commerce",
+      steps: [checkStep("Check tab title", "page_title_contains", "Receipt")] },
+    { id: "version", name: "Command reports its version", adapter: "cli", target: "northstar --version", group: "Smoke",
+      steps: [checkStep("Check exit code", "exit_code_is", "0"), checkStep("Check version output", "stdout_contains", "Northstar")] },
+  ];
+  const [checkout, login, inventory, , receipt] = project.tests;
+  const latest = seedRun("RUN-0108", checkout, "failed", 18.6, 7);
+  latest.steps[2].observed = "Payment request timed out";
+  latest.steps[3].elapsed = null;
+  latest.log.push("Check failed · Confirm order status", "ATES manifest finalized");
+  const retained = seedRun("RUN-0106", checkout, "failed", 21.9, 64, "Ubuntu 24.04 Capsule");
+  retained.steps[2].observed = "Payment request timed out";
+  retained.steps[3].elapsed = null;
+  retained.retained = { id: "CAP-DEMO-027", generation: 1, state: "quarantined" };
+  project.runs = [
+    latest, seedRun("RUN-0107", inventory, "passed", 3.2, 23), retained,
+    seedRun("RUN-0105", login, "passed", 12.4, 76), seedRun("RUN-0104", receipt, "passed", 8.1, 116),
+  ];
+  const receiptRun = project.runs.at(-1);
+  receiptRun.evidence = "unchecked";
+  receiptRun.evidenceMismatch = true;
+  return { version: 1, currentProject: project.id, projects: [project], sequence: 108 };
+}
+
+function restore() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (stored?.version !== 1 || !Array.isArray(stored.projects) || !stored.projects.length) return seed();
+    for (const project of stored.projects) {
+      for (const run of project.runs) {
+        if (run.status === "running" || run.status === "cancelling") {
+          run.status = "unknown";
+          run.evidence = "unavailable";
+          run.reason = "The preview closed before the runner reported a final outcome.";
+          run.log.push(run.reason);
+          for (const step of run.steps) if (["running", "queued"].includes(step.status)) step.status = "unknown";
+        }
+        if (run.evidence === "checking") run.evidence = "unchecked";
+        if (run.retained?.state === "reconnecting") run.retained.state = "unknown";
+      }
+      if (project.build?.status === "running") {
+        project.build.status = "unknown";
+        project.build.reason = "Session closed before cleanup was confirmed.";
+      }
+      if (project.settings.model.connection === "checking") project.settings.model.connection = "unchecked";
+      for (const key of Object.keys(project.settings.runtimes)) {
+        if (project.settings.runtimes[key] === "checking") project.settings.runtimes[key] = "blocked";
+      }
+    }
+    return stored;
+  } catch {
+    return seed();
+  }
+}
+
+let data = restore();
+function persist() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); }
+  catch { /* A browser with storage disabled can still run the full demo for one session. */ }
+}
+const project = () => data.projects.find((item) => item.id === data.currentProject) || data.projects[0];
+const nextId = (prefix) => prefix + "-" + String(++data.sequence).padStart(4, "0");
+const testById = (id) => project().tests.find((item) => item.id === id);
+const runById = (id) => project().runs.find((item) => item.id === id);
+const environmentById = (id) => project().environments.find((item) => item.id === id);
+const lastResult = (testId) => project().runs.find((run) => run.kind === "test" && run.testId === testId);
+const activeRun = () => project().runs.find((run) => run.status === "running" || run.status === "cancelling");
+const needsModel = (test) => test.kind === "roam" || test.steps.some((step) => step.kind === "action");
+
+const ui = {
+  testQuery: "", testAdapter: "all", runStatus: "all", selectedSteps: new Map(), runTabs: new Map(),
+  editor: null, roamDraft: null, buildDraft: null, selectedEnvironment: "local", modelDraft: null,
+  launch: null, resumeLaunch: false, dialog: null, opener: null, railOpen: false, toastTimer: null,
+};
+const mobile = matchMedia("(max-width: 740px)");
+
+function route() {
+  const [page, name] = location.hash.slice(1).split("/");
+  return { page: page || "overview", name: name || "" };
+}
+function navigate(hash) {
+  if (location.hash === "#" + hash) render();
+  else location.hash = hash;
+}
+function activePage() {
+  const page = route().page;
+  return ({ test: "tests", run: "runs", build: "environments" })[page] || page;
+}
+function firstIssue(run) {
+  const index = run.steps.findIndex((step) => ["failed", "error", "unknown"].includes(step.status));
+  if (index >= 0) return index;
+  const running = run.steps.findIndex((step) => step.status === "running");
+  return running >= 0 ? running : 0;
+}
+function selectedStep(run) {
+  return ui.selectedSteps.get(run.id) ?? firstIssue(run);
+}
+function checkName(adapter, kind) {
+  return ADAPTERS[adapter].checks.find(([key]) => key === kind)?.[1] || "Check";
+}
+function runPlan(test, environment) {
+  const current = project();
+  return [
+    { label: "Project", status: "ready", detail: current.name },
+    { label: "Execution location", status: environment?.status || "blocked",
+      detail: environment?.status === "ready" ? environment.name : environment?.detail || "Select an environment.",
+      fix: "environments" },
+    { label: "Target runtime", status: current.settings.runtimes[test.adapter],
+      detail: ADAPTERS[test.adapter].name + " adapter", fix: "settings/runtimes" },
+    { label: "Model connection", status: needsModel(test) ? current.settings.model.connection : "untouched",
+      detail: needsModel(test) ? PROVIDERS[current.settings.model.provider].name + " · " + current.settings.model.model : "Structured checks only",
+      fix: "settings/models" },
+  ];
+}
+function launchBlocked(rows) {
+  return rows.some((row) => row.status !== "ready" && row.status !== "untouched");
+}
+
+
+/* Views share the same fixtures and status vocabulary as the controller. */
+
+function pageHeader(title, note = "", actions = "", back = "") {
+  return `<header class="page-head">
+    <div>${back}<h1 id="page-title" tabindex="-1">${safe(title)}</h1>${note ? `<p class="muted">${safe(note)}</p>` : ""}</div>
+    ${actions ? `<div class="inline">${actions}</div>` : ""}
+  </header>`;
+}
+
+function panel(title, body, hint = "", action = "") {
+  return `<section class="panel">
+    <header class="panel-head"><div><h2>${safe(title)}</h2>${hint ? `<small>${safe(hint)}</small>` : ""}</div>${action}</header>
+    <div class="panel-body">${body}</div>
+  </section>`;
+}
+
+function backLink(label, hash) {
+  return `<a class="back-link" href="#${safe(hash)}">${icon("back")}${safe(label)}</a>`;
+}
+
+function renderRail() {
+  const current = project();
+  $("project-switch").innerHTML = `
+    <span class="project-letter">${safe(current.name.charAt(0).toUpperCase())}</span>
+    <span><strong>${safe(current.name)}</strong><small>${current.demo ? "Sample project" : "Demo project"}</small></span>${icon("switch")}`;
+  $("main-navigation").innerHTML = NAV.map(({ title, entries }) => `
+    <div class="nav-group"><div class="eyebrow">${title}</div>
+      ${entries.map(([key, label, glyph]) => `<a class="nav-link" href="#${key}"
+        ${key === activePage() ? 'aria-current="page"' : ""}>
+        ${icon(glyph)}<span class="nav-label">${label}</span>
+        ${key === "tests" ? `<span class="nav-count" aria-label="${current.tests.length} saved tests">${current.tests.length}</span>` : ""}
+      </a>`).join("")}
+    </div>`).join("");
+  const env = environmentById(current.settings.defaultEnvironment);
+  $("rail-health").innerHTML = `<span class="ready-dot"></span><span>${safe(env?.type || "Local")} ready</span>`;
+  $("breadcrumb").innerHTML = `<span class="project-name">${safe(current.name)}</span>${icon("chevron")}
+    <strong>${safe(NAV.flatMap((group) => group.entries).find(([key]) => key === activePage())?.[1] || "Overview")}</strong>`;
+}
+
+function activeBanner() {
+  return '<div id="active-banner">' + bannerContents() + "</div>";
+}
+
+function bannerContents() {
+  const planned = activeRun();
+  if (planned && route().page !== "run") {
+    return `<div class="active-strip split" role="status"><span>${statusText(planned.status)} · ${safe(planned.title)}</span>
+      ${link("View run", "run/" + planned.id, "arrow", "small")}</div>`;
+  }
+  if (ui.resumeLaunch && ui.launch && !ui.dialog) {
+    return `<div class="active-strip split"><span>Run setup saved · ${safe(ui.launch.test.name)}</span>
+      ${btn("Return to run setup", "resume-launch", { symbol: "arrow", kind: "small" })}</div>`;
+  }
+  return "";
+}
+
+function overview() {
+  const current = project();
+  const last = current.runs[0];
+  const passed = current.tests.filter((test) => lastResult(test.id)?.status === "passed").length;
+  const unresolved = current.tests.filter((test) => ["failed", "error", "unknown"].includes(lastResult(test.id)?.status)).length;
+  const metric = (href, value, label, symbol) => `<a class="metric" href="#${href}"><span class="metric-icon">${icon(symbol)}</span>
+    <div><b>${value}</b><span>${label}</span></div></a>`;
+  return pageHeader("Testing workspace", "Build a test, run it, and inspect what happened.", link("New test", "test/new", "plus", "primary"))
+    + activeBanner() + `<div class="dashboard-grid">
+      <div class="stack">
+        ${last ? spotlight(last) : `<section class="spotlight">
+          <div class="spotlight-copy"><h2>Run your first test</h2><p>Create a test to check an app, website, or command.</p>
+            <div class="inline">${link("Create a test", "test/new", "plus", "primary")}</div></div></section>`}
+        <section class="panel metrics" aria-label="Latest test results">
+          ${metric("tests", current.tests.length, "Saved tests", "flask")}
+          ${metric("runs", passed, "Latest passed", "check")}
+          ${metric("runs", unresolved, "Need attention", "alert")}
+        </section>
+        <section class="panel">
+          <header class="panel-head"><div><h2>Project tests</h2></div>${link("View all", "tests", "arrow", "small quiet")}</header>
+          ${testTable(current.tests.slice(0, 5), true)}
+        </section>
+      </div>
+      ${last ? inspector(last, true) : panel("Latest run", empty("No results yet", "Run a saved test to see its steps and evidence here."))}
+    </div>`;
+}
+
+function spotlight(run) {
+  const max = 5;
+  const nodes = run.steps.slice(0, max);
+  const passing = run.steps.filter((step) => step.status === "passed").length;
+  return `<section class="spotlight" aria-label="Latest run">
+    <div class="spotlight-copy">
+      <div class="split"><span class="eyebrow">Latest run</span>${chip(run.status)}</div>
+      <h2>${safe(run.title)}</h2>
+      <p class="meta">${safe(run.id)} · ${safe(run.environment)} · ${safe(duration(run.elapsed))}</p>
+      <div class="inline">
+        ${run.kind === "test" && testById(run.testId)
+          ? btn("Run again", "launch-test", { id: run.testId, symbol: "play", kind: "primary", disabled: !!activeRun() })
+          : link("Open run", "run/" + run.id, "arrow", "primary")}
+        ${btn("View evidence", "view-evidence", { id: run.id, symbol: "shield", kind: "quiet" })}
+      </div>
+    </div>
+    <div class="trace" aria-label="Execution progress">
+      <div class="trace-label">STEP OUTCOMES</div>
+      <div class="trace-stages">
+        ${nodes.map((step, index) => `
+          <div class="trace-stage" title="${safe(step.label)} · ${statusText(step.status)}">
+            <span class="trace-node ${safe(step.status)}">${statusIcon(step.status)}</span>
+            <span>${index + 1}</span>
+          </div>`).join("")}
+      </div>
+      <div class="trace-summary"><span>${passing}/${run.steps.length} passed</span>
+        <span>${run.evidence === "verified" ? "Evidence verified" : safe(statusText(run.evidence))}</span></div>
+    </div>
+  </section>`;
+}
+
+function testTable(tests, compact = false) {
+  if (!tests.length) return empty("No matching tests", "Create a test or clear the filters.");
+  return `<div class="table-scroll"><table>
+    <thead><tr><th scope="col">Test name</th><th scope="col">Target</th><th scope="col">Last result</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>${tests.map((test) => {
+      const result = lastResult(test.id);
+      const adapter = ADAPTERS[test.adapter];
+      return `<tr><td><div class="first-cell">
+        <span class="cell-icon">${icon(adapter.icon)}</span>
+        <div><a class="row-title" href="#test/${safe(test.id)}">${safe(test.name)}</a>
+          <small class="row-sub">${safe(test.group || (test.steps.length + " steps"))}</small></div></div></td>
+        <td>${adapter.name}</td><td>${chip(result?.status || "draft", result ? "" : "Untested")}</td>
+        <td>${compact ? "" : link("Edit", "test/" + test.id, null, "small quiet")}
+          ${btn(compact ? "" : "Run", "launch-test", { id: test.id, symbol: "play", kind: compact ? "small icon-only quiet" : "small",
+            title: "Run " + test.name, disabled: !!activeRun() })}</td></tr>`;
+    }).join("")}</tbody>
+  </table></div>`;
+}
+
+function filteredTests() {
+  const needle = ui.testQuery.trim().toLowerCase();
+  return project().tests.filter((test) => (ui.testAdapter === "all" || test.adapter === ui.testAdapter)
+    && [test.name, test.group, test.target].some((part) => String(part || "").toLowerCase().includes(needle)));
+}
+
+function testsView() {
+  const filters = [["all", "All targets"], ...Object.entries(ADAPTERS).map(([id, value]) => [id, value.name])];
+  return pageHeader("Tests", "Keep target, steps, and expected outcomes together.", link("New test", "test/new", "plus", "primary"))
+    + activeBanner() + `<section class="panel">
+      <div class="filters">
+        <label class="search-field">${icon("search")}${textInput("test-query", ui.testQuery,
+          'id="test-query" type="search" autocomplete="off" aria-label="Find a test" placeholder="Find a test…"')}</label>
+        ${dropdown("test-adapter", filters, ui.testAdapter, 'id="test-adapter" class="filter-select" aria-label="Filter by target"')}
+        <small id="test-count">${filteredTests().length} shown</small>
+      </div>
+      <div id="test-rows">${testTable(filteredTests())}</div>
+    </section>`;
+}
+
+function prepareEditor(id) {
+  if (ui.editor?.routeId === id && ui.editor.projectId === project().id) return ui.editor;
+  const existing = testById(id);
+  ui.editor = {
+    routeId: id, projectId: project().id, message: "",
+    test: existing ? clone(existing) : { id: "", name: "", adapter: "cli", target: "", group: "",
+      steps: [checkStep("", "exit_code_is", "0")] },
+  };
+  return ui.editor;
+}
+function editorView(id) {
+  if (id !== "new" && !testById(id)) return pageHeader("Test unavailable", "This project has no test with that identity.", link("Open Tests", "tests", "back"));
+  const editor = prepareEditor(id);
+  const test = editor.test;
+  const adapter = ADAPTERS[test.adapter];
+  const renderStep = (step, index) => `<div class="step-editor">
+    <div class="split">
+      <span class="step-index">STEP ${String(index + 1).padStart(2, "0")} · ${step.kind === "action" ? "Model action" : "Check"}</span>
+      <div class="inline">
+        ${btn("", "move-step", { index, value: -1, symbol: "up", kind: "small icon-only quiet", title: "Move step " + (index + 1) + " up",
+          disabled: index === 0, focus: "move-up-" + index })}
+        ${btn("", "move-step", { index, value: 1, symbol: "down", kind: "small icon-only quiet", title: "Move step " + (index + 1) + " down",
+          disabled: index === test.steps.length - 1, focus: "move-down-" + index })}
+        ${btn("", "remove-step", { index, symbol: "cross", kind: "small icon-only quiet", title: "Remove step " + (index + 1),
+          disabled: test.steps.length === 1 })}
+      </div>
+    </div>
+    ${field("Step name", textInput("label-" + index, step.label, 'maxlength="90" placeholder="Describe this step"'))}
+    ${step.kind === "action"
+      ? field("Instruction", `<textarea name="instruction-${index}" required maxlength="600">${safe(step.instruction)}</textarea>`)
+      : `<div class="form-grid">
+        ${field("Assertion", dropdown("check-" + index, adapter.checks, step.check))}
+        ${field("Expected value", textInput("expect-" + index, step.expect, 'required maxlength="500"'))}
+      </div>`}
+  </div>`;
+  return pageHeader(id === "new" ? "New test" : "Edit test", "Define the target and the conditions that count as a pass.", "", backLink("Tests", "tests"))
+    + activeBanner() + `<div class="detail-grid">
+      <form id="test-editor" class="stack">
+        ${panel("Test details", `<div class="stack compact">
+          <div class="form-grid">
+            ${field("Test name", textInput("name", test.name, 'required maxlength="90" placeholder="Inventory export finishes"'))}
+            ${field("Target type", dropdown("adapter", Object.entries(ADAPTERS).map(([key, value]) => [key, value.name]), test.adapter))}
+          </div>
+          ${field(adapter.target, textInput("target", test.target, 'required maxlength="400" placeholder="' + safe(adapter.cue) + '"'))}
+        </div>`)}
+        ${panel("Steps and checks", `<div class="stack compact">
+          ${test.steps.map(renderStep).join("")}
+          <div class="inline">
+            ${btn("Add check", "add-step", { value: "check", symbol: "plus", focus: "add-check" })}
+            ${btn("Add model action", "add-step", { value: "action", symbol: "plus", kind: "quiet", focus: "add-action" })}
+          </div>
+        </div>`)}
+        <div class="editor-actions">
+          ${link("Back to tests", "tests", "back", "quiet")}
+          <button class="button actions-on-right" type="submit" name="save" value="save">Save test</button>
+          <button class="button primary" type="submit" name="save" value="run">${icon("play")}Save and review run</button>
+        </div>
+        <div id="editor-feedback" aria-live="polite">${editor.message ? notice(editor.message, "", "fail") : ""}</div>
+      </form>
+      ${panel("Run requirements", `<div class="stack compact">
+        ${facts([
+          ["Runtime", adapter.name],
+          ["Model", needsModel(test) ? "Required for model actions" : "Structured checks run independently"],
+          ["Environment", environmentById(project().settings.defaultEnvironment)?.name || "This computer"],
+        ])}
+        ${link("Runtime and model settings", "settings/models", "settings", "small quiet")}
+      </div>`)}
+    </div>`;
+}
+
+function runTable(runs) {
+  if (!runs.length) return empty("No runs match this filter", "Run a test from the test library.", link("Open Tests", "tests", "flask", "small"));
+  return `<div class="table-scroll"><table>
+    <thead><tr><th scope="col">Run</th><th scope="col">Outcome</th><th scope="col">Environment</th><th scope="col">Evidence</th><th scope="col">Started</th></tr></thead>
+    <tbody>${runs.map((run) => `<tr>
+      <td><a class="row-title" href="#run/${safe(run.id)}">${safe(run.title)}</a><small class="row-sub mono">${safe(run.id)} · ${run.kind === "roam" ? "Roam" : ADAPTERS[run.adapter].name}</small></td>
+      <td>${chip(run.status)}</td><td>${safe(run.environment)}</td><td>${chip(run.evidence)}</td><td>${safe(formatTime(run.startedAt))}</td>
+    </tr>`).join("")}</tbody>
+  </table></div>`;
+}
+
+function runsView() {
+  const current = project();
+  const statuses = [["all", "All outcomes"], ...["passed", "failed", "error", "cancelled", "unknown"].map((id) => [id, statusText(id)])];
+  return pageHeader("Run history", "Review results, evidence, and retained Capsules.", link("Open Tests", "tests", "flask"))
+    + activeBanner() + `<section class="panel">
+      <div class="filters">${dropdown("run-status", statuses, ui.runStatus, 'id="run-status" class="filter-select" aria-label="Filter by outcome"')}</div>
+      ${runTable(current.runs.filter((run) => ui.runStatus === "all" || run.status === ui.runStatus))}
+    </section>`;
+}
+
+function stepList(run) {
+  return `<ol class="steps">${run.steps.map((step, index) => `<li>
+      <button type="button" class="step-row ${safe(step.status)}" data-action="step-detail" data-id="${safe(run.id)}"
+        data-index="${index}" data-focus="${safe(run.id)}-step-${index}" aria-pressed="${index === selectedStep(run)}">
+        <span class="step-icon ${safe(step.status)}">${statusIcon(step.status)}</span>
+        <span><strong>${safe(step.label)}</strong><small>${statusText(step.status)}</small></span>
+        <span class="step-time">${duration(step.elapsed)}</span>
+      </button></li>`).join("")}</ol>`;
+}
+
+function stepDetails(run) {
+  const step = run.steps[selectedStep(run)];
+  if (!step) return "";
+  const bad = step.status === "failed" || step.status === "error";
+  const observed = step.observed || (step.status === "passed" && step.expect ? step.expect : "");
+  return `<div class="diagnosis ${bad ? safe(step.status) : ""}">
+    <h3>${bad ? "Failure detail" : safe(step.label)}</h3>
+    ${step.expect || observed ? `<dl>
+      ${step.expect ? `<div><dt>Expected</dt><dd>${safe(step.expect)}</dd></div>` : ""}
+      ${observed ? `<div><dt>Observed</dt><dd class="${bad ? "actual" : ""}">${safe(observed)}</dd></div>` : ""}
+    </dl>` : `<small>${safe(step.instruction || statusText(step.status))}</small>`}
+    ${bad && step.status === "failed" ? "<small>The target returned a different value for this check.</small>" : ""}
+    ${step.status === "error" ? "<small>The target runtime ended before the check could complete.</small>" : ""}
+  </div>`;
+}
+
+function inspector(run, compact = false) {
+  const details = compact ? stepDetails(run) : "";
+  return `<section class="panel inspector" aria-label="Run inspector">
+    <header class="panel-head"><div><h2>Run inspector</h2><small class="mono">${safe(run.id)} · ${ADAPTERS[run.adapter].name}</small></div>${chip(run.status)}</header>
+    <div class="panel-body">${stepList(run)}${details}</div>
+    ${compact ? `<footer class="panel-foot"><small>${safe(formatTime(run.startedAt))}</small>
+      ${link("Open full run", "run/" + run.id, "arrow", "small")}</footer>` : ""}
+  </section>`;
+}
+
+function runEvidence(run) {
+  const settled = !["running", "cancelling", "unknown"].includes(run.status);
+  const verified = run.evidence === "verified";
+  return panel("ATES evidence", `<div class="stack">
+    <div class="split"><span class="muted">Verification status</span>${chip(run.evidence)}</div>
+    ${facts([["Run", run.id], ["Outcome", statusText(run.status)], ["Execution", run.environment], ["Target", ADAPTERS[run.adapter].name]])}
+    ${run.evidence === "unavailable" ? notice("Evidence unavailable", "A final manifest is unavailable until the run outcome is known.", "warn") : ""}
+    ${run.evidence === "mismatch" ? notice("Verification failed", "The sample manifest disagrees with the recorded event stream.", "fail") : ""}
+    ${verified ? notice("Sample manifest verified", "The evidence state applies to this recorded result.", "good") : ""}
+    <div class="inline">
+      ${btn(verified ? "Verify again" : "Verify sample evidence", "verify-evidence", { id: run.id, symbol: "shield", kind: "primary",
+        disabled: !settled || run.evidence === "checking", focus: "verify-evidence" })}
+      ${btn("Download sample manifest", "download-evidence", { id: run.id, symbol: "download", disabled: !verified })}
+    </div>
+  </div>`);
+}
+
+function runView(id) {
+  const run = runById(id);
+  if (!run) return pageHeader("Run unavailable", "Open a run from this project’s history.", link("Run history", "runs", "back"));
+  const tab = ui.runTabs.get(id) || "steps";
+  const running = run.status === "running" || run.status === "cancelling";
+  const completed = run.steps.filter((step) => !["queued", "running"].includes(step.status)).length;
+  const actions = running ? btn(run.status === "cancelling" ? "Stopping…" : "Stop run", "stop-run",
+    { id, symbol: "stop", kind: "danger", disabled: run.status === "cancelling", focus: "stop-run" })
+    : run.kind === "test" && testById(run.testId) ? btn("Run again", "launch-test",
+      { id: run.testId, symbol: "play", kind: "primary", disabled: !!activeRun() }) : "";
+  const tabs = [["steps", "Steps"], ["evidence", "Evidence"], ["log", "Run log"]];
+  let body;
+  if (tab === "evidence") body = runEvidence(run);
+  else if (tab === "log") body = panel("Run log", `<pre class="run-log">${safe(run.log.join("\n"))}</pre>`);
+  else body = panel("Selected step", stepDetails(run), "Inspect the expected and recorded outcomes from this run.");
+  return pageHeader(run.title, "", actions, backLink("Run history", "runs"))
+    + `<div class="stack">
+      <div class="run-header-meta">${chip(run.status)}<span class="mono">${safe(run.id)}</span><span>·</span>
+        <span>${safe(run.environment)}</span><span>·</span><span>${safe(duration(run.elapsed))}</span></div>
+      ${running ? `<div class="progress-track" role="progressbar" aria-label="Run progress" aria-valuemin="0" aria-valuemax="${run.steps.length}" aria-valuenow="${completed}">
+        <div class="progress-fill" style="width:${Math.round(completed / run.steps.length * 100)}%"></div></div>` : ""}
+      ${run.reason ? notice(statusText(run.status), run.reason, run.status === "error" ? "fail" : "warn") : ""}
+      ${run.kind === "roam" && run.finding ? panel("Finding", `<div class="stack compact">
+        <p>${safe(run.finding)}</p>${btn("Create regression draft", "regression-draft", { id, symbol: "plus" })}
+      </div>`) : ""}
+      <div class="detail-grid">
+        ${inspector(run)}
+        <div class="stack compact">
+          <nav class="tab-list" aria-label="Run details">
+            ${tabs.map(([key, label]) => `<button class="button small" type="button" aria-current="${tab === key}"
+              data-action="run-tab" data-id="${safe(id)}" data-value="${key}" data-focus="run-tab-${key}">${label}</button>`).join("")}
+          </nav>
+          ${body}
+          ${run.retained ? panel("Failure Capsule", `<div class="stack compact">
+            ${facts([["Capsule", run.retained.id], ["Generation", run.retained.generation], ["State", CAPSULE_LABELS[run.retained.state]]])}
+            ${btn(run.retained.state === "reconnecting" ? "Reconnecting…" : "Inspect retained Capsule", "inspect-capsule",
+              { id, symbol: "shield", disabled: run.retained.state !== "quarantined", focus: "inspect-capsule" })}
+            ${run.retained.inspected ? notice("Inspection complete", "The same Capsule returned to quarantine.", "good") : ""}
+          </div>`) : ""}
+        </div>
+      </div>
+    </div>`;
+}
+
+const CAPSULE_LABELS = { quarantined: "Quarantined", reconnecting: "Reconnecting", unknown: "Recovery required" };
+
+function roamView() {
+  const current = project();
+  const draft = ui.roamDraft || { adapter: "browser", target: "https://northstar.example/checkout",
+    goal: "Walk through checkout with the sample cart.", minutes: current.settings.minutes };
+  const adapter = ADAPTERS[draft.adapter];
+  return pageHeader("Roam", "Explore a sample target and turn findings into repeatable checks.")
+    + activeBanner() + `<div class="detail-grid">
+      ${panel("Exploration setup", `<form id="roam-form" class="stack">
+        <div class="form-grid">
+          ${field("Target type", dropdown("adapter", Object.entries(ADAPTERS).map(([key, value]) => [key, value.name]), draft.adapter))}
+          ${field("Time budget in minutes", textInput("minutes", draft.minutes, 'required type="number" min="1" max="60"'))}
+        </div>
+        ${field(adapter.target, textInput("target", draft.target, 'required maxlength="400"'))}
+        ${field("Goal", `<textarea name="goal" required maxlength="400">${safe(draft.goal)}</textarea>`)}
+        <div id="roam-feedback" aria-live="polite"></div>
+        <div><button class="button primary" type="submit">${icon("play")}Review Roam run</button></div>
+      </form>`)}
+      ${panel("Model connection", `<div class="stack compact">
+        <div class="split"><strong>${safe(PROVIDERS[current.settings.model.provider].name)}</strong>${chip(current.settings.model.connection)}</div>
+        <p class="muted mono">${safe(current.settings.model.model)}</p>
+        ${link("Model settings", "settings/models", "settings", "small")}
+      </div>`)}
+    </div>`;
+}
+
+function environmentsView() {
+  const current = project();
+  const selectedEnv = environmentById(ui.selectedEnvironment) || current.environments[0];
+  return pageHeader("Environments", "Check which execution locations are ready before running a test.", link("Build from ISO", "build", "plus", "primary"))
+    + activeBanner() + `<div class="detail-grid">
+      ${panel("Execution locations", `<div class="environments">${current.environments.map((env) => `
+        <button class="env-row" type="button" aria-pressed="${env.id === selectedEnv.id}" data-action="select-environment"
+          data-id="${safe(env.id)}" data-focus="env-${safe(env.id)}">
+          <span class="cell-icon">${icon(env.type === "Local" ? "monitor" : "layers")}</span>
+          <span><b>${safe(env.name)}</b><small>${safe(env.provider)}${env.id === current.settings.defaultEnvironment ? " · Project default" : ""}</small></span>
+          ${chip(env.status)}
+        </button>`).join("")}</div>`)}
+      ${panel(selectedEnv.name, `<div class="stack compact">
+        ${selectedEnv.status === "blocked" ? notice("Capsule unavailable", selectedEnv.detail, "warn")
+          : `<p class="muted">${safe(selectedEnv.detail)}</p>`}
+        ${facts([["Provider", selectedEnv.provider], ["Network", selectedEnv.network],
+          ...(selectedEnv.image ? [["Published image", selectedEnv.image], ["Evidence", "Verified sample"]] : [])])}
+        ${btn(selectedEnv.id === current.settings.defaultEnvironment ? "Project default" : "Use as project default", "default-environment",
+          { id: selectedEnv.id, symbol: "check", disabled: selectedEnv.status !== "ready" || selectedEnv.id === current.settings.defaultEnvironment })}
+      </div>`)}
+    </div>`;
+}
+
+function buildDefaults() {
+  return { name: "Ubuntu QA Capsule", profile: "ubuntu", iso: "", isoDigest: "", runtime: "", runtimeDigest: "",
+    network: "Host-only", scenario: "success" };
+}
+function buildView() {
+  const current = project();
+  const build = current.build;
+  if (build) {
+    const running = build.status === "running";
+    return pageHeader("Build from ISO", build.name, "", backLink("Environments", "environments"))
+      + `<div class="detail-grid">
+        ${panel("Provisioning progress", `<ol class="steps">${PROVISION_STAGES.map(([, label], index) => {
+          const status = index < build.index ? "passed" : index === build.index ? build.status :
+            build.status === "running" ? "queued" : "skipped";
+          return `<li class="step-row"><span class="step-icon ${safe(status)}">${statusIcon(status)}</span>
+            <span><strong>${label}</strong><small>${statusText(status)}</small></span></li>`;
+        }).join("")}</ol>`)}
+        ${panel("Build status", `<div class="stack compact">
+          ${build.status === "unknown" ? notice("Cleanup status unknown", build.reason || "Publication blocked. The provider must confirm cleanup before reuse.", "warn") : ""}
+          ${build.status === "passed" ? notice("Sample image published", "The image appears in this project’s Environments.", "good") : ""}
+          ${build.status === "cancelled" ? notice("Build cancelled", "Sample provider cleanup confirmed.", "info") : ""}
+          ${running ? notice(build.cancelRequested ? "Cancellation requested" : "Building sample image", build.cancelRequested ? "Waiting for cleanup confirmation." : PROVISION_STAGES[build.index]?.[1], "info") : ""}
+          <div class="inline">
+            ${running ? btn("Cancel build", "cancel-build", { symbol: "stop", kind: "danger", disabled: build.cancelRequested, focus: "cancel-build" }) : ""}
+            ${build.status === "passed" ? link("View Environments", "environments", "arrow", "primary") : ""}
+            ${!running && build.status !== "unknown" ? btn("New build", "reset-build", { symbol: "plus" }) : ""}
+          </div>
+        </div>`)}
+      </div>`;
+  }
+  const draft = ui.buildDraft || buildDefaults();
+  const windows = draft.profile === "win11";
+  const eligible = !windows && !activeRun();
+  return pageHeader("Build from ISO", "Set up the image and review its trust requirements in Argus.", "", backLink("Environments", "environments"))
+    + `<div class="detail-grid">
+    ${panel("Image details", `<form id="build-form" class="stack">
+      <div class="form-grid">
+        ${field("Image name", textInput("name", draft.name, 'required maxlength="90"'))}
+        ${field("Guest profile", dropdown("profile", [["ubuntu", "Ubuntu 24.04 · libvirt / KVM"], ["win11", "Windows 11 · Hyper-V"]], draft.profile, 'id="guest-profile"'))}
+      </div>
+      ${windows ? notice("Windows bootstrap validation pending", "Publication is blocked until protected Hyper-V bootstrap passes native host checks.", "warn") : ""}
+      <div class="form-grid">
+        ${field("Approved ISO filename", textInput("iso", draft.iso, 'required placeholder="ubuntu-24.04.iso"'))}
+        ${field("Trusted ISO SHA-256", textInput("isoDigest", draft.isoDigest, 'required maxlength="64" class="mono"'))}
+        ${field("Offline runtime filename", textInput("runtime", draft.runtime, 'required placeholder="argus-guest-ubuntu.zip"'))}
+        ${field("Trusted runtime SHA-256", textInput("runtimeDigest", draft.runtimeDigest, 'required maxlength="64" class="mono"'))}
+      </div>
+      <div class="form-grid">
+        ${field("Network", dropdown("network", [["Host-only", "Host-only"]], draft.network))}
+        ${field("Simulated outcome", dropdown("scenario", [["success", "Verified image"], ["unknown", "Cleanup cannot be confirmed"]], draft.scenario))}
+      </div>
+      ${activeRun() ? notice("Finish the active run first", "Image builds are unavailable while a test is running.", "warn") : ""}
+      <div id="build-feedback" aria-live="polite"></div>
+      <div class="inline">
+        ${btn("Use sample media", "sample-media", { symbol: "disk", disabled: windows })}
+        <button class="button primary" type="submit" ${eligible ? "" : "disabled"}>${icon("layers")}Simulate image build</button>
+      </div>
+    </form>`)}
+    ${panel("Publication checks", `<div class="stack compact">
+      <p class="muted">The image appears only after media verification, baseline validation, and verified cleanup.</p>
+      ${facts([["Guest", windows ? "Windows 11 x86-64" : "Ubuntu 24.04 x86-64"], ["Disk format", windows ? "VHDX" : "QCOW2"], ["Network", "Host-only"]])}
+    </div>`)}
+  </div>`;
+}
+
+function runtimeView() {
+  const runtimes = project().settings.runtimes;
+  return panel("Target runtimes", `<div class="stack compact">
+    ${Object.entries(ADAPTERS).map(([key, adapter]) => `
+      <div class="summary-row">
+        <div class="first-cell"><span class="cell-icon">${icon(adapter.icon)}</span>
+          <div><strong>${adapter.name}</strong><small class="row-sub">${key === "cli" ? "Command runner" : key === "browser" ? "Chromium runtime" : "Desktop adapter"}</small></div>
+        </div>
+        <div class="inline">${chip(runtimes[key])}
+          ${btn(runtimes[key] === "blocked" ? "Simulate setup" : "Check", "toggle-runtime",
+            { id: key, kind: "small", disabled: runtimes[key] === "checking", focus: "runtime-" + key })}
+        </div>
+      </div>`).join("")}
+  </div>`);
+}
+
+function modelView() {
+  const saved = project().settings.model;
+  const draft = ui.modelDraft || saved;
+  const provider = PROVIDERS[draft.provider];
+  const keyNeeded = provider.key;
+  return panel("Model connection", `<form id="model-form" class="stack">
+    <div class="form-grid">
+      ${field("Provider", dropdown("provider", Object.entries(PROVIDERS).map(([key, item]) => [key, item.name]), draft.provider))}
+      ${field("Model", textInput("model", draft.model, 'required maxlength="100"'))}
+    </div>
+    ${field("Endpoint", textInput("endpoint", draft.endpoint, 'required type="url" maxlength="280"'))}
+    ${keyNeeded ? `<div class="split"><div><strong>Credential</strong><small class="row-sub">${draft.credential ? "Sample credential available" : "Sample credential required"}</small></div>
+      ${btn(draft.credential ? "Clear sample credential" : "Use sample credential", "demo-credential", { symbol: "key", kind: "small" })}</div>` : ""}
+    <div class="split"><span class="muted">Saved connection</span>${chip(saved.connection)}</div>
+    <div class="inline">
+      <button class="button" type="submit" name="mode" value="save">Save settings</button>
+      <button class="button primary" type="submit" name="mode" value="test" ${saved.connection === "checking" ? "disabled" : ""}>${icon("activity")}Save and check model</button>
+    </div>
+    <div id="settings-feedback" aria-live="polite"></div>
+  </form>`);
+}
+
+function projectSettingsView() {
+  const current = project();
+  return panel("Project defaults", `<form id="project-form" class="stack">
+    ${field("Default execution location", dropdown("environment",
+      current.environments.filter((env) => env.status === "ready").map((env) => [env.id, env.name]), current.settings.defaultEnvironment))}
+    ${field("Roam time budget in minutes", textInput("minutes", current.settings.minutes, 'required type="number" min="1" max="60"'))}
+    <label class="check-field"><input type="checkbox" name="retain"${selected(current.settings.retain)}>
+      <span><strong>Retain a Failure Capsule</strong><small>Preserve a failed Capsule for inspection when policy permits it.</small></span></label>
+    <label class="check-field"><input type="checkbox" name="memory"${selected(current.settings.memory)}>
+      <span><strong>Use project memory for Roam</strong><small>Keep observations within this project.</small></span></label>
+    <div class="inline"><button class="button primary" type="submit">${icon("check")}Save defaults</button></div>
+    <div id="settings-feedback" aria-live="polite"></div>
+  </form>`);
+}
+
+function settingsView(tab) {
+  const tabs = [["models", "Models"], ["runtimes", "Runtimes"], ["project", "Project"]];
+  const view = tab || "models";
+  return pageHeader("Settings", "Set up providers, runtimes, and project defaults inside Argus.")
+    + activeBanner() + `<nav class="tab-list" aria-label="Settings sections">${tabs.map(([key, label]) =>
+      `<a class="button small" href="#settings/${key}" aria-current="${key === view}">${label}</a>`).join("")}</nav>
+    <div class="detail-grid">
+      ${view === "runtimes" ? runtimeView() : view === "project" ? projectSettingsView() : modelView()}
+      ${panel("Workspace", facts([["Project", project().name], ["Folder", project().path], ["Mode", "Simulation"]]))}
+    </div>`;
+}
+
+
+/* Controller. Only fixture records and local preview preferences are mutated. */
+
+function render() {
+  const focused = document.activeElement?.dataset.focus;
+  const { page, name } = route();
+  const views = new Map(Object.entries({
+    overview, tests: testsView, test: () => editorView(name), runs: runsView, run: () => runView(name),
+    roam: roamView, environments: environmentsView, build: buildView, settings: () => settingsView(name),
+  }));
+  renderRail();
+  // The page name comes from the address, so only the names above count.
+  const view = views.get(page);
+  $("content").innerHTML = typeof view === "function" ? view() : overview();
+  document.title = "Argus · " + ($("page-title")?.textContent || "Desktop prototype");
+  if (focused) {
+    Array.from(document.querySelectorAll("[data-focus]")).find((el) => el.dataset.focus === focused)?.focus({ preventScroll: true });
+  }
+}
+
+function updateRail() {
+  $("rail").classList.toggle("open", ui.railOpen);
+  $("rail").inert = mobile.matches && !ui.railOpen;
+  $("rail-scrim").classList.toggle("visible", mobile.matches && ui.railOpen);
+  $("menu-toggle").setAttribute("aria-expanded", String(mobile.matches && ui.railOpen));
+}
+
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  clearTimeout(ui.toastTimer);
+  ui.toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2800);
+}
+
+function displayMessage(id, message, detail = "", tone = "fail") {
+  const item = $(id);
+  if (item) item.innerHTML = message ? notice(message, detail, tone) : "";
+}
+
+function setDialog(type, title, body) {
+  const dialog = $("dialog");
+  if (!dialog.open) ui.opener = document.activeElement;
+  ui.dialog = type;
+  $("dialog-title").textContent = title;
+  $("dialog-body").innerHTML = body;
+  if (!dialog.open) dialog.showModal();
+}
+
+function closeDialog() {
+  if (!$("dialog").open) return;
+  $("dialog").close();
+  ui.dialog = null;
+  $("dialog-body").replaceChildren();
+  if (ui.opener?.isConnected) ui.opener.focus({ preventScroll: true });
+}
+
+function refreshTestRows() {
+  const rows = filteredTests();
+  $("test-rows").innerHTML = testTable(rows);
+  $("test-count").textContent = rows.length + " shown";
+}
+
+function useProject(id) {
+  if (!data.projects.some((item) => item.id === id)) return;
+  data.currentProject = id;
+  Object.assign(ui, { editor: null, launch: null, resumeLaunch: false, modelDraft: null, roamDraft: null,
+    buildDraft: null, testQuery: "", testAdapter: "all", selectedEnvironment: "local" });
+  closeDialog();
+  persist();
+  navigate("overview");
+}
+
+function projectDialog() {
+  setDialog("project", "Project workspace", `<div class="stack">
+    <div class="environments">${data.projects.map((item) => `
+      <button type="button" class="env-row" aria-pressed="${item.id === project().id}"
+        data-action="choose-project" data-id="${safe(item.id)}">
+        <span class="cell-icon">${icon("folder")}</span><span><b>${safe(item.name)}</b><small>${safe(item.path)}</small></span>
+        ${item.id === project().id ? icon("check") : icon("chevron")}
+      </button>`).join("")}</div>
+    <form class="stack compact" id="new-project">
+      ${field("New demo project", textInput("name", "", 'required maxlength="60" placeholder="Project name"'))}
+      ${field("Project folder label", textInput("path", "", 'maxlength="100" placeholder="Projects / My app"'))}
+      <div><button class="button primary" type="submit">${icon("plus")}Create project</button></div>
+    </form>
+  </div>`);
+}
+
+function commandList(value) {
+  const items = [
+    ["New test", "test/new", "plus"], ["Test library", "tests", "flask"], ["Run history", "runs", "activity"],
+    ["Start Roam", "roam", "compass"], ["Environments", "environments", "layers"],
+    ["Model settings", "settings/models", "settings"], ["Runtime setup", "settings/runtimes", "monitor"],
+    ...project().tests.map((test) => [test.name, "test/" + test.id, ADAPTERS[test.adapter].icon]),
+  ].filter(([label]) => label.toLowerCase().includes(value.trim().toLowerCase()));
+  $("command-results").innerHTML = items.length ? items.map(([label, hash, mark]) => `
+    <button class="button quiet command-item" type="button" data-action="search-route" data-value="${safe(hash)}">
+      <span class="inline">${icon(mark)}${safe(label)}</span>${icon("chevron")}</button>`).join("")
+    : empty("No matches", "Search for a screen or a saved test.");
+}
+
+function openSearch() {
+  setDialog("search", "Search workspace", `<div class="stack compact">
+    <label class="search-field">${icon("search")}<input id="command-query" autocomplete="off" type="search"
+      aria-label="Search workspace" placeholder="Find a screen or a test…"></label>
+    <div id="command-results" class="command-list"></div>
+  </div>`);
+  commandList("");
+  $("command-query").focus();
+}
+
+function captureEditor(form) {
+  if (!form || !ui.editor) return;
+  const inputs = new FormData(form);
+  const test = ui.editor.test;
+  test.name = String(inputs.get("name") || "");
+  test.adapter = String(inputs.get("adapter") || test.adapter);
+  test.target = String(inputs.get("target") || "");
+  for (const [index, step] of test.steps.entries()) {
+    step.label = String(inputs.get("label-" + index) || "");
+    if (step.kind === "action") {
+      step.instruction = String(inputs.get("instruction-" + index) || "");
+    } else {
+      step.check = String(inputs.get("check-" + index) || "");
+      step.expect = String(inputs.get("expect-" + index) || "");
+    }
+  }
+}
+
+function checkTarget(adapter, target) {
+  if (!target) return "Enter the launch target.";
+  if (adapter === "browser") {
+    try {
+      const url = new URL(target);
+      if (["http:", "https:"].includes(url.protocol) && url.hostname && !url.username && !url.password) return "";
+    } catch { /* Report the URL format below. */ }
+    return "Enter a complete HTTP or HTTPS URL for the sample site.";
+  }
+  return "";
+}
+
+function saveTest(event) {
+  captureEditor(event.target);
+  const editor = ui.editor;
+  const test = editor.test;
+  test.name = test.name.trim();
+  test.target = test.target.trim();
+  let problem = !test.name ? "Enter a test name." : checkTarget(test.adapter, test.target);
+  if (!problem) {
+    for (const step of test.steps) {
+      if (step.kind === "action" && !step.instruction.trim()) problem = "Enter an instruction for each model action.";
+      if (step.kind === "check" && !step.expect.trim()) problem = "Every check needs an expected value.";
+      if (step.check === "exit_code_is" && !/^-?\d+$/.test(step.expect.trim())) problem = "Enter a whole number for the expected exit code.";
+      if (problem) break;
+    }
+  }
+  if (problem) {
+    editor.message = problem;
+    displayMessage("editor-feedback", problem);
+    return;
+  }
+  for (const step of test.steps) {
+    step.label = step.label.trim() || (step.kind === "action" ? step.instruction.slice(0, 65) : checkName(test.adapter, step.check));
+  }
+  const current = project();
+  if (!test.id) {
+    test.id = nextId("TEST");
+    current.tests.push(clone(test));
+  } else {
+    const index = current.tests.findIndex((item) => item.id === test.id);
+    if (index >= 0) current.tests[index] = clone(test);
+  }
+  persist();
+  ui.editor = null;
+  navigate("test/" + test.id);
+  toast("Test saved");
+  if (event.submitter?.value === "run") openLaunch(test);
+}
+
+function addEditorStep(kind) {
+  captureEditor($("test-editor"));
+  const steps = ui.editor.test.steps;
+  if (steps.length >= 30) return toast("The preview supports up to 30 steps per test.");
+  const first = ADAPTERS[ui.editor.test.adapter].checks[0][0];
+  steps.push(kind === "action" ? actionStep("") : checkStep("", first, first === "exit_code_is" ? "0" : ""));
+  render();
+  $("test-editor").elements["label-" + (steps.length - 1)]?.focus();
+}
+
+function moveEditorStep(index, offset) {
+  captureEditor($("test-editor"));
+  const steps = ui.editor.test.steps;
+  const next = index + offset;
+  if (!steps[index] || next < 0 || next >= steps.length) return;
+  [steps[index], steps[next]] = [steps[next], steps[index]];
+  render();
+  $("test-editor").elements["label-" + next]?.focus();
+}
+
+function renderLaunch() {
+  const launch = ui.launch;
+  const environment = environmentById(launch.environment);
+  const rows = runPlan(launch.test, environment);
+  const busy = Boolean(activeRun() || project().build?.status === "running");
+  const blocked = launchBlocked(rows) || busy;
+  setDialog("launch", "Review run", `<div class="stack">
+    <div><h3>${safe(launch.test.name)}</h3><small>${safe(ADAPTERS[launch.test.adapter].name)} · ${safe(launch.test.target)}</small></div>
+    ${field("Execution location", dropdown("launch-environment", project().environments.map((env) =>
+      [env.id, env.name + (env.status === "blocked" ? " · Blocked" : "")]), launch.environment, 'id="launch-environment"'))}
+    <div class="summary-list" aria-label="Run preflight">${rows.map(({ label, detail, status, fix }) => `<div class="summary-row">
+      <div><strong>${safe(label)}</strong><small class="row-sub">${safe(detail)}</small></div>
+      <div class="inline">${chip(status === "untouched" ? "untouched" : status, status === "untouched" ? "Optional" : "")}
+        ${fix && !["ready", "untouched"].includes(status)
+          ? btn("Open setup", "launch-fix", { value: fix, kind: "small", title: "Open setup for " + label }) : ""}
+      </div></div>`).join("")}</div>
+    ${launchBlocked(rows) ? notice("Resolve the blocked checks to continue", "The selected execution location will be used for this run.", "warn") : ""}
+    ${busy ? notice("Another operation is active", "Finish the active run or build before starting another.", "warn") : ""}
+    ${field("Simulated outcome", dropdown("launch-scenario", RUN_OUTCOMES, launch.scenario, 'id="launch-scenario"'))}
+    <div class="inline">${btn("Start run", "start-run", { symbol: "play", kind: "primary", disabled: blocked })}
+      ${btn("Cancel", "close-dialog", { kind: "quiet" })}</div>
+  </div>`);
+}
+
+function openLaunch(test) {
+  if (!test) return;
+  ui.resumeLaunch = false;
+  ui.launch = { test: clone(test), environment: project().settings.defaultEnvironment,
+    scenario: test.id === "checkout" || test.kind === "roam" ? "failed" : "passed" };
+  renderLaunch();
+}
+
+function operationChanged(owner, operation = "run") {
+  persist();
+  if (owner.id !== project().id || ui.dialog) return;
+  const page = route().page;
+  const surfaces = { run: ["overview", "tests", "runs", "run"], build: ["environments", "build"], settings: ["settings"] };
+  if (surfaces[operation].includes(page)) render();
+  else if ($("active-banner")) {
+    const content = bannerContents();
+    const banner = $("active-banner");
+    if (banner.innerHTML !== content) banner.innerHTML = content;
+  }
+}
+
+function startRun() {
+  if (!ui.launch) return;
+  const owner = project();
+  const { test, scenario, environment } = ui.launch;
+  const env = environmentById(environment);
+  if (activeRun() || owner.build?.status === "running" || launchBlocked(runPlan(test, env))) return;
+  const run = {
+    id: nextId("RUN"), testId: test.id || "", title: test.name, kind: test.kind || "test",
+    adapter: test.adapter, target: test.target, status: "running", expectedOutcome: scenario, elapsed: null,
+    environment: env.name, environmentType: env.type, retain: owner.settings.retain,
+    model: needsModel(test) ? PROVIDERS[owner.settings.model.provider].name + " · " + owner.settings.model.model : "Structured checks",
+    startedAt: Date.now(), evidence: "unavailable", retained: null, log: ["Preflight passed", "Selected " + env.name],
+    steps: test.steps.map((step) => ({ ...step, status: "queued", elapsed: null })),
+  };
+  run.failAt = run.steps.findIndex((step) => step.kind === "check");
+  if (run.failAt < 0) run.failAt = run.steps.length - 1;
+  owner.runs.unshift(run);
+  ui.launch = null;
+  ui.resumeLaunch = false;
+  closeDialog();
+  navigate("run/" + run.id);
+  advanceRun(owner, run, 0);
+}
+
+function finishRun(owner, run, outcome, reason = "") {
+  run.status = outcome;
+  run.reason = reason;
+  run.elapsed = Math.max(0, (Date.now() - run.startedAt) / 1000);
+  run.evidence = outcome === "unknown" ? "unavailable" : "unchecked";
+  for (const item of run.steps) if (item.status === "queued") item.status = "skipped";
+  if (["failed", "error"].includes(outcome) && run.environmentType === "Capsule" && run.retain) {
+    run.retained = { id: nextId("CAP-DEMO"), generation: 1, state: "quarantined" };
+    run.log.push("Sample Failure Capsule retained and quarantined");
+  }
+  if (run.kind === "roam" && outcome === "failed") {
+    run.finding = "The sampled flow ended before its expected confirmation appeared. Review the expected result in a regression draft.";
+  }
+  run.log.push("Run " + statusText(outcome).toLowerCase() + (reason ? " · " + reason : ""));
+  operationChanged(owner);
+}
+
+function advanceRun(owner, run, index) {
+  if (index >= run.steps.length) return finishRun(owner, run, "passed");
+  const step = run.steps[index];
+  step.status = "running";
+  run.log.push("Started " + step.label);
+  operationChanged(owner);
+  const started = Date.now();
+  setTimeout(() => {
+    step.elapsed = (Date.now() - started) / 1000;
+    if (run.status === "cancelling") {
+      step.status = "cancelled";
+      finishRun(owner, run, "cancelled", "Stopped at the current step. Earlier results were retained.");
+      return;
+    }
+    if (index === run.failAt && run.expectedOutcome !== "passed") {
+      const result = run.expectedOutcome;
+      step.status = result;
+      if (result === "failed") step.observed = run.testId === "checkout" ? "Payment request timed out" : "The expected result was absent in the sample response";
+      if (result === "error") step.observed = "Target process exited before reporting a result";
+      const reason = result === "unknown" ? "The desktop lost contact with the runner. The final result could not be established."
+        : result === "error" ? "The target runtime exited during execution." : "";
+      finishRun(owner, run, result, reason);
+      return;
+    }
+    step.status = "passed";
+    if (step.expect) step.observed = step.expect;
+    run.log.push("Passed " + step.label);
+    advanceRun(owner, run, index + 1);
+  }, 880);
+}
+
+function verifyEvidence(run) {
+  if (!run || ["running", "cancelling", "unknown"].includes(run.status) || run.evidence === "checking") return;
+  const owner = project();
+  run.evidence = "checking";
+  operationChanged(owner);
+  setTimeout(() => {
+    run.evidence = run.evidenceMismatch ? "mismatch" : "verified";
+    run.log.push(run.evidence === "verified" ? "Sample manifest verified" : "Sample manifest did not verify");
+    operationChanged(owner);
+  }, 600);
+}
+
+function downloadEvidence(run) {
+  if (!run || run.evidence !== "verified") return;
+  const manifest = { fixture: true, run_id: run.id, outcome: run.status, environment: run.environment,
+    adapter: run.adapter, steps: run.steps.map((step) => ({ state: step.status, elapsed_s: step.elapsed })) };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(manifest, null, 2) + "\n"], { type: "application/json" }));
+  const download = document.createElement("a");
+  download.href = url;
+  download.download = run.id + "-sample-evidence.json";
+  document.body.append(download);
+  download.click();
+  download.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function capsuleDialog(run) {
+  if (!run?.retained || run.retained.state !== "quarantined") return;
+  setDialog("capsule", "Inspect retained Capsule", `<div class="stack">
+    <p>Argus reconnects to the same sample Capsule with a new generation, captures one observation, and returns the VM to quarantine.</p>
+    ${facts([["Capsule", run.retained.id], ["Current generation", run.retained.generation], ["Mutable disk", "Retained by this run"]])}
+    <div class="inline">${btn("Simulate reconnect", "reconnect-capsule", { id: run.id, symbol: "shield", kind: "primary" })}
+      ${btn("Cancel", "close-dialog", { kind: "quiet" })}</div>
+  </div>`);
+}
+
+function reconnectCapsule(run) {
+  if (!run?.retained || run.retained.state !== "quarantined") return;
+  const owner = project();
+  closeDialog();
+  run.retained.state = "reconnecting";
+  operationChanged(owner);
+  setTimeout(() => {
+    run.retained.generation++;
+    run.retained.state = "quarantined";
+    run.retained.inspected = true;
+    run.log.push("Sample inspection finished in generation " + run.retained.generation);
+    operationChanged(owner);
+  }, 1400);
+}
+
+function formObject(form) {
+  return Object.fromEntries(new FormData(form));
+}
+
+function startRoam(event) {
+  const values = formObject(event.target);
+  ui.roamDraft = values;
+  const problem = checkTarget(values.adapter, values.target.trim()) || (!values.goal.trim() ? "Enter a goal for the exploration." : "");
+  if (problem) return displayMessage("roam-feedback", problem);
+  const checks = ADAPTERS[values.adapter].checks;
+  openLaunch({ name: "Roam · " + ADAPTERS[values.adapter].name, kind: "roam", adapter: values.adapter,
+    target: values.target.trim(), minutes: Number(values.minutes), steps: [
+      actionStep("Open the target"), actionStep("Explore the requested flow", values.goal.trim()),
+      checkStep("Check the expected outcome", checks[0][0], values.adapter === "cli" ? "0" : "Flow completed"),
+    ] });
+}
+
+function regressionDraft(run) {
+  if (!run?.finding) return;
+  const type = run.adapter;
+  const check = ADAPTERS[type].checks[0][0];
+  ui.editor = { routeId: "new", projectId: project().id, message: "",
+    test: { id: "", name: "Regression · " + ADAPTERS[type].name + " flow", adapter: type, target: run.target,
+      steps: [actionStep("Reproduce sample flow", run.steps[1]?.instruction || "Repeat the recorded flow"),
+        checkStep("Check expected behavior", check, "")] } };
+  navigate("test/new");
+}
+
+function startBuild(event) {
+  const owner = project();
+  const values = formObject(event.target);
+  ui.buildDraft = values;
+  if (values.profile === "win11") return;
+  if (activeRun()) return displayMessage("build-feedback", "Finish the active run first.");
+  if (!values.name.trim()) return displayMessage("build-feedback", "Enter an image name.");
+  if (!values.iso.toLowerCase().endsWith(".iso") || !values.runtime.toLowerCase().endsWith(".zip")) {
+    return displayMessage("build-feedback", "Use an approved .iso and an offline runtime .zip.");
+  }
+  if (![values.isoDigest, values.runtimeDigest].every((digest) => /^[a-f0-9]{64}$/i.test(digest))) {
+    return displayMessage("build-feedback", "Enter both approved 64-character SHA-256 digests.");
+  }
+  const build = { id: nextId("ENV-DEMO"), name: values.name.trim(), status: "running", index: 0, cancelRequested: false };
+  owner.build = build;
+  const step = () => {
+    operationChanged(owner, "build");
+    if (build.status !== "running") return;
+    setTimeout(() => {
+      if (build.cancelRequested) {
+        build.status = "cancelled";
+      } else if (build.index === 2 && values.scenario === "unknown") {
+        build.status = "unknown";
+        build.reason = "Provider cleanup could not be confirmed. The sample image was not published.";
+      } else if (++build.index === PROVISION_STAGES.length) {
+        build.status = "passed";
+        owner.environments.push({ id: build.id, name: build.name, type: "Capsule", provider: "libvirt / KVM",
+          status: "ready", detail: "Sample image verified and published.", network: "Host-only", image: build.id });
+        if (owner.id === project().id) ui.selectedEnvironment = build.id;
+      }
+      step();
+    }, 620);
+  };
+  step();
+}
+
+function captureModel(form) {
+  if (!form) return;
+  const values = formObject(form);
+  ui.modelDraft = { ...(ui.modelDraft || project().settings.model), ...values };
+}
+
+function saveModel(event) {
+  captureModel(event.target);
+  const owner = project();
+  const draft = { ...ui.modelDraft };
+  draft.model = draft.model.trim();
+  draft.endpoint = draft.endpoint.trim();
+  if (!draft.model || checkTarget("browser", draft.endpoint)) {
+    return displayMessage("settings-feedback", "Enter a model and a complete HTTP or HTTPS endpoint.");
+  }
+  if (draft.connection === "checking") return;
+  const previous = owner.settings.model;
+  const same = ["provider", "model", "endpoint", "credential"].every((key) => previous[key] === draft[key]);
+  const verify = event.submitter?.value === "test";
+  draft.connection = verify ? "checking" : (same ? previous.connection : "unchecked");
+  owner.settings.model = draft;
+  ui.modelDraft = null;
+  operationChanged(owner, "settings");
+  if (!verify) return toast("Model settings saved");
+  setTimeout(() => {
+    if (owner.settings.model !== draft) return;
+    const credentialReady = !PROVIDERS[draft.provider].key || draft.credential;
+    const unreachable = new URL(draft.endpoint).hostname.endsWith(".invalid");
+    draft.connection = credentialReady && !unreachable ? "ready" : "blocked";
+    operationChanged(owner, "settings");
+    if (owner.id !== project().id || route().page !== "settings") return;
+    if (draft.connection === "ready") displayMessage("settings-feedback", "Sample model ready", "The fixture returned a connection result.", "good");
+    else displayMessage("settings-feedback", credentialReady ? "Sample endpoint unreachable" : "Sample credential missing",
+      credentialReady ? "Check the saved endpoint and retry." : "Use a sample credential for this provider.");
+  }, 720);
+}
+
+function checkRuntime(adapter) {
+  if (!ADAPTERS[adapter]) return;
+  const owner = project();
+  const runtimes = owner.settings.runtimes;
+  if (runtimes[adapter] === "checking") return;
+  runtimes[adapter] = "checking";
+  operationChanged(owner, "settings");
+  setTimeout(() => {
+    runtimes[adapter] = "ready";
+    operationChanged(owner, "settings");
+    if (owner.id === project().id && route().page === "settings") toast(ADAPTERS[adapter].name + " sample runtime ready");
+  }, 650);
+}
+
+function saveProjectDefaults(event) {
+  const form = formObject(event.target);
+  const env = environmentById(form.environment);
+  if (env?.status !== "ready") return displayMessage("settings-feedback", "Choose an environment marked Ready.");
+  Object.assign(project().settings, { defaultEnvironment: env.id, minutes: Number(form.minutes),
+    retain: form.retain === "on", memory: form.memory === "on" });
+  persist();
+  renderRail();
+  displayMessage("settings-feedback", "Project defaults saved", "", "good");
+}
+
+const actions = {
+  "show-menu": () => { ui.railOpen = !ui.railOpen; updateRail(); },
+  "hide-menu": () => { ui.railOpen = false; updateRail(); $("menu-toggle").focus(); },
+  "choose-project": ({ id }) => useProject(id),
+  "projects": projectDialog,
+  "search": openSearch,
+  "search-route": ({ value }) => { closeDialog(); navigate(value); },
+  "close-dialog": () => { closeDialog(); ui.resumeLaunch = false; },
+  "launch-test": ({ id }) => openLaunch(testById(id)),
+  "launch-fix": ({ value }) => { closeDialog(); ui.resumeLaunch = true; navigate(value); },
+  "resume-launch": () => {
+    if (!ui.launch) return;
+    ui.resumeLaunch = false;
+    $("active-banner")?.replaceChildren();
+    renderLaunch();
+  },
+  "start-run": startRun,
+  "stop-run": ({ id }) => {
+    const run = runById(id);
+    if (run?.status !== "running") return;
+    run.status = "cancelling";
+    run.log.push("Stop requested");
+    operationChanged(project());
+  },
+  "step-detail": ({ id, index }) => { ui.selectedSteps.set(id, Number(index)); render(); },
+  "run-tab": ({ id, value }) => { ui.runTabs.set(id, value); render(); },
+  "view-evidence": ({ id }) => { ui.runTabs.set(id, "evidence"); navigate("run/" + id); },
+  "verify-evidence": ({ id }) => verifyEvidence(runById(id)),
+  "download-evidence": ({ id }) => downloadEvidence(runById(id)),
+  "inspect-capsule": ({ id }) => capsuleDialog(runById(id)),
+  "reconnect-capsule": ({ id }) => reconnectCapsule(runById(id)),
+  "regression-draft": ({ id }) => regressionDraft(runById(id)),
+  "move-step": ({ index, value }) => moveEditorStep(Number(index), Number(value)),
+  "add-step": ({ value }) => addEditorStep(value),
+  "remove-step": ({ index }) => {
+    captureEditor($("test-editor"));
+    if (ui.editor.test.steps.length > 1) ui.editor.test.steps.splice(Number(index), 1);
+    render();
+    $("test-editor").elements["label-" + Math.min(Number(index), ui.editor.test.steps.length - 1)]?.focus();
+  },
+  "select-environment": ({ id }) => { ui.selectedEnvironment = id; render(); },
+  "default-environment": ({ id }) => {
+    if (environmentById(id)?.status !== "ready") return;
+    project().settings.defaultEnvironment = id;
+    persist();
+    render();
+    toast("Project execution default saved");
+  },
+  "sample-media": () => {
+    ui.buildDraft = formObject($("build-form"));
+    Object.assign(ui.buildDraft, { iso: "ubuntu-24.04-live-server.iso", isoDigest: FIXTURE_HASH,
+      runtime: "argus-guest-ubuntu.zip", runtimeDigest: RUNTIME_HASH });
+    render();
+  },
+  "cancel-build": () => {
+    const current = project();
+    if (current.build?.status !== "running") return;
+    current.build.cancelRequested = true;
+    operationChanged(current, "build");
+  },
+  "reset-build": () => {
+    if (!["passed", "cancelled"].includes(project().build?.status)) return;
+    project().build = null;
+    ui.buildDraft = null;
+    persist();
+    render();
+  },
+  "demo-credential": () => {
+    if (project().settings.model.connection === "checking") return;
+    captureModel($("model-form"));
+    ui.modelDraft.credential = !ui.modelDraft.credential;
+    render();
+  },
+  "toggle-runtime": ({ id }) => checkRuntime(id),
+};
+
+const forms = {
+  "test-editor": saveTest, "roam-form": startRoam, "build-form": startBuild,
+  "model-form": saveModel, "project-form": saveProjectDefaults,
+  "new-project": (event) => {
+    const values = formObject(event.target);
+    const name = values.name.trim();
+    if (!name) return;
+    const newItem = newProject(nextId("project"), name, values.path.trim() || "Projects / " + name);
+    data.projects.push(newItem);
+    useProject(newItem.id);
+    toast("Demo project created");
+  },
+};
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-action]");
+  if (button && !button.disabled) actions[button.dataset.action]?.(button.dataset);
+  if (event.target.closest(".nav-link") && ui.railOpen) {
+    ui.railOpen = false;
+    updateRail();
+  }
+});
+
+document.addEventListener("submit", (event) => {
+  const handler = forms[event.target.id];
+  if (handler) {
+    event.preventDefault();
+    handler(event);
+  }
+});
+
+document.addEventListener("input", (event) => {
+  const input = event.target;
+  if (input.id === "command-query") commandList(input.value);
+  if (input.id === "test-query") {
+    ui.testQuery = input.value;
+    refreshTestRows();
+  }
+  if (input.form?.id === "test-editor") captureEditor(input.form);
+  if (input.form?.id === "roam-form") ui.roamDraft = formObject(input.form);
+  if (input.form?.id === "build-form") ui.buildDraft = formObject(input.form);
+  if (input.form?.id === "model-form" && input.name !== "provider") captureModel(input.form);
+});
+
+document.addEventListener("change", (event) => {
+  const input = event.target;
+  if (input.id === "test-adapter") {
+    ui.testAdapter = input.value;
+    refreshTestRows();
+  } else if (input.id === "run-status") {
+    ui.runStatus = input.value;
+    render();
+    $("run-status")?.focus();
+  } else if (input.id === "launch-environment") {
+    ui.launch.environment = input.value;
+    renderLaunch();
+    $("launch-environment").focus();
+  } else if (input.id === "launch-scenario") {
+    ui.launch.scenario = input.value;
+  } else if (input.form?.id === "test-editor" && input.name === "adapter") {
+    captureEditor(input.form);
+    const test = ui.editor.test;
+    const choices = ADAPTERS[test.adapter].checks;
+    for (const step of test.steps) {
+      if (step.kind === "check" && !choices.some(([key]) => key === step.check)) {
+        step.check = choices[0][0];
+        step.expect = step.check === "exit_code_is" ? "0" : "";
+      }
+    }
+    render();
+    $("test-editor").elements.adapter.focus();
+  } else if (input.form?.id === "roam-form" && input.name === "adapter") {
+    ui.roamDraft = formObject(input.form);
+    render();
+    $("roam-form").elements.adapter.focus();
+  } else if (input.id === "guest-profile") {
+    ui.buildDraft = formObject(input.form);
+    render();
+    $("guest-profile").focus();
+  } else if (input.form?.id === "model-form" && input.name === "provider") {
+    const provider = PROVIDERS[input.value];
+    ui.modelDraft = { provider: input.value, model: provider.model, endpoint: provider.endpoint,
+      credential: false, connection: "unchecked" };
+    render();
+    $("model-form").elements.provider.focus();
+  }
+});
+
+$("dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeDialog();
+});
+window.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    openSearch();
+  } else if (event.key === "Escape" && ui.railOpen && !$("dialog").open) {
+    ui.railOpen = false;
+    updateRail();
+    $("menu-toggle").focus();
+  } else if (ui.dialog === "search" && event.key === "ArrowDown") {
+    const buttons = Array.from($("command-results").querySelectorAll(".command-item"));
+    if (buttons.length) {
+      event.preventDefault();
+      const next = (buttons.indexOf(document.activeElement) + 1) % buttons.length;
+      buttons[next].focus();
+    }
+  }
+});
+window.addEventListener("hashchange", () => {
+  if (ui.railOpen) {
+    ui.railOpen = false;
+    updateRail();
+  }
+  render();
+  window.scrollTo(0, 0);
+  if (!$("dialog").open) $("page-title")?.focus({ preventScroll: true });
+});
+mobile.addEventListener("change", updateRail);
+updateRail();
+render();
+persist();
+
+</script>
+</body>
+</html>
