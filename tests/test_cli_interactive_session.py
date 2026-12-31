@@ -114,6 +114,8 @@ def test_only_signal_deaths_and_windows_fault_codes_count_as_crashes():
     assert _is_crash_exit(0xC0000005, windows=True) is True
     assert _is_crash_exit(0xC0000005, windows=False) is False
     assert _is_crash_exit(1, windows=True) is False
+    assert _is_crash_exit(0xFFFFFFFF, windows=True) is False  # exit(-1)
+    assert _is_crash_exit(-1, windows=True) is False
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX signal semantics")
@@ -515,3 +517,38 @@ def test_interactive_action_schema_shows_prompt_matching_and_end_of_input(adapte
     assert '{"action":"wait","seconds":1,"until":"...",' in prompt
     assert '{"action":"key","keys":"ctrl+d",' in prompt
     assert prompt.index('{"action":"type",') < prompt.index('{"action":"run",')
+
+
+def _executable_script(tmp_path, name, body):
+    script = tmp_path / name
+    script.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    script.chmod(0o755)
+    return str(script)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell script fixture")
+def test_silent_no_argument_command_gets_the_whole_startup_wait(adapter, tmp_path):
+    target = _executable_script(tmp_path, "slow.sh", "sleep 0.8\necho finished\nexit 4\n")
+    adapter.launch(target)
+    obs = adapter.observe()
+    assert obs.exit_code == 4
+    assert obs.stdout == "finished\n"
+    assert "type" not in adapter.capabilities()["actions"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
+def test_no_argument_command_leaves_its_background_work_running(adapter, tmp_path):
+    target = _executable_script(
+        tmp_path, "start.sh", "sleep 30 >/dev/null 2>&1 &\necho child=$!\n"
+    )
+    adapter.launch(target)
+    obs = adapter.observe()
+    assert obs.exit_code == 0
+    child = int(obs.stdout.strip().split("=")[1])
+    try:
+        assert not _gone(child), "command mode would have left this child running"
+    finally:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass

@@ -269,8 +269,13 @@ class CLISession:
                     return False
                 self._changed.wait(min(remaining, 0.1))
 
-    def settle(self, idle: float, timeout: float) -> None:
-        """Wait until output has been quiet for *idle* seconds (or exit/timeout)."""
+    def settle(self, idle: float, timeout: float, *, after_output: bool = False) -> None:
+        """Wait until output has been quiet for *idle* seconds (or exit/timeout).
+
+        With *after_output*, quiet only counts once the target has written
+        something, so a program that is silent while it works gets the whole
+        *timeout* to finish instead of being taken for an idle prompt.
+        """
         deadline = time.monotonic() + max(0.0, timeout)
         with self._changed:
             last = (self._stdout.total, self._stderr.total)
@@ -279,7 +284,8 @@ class CLISession:
                 now = time.monotonic()
                 if self._peek_exit() is not None and self._readers_done():
                     return
-                if now >= deadline or now - quiet_since >= idle:
+                waiting_for_output = after_output and last == (0, 0)
+                if now >= deadline or (not waiting_for_output and now - quiet_since >= idle):
                     return
                 self._changed.wait(min(deadline - now, idle, 0.1))
                 current = (self._stdout.total, self._stderr.total)
@@ -299,6 +305,24 @@ class CLISession:
         return self._exit_code
 
     # ------------------------------------------------------------- cleanup
+    def release(self) -> None:
+        """Let go of a target that already exited, without signalling anything.
+
+        Used when a launch turns out to be an ordinary command that finished
+        on its own. As in command mode, background work it started (a server
+        behind ``nohup ... &``, say) is left running.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        self.close_input()
+        try:
+            self._proc.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:  # pragma: no cover - caller saw it exit
+            pass
+        self._reaped = True
+        self._finish_readers()
+
     def close(self, grace: float = 1.0) -> None:
         """Stop the session and every process in its owned group. Idempotent."""
         if self._closed:
@@ -323,12 +347,20 @@ class CLISession:
             self._proc.kill()
             self._proc.wait(timeout=max(grace, 1.0))
         self._reaped = True
-        for reader in self._readers:
+        self._finish_readers()
+
+    def _finish_readers(self) -> None:
+        # A process outside our reach (on Windows, a child that outlived the
+        # leader) can keep a pipe open. Closing a pipe while its reader is
+        # blocked in read() can block on Windows, so only pipes whose reader
+        # has finished are closed; the daemon reader keeps the other one.
+        streams = (self._proc.stdout, self._proc.stderr)
+        for reader, pipe in zip(self._readers, streams):
             reader.join(timeout=1.0)
-        for pipe in (self._proc.stdout, self._proc.stderr):
+            if reader.is_alive() or pipe is None:
+                continue
             try:
-                if pipe is not None:
-                    pipe.close()
+                pipe.close()
             except OSError:
                 pass
 

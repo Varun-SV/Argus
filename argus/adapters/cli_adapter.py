@@ -73,9 +73,12 @@ def _is_crash_exit(code: int, *, windows: Optional[bool] = None) -> bool:
     """
     if windows is None:
         windows = os.name == "nt"
-    if code < 0:
-        return True
-    return bool(windows) and code >= 0xC0000000
+    if not windows:
+        return code < 0
+    # NTSTATUS error values from the system (0xC0000005 access violation,
+    # 0xC00000FD stack overflow, ...). Ordinary exit(-1) is 0xFFFFFFFF and is
+    # not one of them.
+    return 0xC0000000 <= (code & 0xFFFFFFFF) < 0xD0000000
 
 
 def _is_interrupt_exit(code: int) -> bool:
@@ -158,7 +161,12 @@ class CLIAdapter(Adapter):
                     "An interactive session is running: type sends one line to its input "
                     '(Enter is added; set "enter": false to send text without it).'
                 ),
-                "key supports only enter, ctrl+c (interrupt) and ctrl+d (end of input).",
+                "key supports only enter, ctrl+c (interrupt) and ctrl+d (end of input)."
+                + (
+                    " On Windows ctrl+c sends Ctrl+Break, which usually ends the program."
+                    if os.name == "nt"
+                    else ""
+                ),
                 'wait accepts "until":"text" to wait for a prompt or expected output.',
                 "Use type for input to the current program. Run and execute start other commands.",
             ] + notes[1:]
@@ -264,13 +272,16 @@ class CLIAdapter(Adapter):
         self._session_interrupted = False
         # Reader threads may already have captured the first prompt.
         self._input_cursor = (0, 0)
-        session.settle(idle=self.settle_idle_s, timeout=self.startup_wait_s)
+        session.settle(idle=self.settle_idle_s, timeout=self.startup_wait_s, after_output=True)
 
         if classify_startup and not session.alive:
             # It finished on its own: report it as the completed command it was.
             code = session.wait_exit(1.0)
             out, err = session.stdout(), session.stderr()
-            self._close_session()
+            # It already exited: leave anything it started in the background
+            # running, as command mode does, rather than stopping its group.
+            self._session = None
+            session.release()
             self._mode = "command"
             self._last_obs = Observation(
                 window_title=f"cli: {command[:60]}",
