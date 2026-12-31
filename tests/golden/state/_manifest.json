@@ -243,16 +243,16 @@
   "generated_with": {
     "_note": "informational; ignored by --check",
     "argus_package_version": "unknown",
-    "git_commit": "b5b7dc9fe851efb247bb24ad048e26e4f9cecb6d",
+    "git_commit": "baeba8bab6484325acc9d8dee7802b874fd1d606",
     "python": "3.13.18",
-    "sources_last_commit": "e14ad2956e9ee139b1db022968d9d51728009cb6",
+    "sources_last_commit": "baeba8bab6484325acc9d8dee7802b874fd1d606",
     "sqlite": "3.45.1"
   },
   "generator": "scripts/golden/export_state.py",
   "implementation": {
     "name": "argus (Python)",
     "sources": {
-      "argus/cli.py": "f8738206130815cad069be2bf7a3947a6df4eb832d87709651a073b237e394fa",
+      "argus/cli.py": "6e9386bf2a9459b72190f42f0c6137a8abb1dcb7c6a6553b53b663203b09237b",
       "argus/config.py": "2917a167ce802f3cd49a68868165f47e9a1b74061639ca618416aed0eb10c2e6",
       "argus/engine/results.py": "d0e6005d6f381e4e9bf2069fc2ea9434b1b39e721f8eb2edd0d7f0e3db85cc20",
       "argus/gui/app.py": "b03761a0a56b2074d0f2b5372cae690542c7832acda168abb64368659c420858",
@@ -264,7 +264,7 @@
       "argus/secrets.py": "56bcf09ac7c6c99d7b318cd256e33e1041a1658c80cef42432143f86884a5db8",
       "argus/tokens.py": "06d66cc08e4aee94ca7e2b524ebc370fbdd81caf2be1466dfba3534942de96c6"
     },
-    "sources_sha256": "025feaf4807416a2c351eb176f4bcbf972f7be74042899ac11bd56f0d81ef3a7"
+    "sources_sha256": "6187257aabf5d451711d65efbf544975ad2177ced053fdb5ef6b508570239526"
   },
   "schema": "argus-golden-state-v1",
   "sections": [
