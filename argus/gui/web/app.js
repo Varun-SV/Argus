@@ -793,8 +793,7 @@ function renderRun(m) {
   const skipped = steps.filter((s) => s.status === "skipped").length + Math.max(0, planned.length - steps.length);
   const tokens = (res.tokens || {}).total_tokens || 0;
   const exit = r.status === "pass" ? 0 : r.status === "error" ? 2 : 1;
-  const confirmed = verdicts.some(([, n]) => n) ? verdicts.map(([v, n]) => `${n} ${v} · `).join("") : "";
-  const summary = `${passed} passed · ${failedN} failed · ${skipped} skipped · ${confirmed}${(res.duration_s || 0).toFixed(1)}s · ${fmt(tokens)} tokens · exit ${exit}`;
+  const summary = `${passed} passed · ${failedN} failed · ${skipped} skipped · ${(res.duration_s || 0).toFixed(1)}s · ${fmt(tokens)} tokens · exit ${exit}`;
   const progress = planned.length ? Math.round(100 * Math.min(r.steps.length, planned.length) / planned.length) : 0;
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, iconEl("flask", "icon-tile"),
@@ -805,6 +804,7 @@ function renderRun(m) {
     rows.length ? h("div", { class: "steps" }, rows) : null,
     h("div", { class: "card-foot" },
       (r.notes || []).map((n) => h("div", { class: "line", text: n })),
+      verdicts.some(([, n]) => n) ? h("div", { class: "line", text: "Plain-language steps: " + verdicts.map(([v, n]) => `${n} ${v}`).join(" · ") }) : null,
       done ? h("div", { class: "actions", style: { marginTop: "6px" } },
         h("span", { class: "grow summary", text: r.result ? summary : "" }),
         hasEvidence(r) ? h("button", { class: "btn hov", text: "Evidence", onClick: () => runChip("Show ATES evidence", I("evidence", { key: r.key })) }) : null,

@@ -29,8 +29,8 @@ import yaml
 from argus import __version__
 from argus.config import ArgusConfig, _env_bool, init_project, load_config
 from argus.engine.results import load_runs, run_history_paths, valid_run_history
-from argus.engine.spec import AssertStep, SpecError, discover_tests, load_spec, parse_spec
 from argus.engine.verdicts import count_verdicts, unproven_note
+from argus.engine.spec import AssertStep, SpecError, discover_tests, load_spec, parse_spec
 from argus.gui import assistant
 from argus.gui.state import ProjectLease, ProjectInUse, gui_state_root, project_identity
 from argus.providers.base import ProviderError
