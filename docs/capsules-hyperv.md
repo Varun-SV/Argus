@@ -1,6 +1,6 @@
 # Hyper-V Argus Capsules
 
-> **Current state (2026-12-31):** no Capsule can start in version 0.1.8, on Windows or on Linux. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. On Windows, Argus never finds the PC's own address on the virtual switch ([ARG-24](usability-issues.md#added-on-2026-12-31)). This guide describes how Capsules are meant to work.
+> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. On Windows, Argus never finds the PC's own address on the virtual switch ([ARG-24](usability-issues.md#added-on-2026-12-31)). This guide describes how Capsules are meant to work.
 
 Argus can execute a test inside a disposable Hyper-V virtual machine instead of on the interactive host desktop. The Capsule execution environment owns VM allocation, guest-agent readiness, network isolation, secure control authentication, test execution, optional failure retention, explicit file staging/collection, and teardown.
 

@@ -17,7 +17,7 @@ Facts from the code at `8e7ebe5`:
 - The Hyper-V provider does not advertise it. The guard in `argus/execution/secure_capsule.py` (line 286) therefore rejects ISO-provisioned control on Hyper-V: "ISO-provisioned control is disabled until a protected delivery path is implemented and verified".
 - The current Hyper-V bootstrap medium is an NTFS VHDX on a fixed SCSI disk with an ACL that grants access only to SYSTEM and Administrators (`argus/capsule/windows_bootstrap.py`). Nothing verifies on the guest that the target user can read neither the secret files nor the raw medium. For that reason it is **not** accepted as protected.
 
-At `316be2a` (version 0.1.8) these facts are unchanged. That version cannot start any Hyper-V Capsule at all, for a reason that has nothing to do with this decision ([ARG-24](../usability-issues.md#added-on-2026-12-31)).
+At `316be2a` (version 0.1.8) these facts are unchanged. The Python version cannot start any Hyper-V Capsule at all today, for a reason that has nothing to do with this decision ([ARG-24](../usability-issues.md#added-on-2026-12-31)).
 
 ## 2. Requirements
 

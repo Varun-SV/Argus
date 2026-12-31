@@ -101,15 +101,15 @@ All of ATES v0.1 is kept, and **existing evidence written by the Python implemen
 - transactional finalization, recovery policy, status;
 - manifests, packaging and verification;
 - derived reports, requirement traceability, approval/audit records. Stored reports keep their version and verify with it (RPT-04 of the [additive-fields amendment](ates-additive-fields.md)).
-- from draft PR #44, once merged: `verdicts.policy` in the configuration, `within` on a check, and `verdict`, `waited_s` and `verdict_policy` in `result.json`.
+- from PR #44: `verdicts.policy` in the configuration, `within` on a check, and `verdict`, `verdict_policy` and `verdict_policy_chosen` in `result.json`. The time waited is only part of the text of a failed check.
 
 ## 8. Execution environments, Capsules, provisioning
 
 | Item | Parity |
 |---|---|
 | `ExecutionEnvironment` boundary: `local`, `capsule` (`auto`, `hyperv`, `libvirt`) | Keep |
-| Hyper-V Capsules, isolated Hyper-V, libvirt/QEMU/KVM | **Fix** (ARG-19, ARG-20, ARG-24 to ARG-26). In 0.1.8 no Capsule can start on either system, so there is no working behaviour to compare with. The measure is this specification and the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) (libvirt contract and Linux guest rules in [Linux platform §5–6](linux-platform.md#5-libvirt-capsules)) |
-| Secure guest control: pinned HTTPS, per-generation credentials, bearer rotation, network isolation, Hyper-V side-channel restrictions | Keep; Fix (ARG-21, proposed CAP-09) |
+| Hyper-V Capsules, isolated Hyper-V, libvirt/QEMU/KVM | **Fix** (ARG-19, ARG-20, ARG-24 to ARG-26). No Capsule can start on either system today (checked on 0.1.8), so there is no working behaviour to compare with. The measure is this specification and the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) (libvirt contract and Linux guest rules in [Linux platform §5–6](linux-platform.md#5-libvirt-capsules)) |
+| Secure guest control: pinned HTTPS, per-generation credentials, bearer rotation, network isolation, Hyper-V side-channel restrictions | Keep, with the fix for ARG-21 (PR #46; proposed CAP-09) |
 | Guest agent, secure guest agent, target worker (non-admin target user), Windows target-user bootstrap | Keep; **native Rust guest binary** replaces the PyInstaller bundle |
 | Bootstrap media (ISO 9660 builder, protected delivery guard) | Keep (CAP-07 guard unchanged; Hyper-V protected delivery is an open design, [ADR-002](adr-002-hyperv-protected-bootstrap.md), decided before P6; the libvirt medium is ejected, not unplugged, ARG-20) |
 | Explicit staging and artifact collection, safe open/output | Keep |
@@ -122,7 +122,7 @@ Node enrollment, Ed25519 node identity and key files, authenticated heartbeats a
 
 `argus-fleet-registry-v1`, `argus-fleet-bootstrap-sha256-v1`, `argus-fleet-heartbeat-v1`, `argus-fleet-clock-assessment-v1`, `argus-fleet-node-ed25519-v1`, `argus-fleet-node-key-v1`, `argus-fleet-placement-v1`, `argus-fleet-placement-auth-v1`, `argus-fleet-ates-transport-v1`.
 
-Added in phase [P7a](specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) for [observed runs](../fleet.md#observed-runs): `argus-fleet-monitor-v1`, the join code format, the run feed `argus-run-feed-v1`, the read-only Observer interface, and the `progress` / `details` sharing levels. Each needs golden fixtures (R-13). The contract is [Fleet monitoring](../fleet-monitoring.md).
+Proposed for phase [P7a](specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) for [observed runs](../fleet.md#observed-runs): `argus-fleet-monitor-v1`, the join code format, the run feed `argus-run-feed-v1`, the read-only Observer interface, and the `progress` / `details` sharing levels. Each needs golden fixtures (R-13). The proposed contract is [Fleet monitoring](../fleet-monitoring.md). These rows count for G-PARITY only once the operator accepts them.
 
 ## 10. Python API kept on PyPI (operator decision)
 

@@ -8,7 +8,7 @@
 | Network channel between Control Center and Node | Not implemented. The modules create and check signed messages; nothing sends them |
 | Runnable Control Center and Node Agent, commands, screens | Not implemented |
 | PR #23 acceptance gate with two real Nodes ([roadmap](consolidated-roadmap.md#pr-23--fleet-execution-plane)) | Not shown |
-| Read-only Observer, [observed runs](#observed-runs), first live view | Planned as phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) of the Rust version. A working Python model is in draft PR #45, a reference that is not merged |
+| Read-only Observer, [observed runs](#observed-runs), first live view | Proposed as phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) of the Rust version. A working Python model is in draft PR #45, a reference that is not merged |
 | Scheduler and queue, matrix, timeline, artifact index | Not started |
 
 Argus Fleet extends the existing `ExecutionEnvironment` and Capsule architecture across multiple physical hosts on the same network (and later across routed/private networks or cloud infrastructure).
@@ -236,7 +236,7 @@ Argus may optionally overlay the **target selected by the agent** or show the no
 
 ## Observed runs
 
-> **Proposed (2026-12-31).** Design of the first usable slice, taken from the work on `feat/fleet-observer`. It is built in the Rust version, in phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet), and can watch PCs that still run the Python version.
+> **Proposed (2026-12-31).** Design of the first usable slice, taken from the work on `feat/fleet-observer`. It would be built in the Rust version, in phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet), and can watch PCs that still run the Python version.
 
 Everything else on this page describes runs that the Control Center placed. People also start tests themselves, at the PC in front of them, and want to see those from one place. Such a run has no `session_request_id`, placement generation or Capsule image digest, and must not be given invented ones.
 

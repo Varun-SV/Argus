@@ -2,7 +2,7 @@
 
 Version: **v0.1 / DRAFT for operator review.** Date: 2026-12-31.
 
-**Status: proposed. Nothing in this document is on `main`.** It is the contract for phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) of the Rust version. The formats and most rules come from a working Python model, draft PR #45, which is a reference and is not merged. The purpose and the rules OBS-01 to OBS-10 are in [Fleet, observed runs](fleet.md#observed-runs).
+**Status: proposed. Nothing in this document is on `main`.** It is the proposed contract for phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) of the Rust version. The formats and most rules come from a working Python model, draft PR #45, which is a reference and is not merged. The purpose and the rules OBS-01 to OBS-10 are in [Fleet, observed runs](fleet.md#observed-runs).
 
 Keywords MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -59,7 +59,8 @@ FMN-06. An error is a JSON object with `code` and `error`. The Node acts on the 
 | `removed` | Stop for good |
 | `gap` | Send again from `committed_sequence` |
 | `session`, `challenge` | Sign in again |
-| `rejected`, `conflict` | This run is bad; go on with the others |
+| `rejected`, `conflict`, `too_large`, `internal` | This run was not taken; go on with the others. Try it again, and give it up after several tries once it has ended |
+| `identity`, `busy`, `unknown` | Not accepted now: the PC could not be verified, too many PCs are connecting, or the address is wrong. Show the reason and try again with a growing pause |
 | `malformed` | Show "different versions of Argus, update both" |
 
 ## 4. Run feed `argus-run-feed-v1`

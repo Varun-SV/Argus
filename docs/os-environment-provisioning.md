@@ -19,8 +19,8 @@ are Hyper-V on Windows and system libvirt/QEMU on Linux, both for x86_64 guests.
 > after native protected delivery is verified, including the
 > retained-startup attack test described below.
 >
-> **Linux image builds cannot finish in version 0.1.8 either.** The baseline
-> starts real Capsules, and no Capsule can start in that version
+> **Linux image builds cannot finish either** (checked on version 0.1.8). The
+> baseline starts real Capsules, and no Capsule can start
 > ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)). The repairs are in
 > [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged.
 

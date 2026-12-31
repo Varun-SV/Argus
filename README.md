@@ -52,7 +52,7 @@ ExecutionEnvironment
 
 Use a **Capsule** for production, destructive, exploratory, or otherwise high-risk testing. Capsules execute inside disposable virtual machines and preserve the isolation boundary between Argus-driven input and the operator's desktop.
 
-> **Current state (2026-12-31):** no Capsule can start in version 0.1.8, on Windows or on Linux. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See the [issue register](docs/usability-issues.md#added-on-2026-12-31).
+> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See the [issue register](docs/usability-issues.md#added-on-2026-12-31).
 
 Capsule providers in the code:
 
@@ -354,9 +354,9 @@ Reports are derived from canonical evidence rather than becoming the source of t
 
 ### Argus Fleet
 
-**Fleet execution plane implemented; Fleet operations/Observer remain the next layer.**
+**Building blocks implemented; not usable yet.**
 
-[Argus Fleet](docs/fleet.md) extends the existing Capsule boundary across physical machines without inventing a second Capsule abstraction. The implemented execution plane includes Node enrollment and identity, authenticated heartbeats/capabilities and clock assessment, durable placement and fencing, remote Capsule execution, and canonical ATES transport/reconciliation.
+[Argus Fleet](docs/fleet.md) extends the existing Capsule boundary across physical machines without inventing a second Capsule abstraction. Tested Python modules exist for Node enrollment and identity, authenticated heartbeats/capabilities and clock assessment, durable placement and fencing, Node execution, and canonical ATES transport/reconciliation. The network channel, the Control Center and Node programs, commands and screens do not exist yet, so no run can be started or watched on another PC.
 
 ```text
 Control Center
@@ -370,7 +370,7 @@ Control Center
                    -> aggregation / reports / audit
 ```
 
-Fleet deliberately preserves `ExecutionEnvironment -> Capsule -> Adapter`. Scheduler/queue operations, matrix execution, timelines/indexes, and the strictly read-only Fleet Observer are separate follow-on work rather than capabilities claimed by the current execution-plane implementation.
+Fleet deliberately preserves `ExecutionEnvironment -> Capsule -> Adapter`. Scheduler/queue operations, matrix execution, timelines/indexes, and the strictly read-only Fleet Observer are separate follow-on work.
 
 ---
 

@@ -2,13 +2,13 @@
 
 Version: **v0.1 / DRAFT for operator review.** Date: 2026-12-31.
 
-**Status: PROPOSED. No code may write the fields in section 4 before the operator accepts this document** ([specification C-03](specification.md#5-compatibility-contracts), [R-1](specification.md#18-amendment-b--reconciliation-decisions)). The specification plans this document for phase P2. The part on verdicts is written now, because the critical fix for ARG-14 cannot reach the evidence reports without it.
+**Status: PROPOSED, both parts. No code may write version 2 reports (section 3) or the fields in section 4 before the operator accepts that part** ([specification C-03](specification.md#5-compatibility-contracts), [R-1](specification.md#18-amendment-b--reconciliation-decisions)). The specification plans this document for phase P2. The part on verdicts is written now, because the critical fix for ARG-14 (PR #44) cannot reach the evidence reports without it.
 
 Keywords MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 ## 1. Problem
 
-The fix for ARG-14 (draft PR #44) marks each plain-language step as proven or unproven in the command line, the desktop app, `result.json` and `report.md`. The ATES reports of the same run do not show it. With the policy `report`, a build server that reads `junit.xml` still sees a plain pass, with nothing about steps that only the model confirmed. [VER-02](../trusted-verdicts.md#3-verdicts) asks for the counts in every report.
+The fix for ARG-14 (PR #44, on `main`) marks each plain-language step as proven or unproven in the command line, the desktop app, `result.json` and `report.md`. The ATES reports of the same run do not show it. With the policy `report`, a build server that reads `junit.xml` still sees a plain pass, with nothing about steps that only the model confirmed. [VER-02](../trusted-verdicts.md#3-verdicts) asks for the counts in every report.
 
 ATES validates strictly: an unknown key in an event or a record is rejected (`argus/ates/evidence_validation.py`). A new field therefore makes evidence unreadable for older releases, so it needs a decision.
 
@@ -26,17 +26,26 @@ AF-05. Each new field has golden fixtures: one run with it, one run without it, 
 
 ## 3. Part 1: verdict counts in reports, with no new evidence
 
-The evidence already contains what is needed. `RUN_STARTED` lists every step in order with its kind (`setup`, `step`, `teardown`, `assert`), and each evaluated check names its step. So a report can classify the steps by itself, also for runs that were recorded before this change.
+The evidence already contains what is needed. `RUN_STARTED` lists every step in order with its kind (`setup`, `step`, `teardown`, `assert`), and each evaluated check names its step. It also names the adapter, and each check records its kind. So a report can classify the steps by itself, also for runs that were recorded before this change.
 
 RPT-01. Reports gain version `ates-report-v2`, with its own renderer identity. It adds one entry per plain-language step (step identifier, result, and the identifiers of the checks behind it) and the counts.
 
 | Result | Rule |
 |---|---|
-| failed | The last attempt failed, or a check directly after the step failed |
-| error | The last attempt or a check directly after the step ended in an error |
-| proven | The last attempt passed, at least one check follows directly, and all of them passed |
-| unproven | The last attempt passed and no check follows directly, or a check that follows was not reached |
+| failed | The last attempt failed |
+| error | The last attempt ended in an error |
+| error | The last attempt passed, and a check directly after the step ended in an error |
+| failed | The last attempt passed, none of those checks ended in an error, and at least one failed |
+| proven | The last attempt passed, all checks directly after the step passed, and at least one of them counts as proof |
+| unproven | The last attempt passed, and nothing above applies: no check follows directly, one was not reached, or none of them counts as proof |
 | not run | The step has no attempt |
+
+The rows are applied from the top; the first that fits decides. This is the order of `argus/engine/verdicts.py`, and the two MUST give the same result for the same run.
+
+**What counts as proof** depends on the adapter in `RUN_STARTED` and the kind in `ASSERTION_EVALUATED`:
+
+- On the command line, `process_running`, `window_title_contains` and `page_title_contains` never count. The title repeats the command, and that a command ran says nothing about what it did.
+- In a run written by version 0.1.8 or earlier, a command-line `text_visible` does not count either. It also matched the title there. `argus_version` in `RUN_STARTED` tells them apart; when it is missing or not a release number, the check does not count.
 
 RPT-02. A `teardown` step without a check is counted as "not classified". The built-in `close` and a sentence look the same in the evidence, because the wording of steps is redacted. Section 4 removes this limit for new runs.
 
@@ -44,9 +53,9 @@ RPT-03. `junit.xml` shows the counts as properties and as one line of text in th
 
 RPT-04. A stored report keeps its version. Verification reads the renderer identity from the report manifest and regenerates with that version. This matters because verification compares every byte. Argus MUST NOT rewrite the reports of an existing run by itself.
 
-RPT-05. The evidence and its manifest do not change, so the last Python release still verifies them. It rejects a `ates-report-v2` bundle as an unsupported renderer. That is accepted, because reports can be made again from the evidence at any time.
+RPT-05. The evidence and its manifest do not change, so the last Python release still verifies them. It rejects an `ates-report-v2` bundle as an unsupported renderer. C-03 and R-1 cover report bundles too, so this is an exception to them that the operator has to accept. It is proposed as acceptable, because reports can be made again from the evidence at any time.
 
-Feasibility check on 2026-12-31: the rule was applied to the reports of the three golden stores and of seven local runs, without the evidence being changed. The ARG-14 reproduction came out as one unproven step in a run that reads `passed`. The test set is small, and no golden store contains a plain-language step yet. One is needed (AF-05).
+Feasibility check on 2026-12-31: the rule was applied to the reports of the three golden stores and of seven local runs, without the evidence being changed. The ARG-14 reproduction came out as one unproven step in a run that reads `passed`. The test set is small, and no golden store contains a plain-language step yet. One is needed (AF-05). The check used an earlier form of the table above, without the rules on what counts as proof and on errors; it has to be repeated with them.
 
 ## 4. Part 2: new evidence fields
 
@@ -73,12 +82,12 @@ The specification already assigns these to this amendment. They are not designed
 
 ## 6. Order and acceptance
 
-1. **Part 1** can follow PR #44 directly, on the Python line as well. It changes no evidence and completes the critical fix for ARG-14. The Rust version gets it in P2.
-2. **Part 2** follows in the Rust version, once the operator accepts this document ([Amendment C](specification.md#19-amendment-c--rust-first)).
+1. **Part 1** can follow PR #44 on the Python line as soon as the operator accepts it. It changes no evidence and completes the critical fix for ARG-14. The Rust version gets it in P2.
+2. **Part 2** follows in the Rust version, once the operator accepts it ([Amendment C](specification.md#19-amendment-c--rust-first)).
 
 | Gate | Mandatory check |
 |---|---|
 | F01 | Every golden store keeps its evidence, manifest and version 1 report bytes, and still verifies |
-| F02 | The ARG-14 reproduction shows one unproven step in all four reports, and its evidence still verifies under the last release without Part 1 |
+| F02 | The ARG-14 reproduction shows one unproven step in all four reports, and its evidence still verifies under the last release without Part 1. A command-line step followed only by a passing `process_running` shows as unproven. For every run written by a release with PR #44, the reports and `result.json` agree on each step |
 | F03 | A run without a `verdicts` block writes no new key. A run with one is rejected by a reader that does not know the schema, with a message that names it |
 | F04 | A malformed or unknown value in the new block is rejected |

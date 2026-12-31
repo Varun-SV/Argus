@@ -2,19 +2,19 @@
 
 Version: **v0.1 / DRAFT for operator review.** Date: 2026-12-31.
 
-**Status: proposed. Nothing in this document is on `main`.** The first delivery step (section 10) is written in draft PR #44 and not merged; paragraphs marked *PR #44* describe how it settles a rule. This document covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). The first step is a critical fix and goes to the Python line under R-7. The rest is built in the Rust version, in the phases listed in [Amendment C](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to). One part of section 6 is an exception: the action scope (UNT-02, UNT-04) is also a critical fix for the Python line.
+**Status: proposed, apart from the first delivery step.** That step (section 10) is on `main` since PR #44; paragraphs marked *PR #44* describe how it settles a rule. Nothing else in this document is implemented, and nothing else is approved except decision VD-1. This document covers GAP-01, 04, 05, 07, 08 and 17 of the [gap analysis](gap-analysis.md). The first step was a critical fix for the Python line under R-7. The rest is proposed for the Rust version, in the phases listed in [Amendment C](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to). The action scope (UNT-02, UNT-04) is also proposed as a critical fix for the Python line ([R-10](rearchitecture/specification.md#193-rules-proposed)); that needs the operator's word.
 
 Keywords MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 ## 1. Problem
 
-A plain-language step passes when the model that carried it out says that it succeeded. Nothing else has to agree. On `316be2a` this was reproduced with a scripted model:
+Up to version 0.1.8, a plain-language step passed when the model that carried it out said that it succeeded. Nothing else had to agree. On `316be2a` this was reproduced with a scripted model:
 
 | Input | Result |
 |---|---|
 | Program prints `hello`. One step: "Check that the program reports the invoice total as 500 dollars". The model answers `done`, `success: true` at once. | Step passed, zero actions, zero assertions, exit 0. Evidence status `passed`, trust state `bound_verified`. |
 
-The evidence is intact, and it faithfully records a verdict that nobody checked. This contradicts [ATES](ates.md#interpretation), which keeps a model's interpretation apart from an assertion, and it meets the definition of a critical defect in [R-7](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions): it can produce a false pass.
+The evidence is intact, and it faithfully records a verdict that nobody checked. PR #44 now reports such a step as unproven; the ATES reports do not show that yet (VER-08). The defect contradicts [ATES](ates.md#interpretation), which keeps a model's interpretation apart from an assertion, and it meets the definition of a critical defect in [R-7](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions): it can produce a false pass.
 
 ## 2. Terms
 
@@ -47,6 +47,8 @@ A step written as a plain sentence keeps its meaning (C-01). A sentence directly
 - Sentences in setup and teardown count. The built-in `close` is not a sentence.
 - A sentence whose check fails is shown as failed, although the model reported success. A sentence whose check ends in an error is shown as error.
 - The model's `success` counts only when it is true. Any other value fails the step.
+- When one check after a sentence fails and another ends in an error, the sentence is shown as error.
+- On the command line, `process_running`, `window_title_contains` and `page_title_contains` prove nothing: the title repeats the command, and that a command ran says nothing about what it did. `text_visible` looks only at what the command printed. A sentence followed by nothing but such checks stays unproven, also when they hold.
 
 VER-04. Argus SHOULD propose conditions for a step that has none. The proposal MUST be derived from the wording of the step and the state before it runs, not from the run that is being judged. A proposal is shown for review and enters the test file only when the operator accepts it.
 
@@ -58,16 +60,18 @@ VER-07. The policy is configurable:
 
 | `verdicts.policy` | Run with an unproven step |
 |---|---|
-| `strict` | The run does not pass. It ends as `error`, exit code 2, with the reason "unproven". |
+| `strict` | The run does not pass. It ends as `error`, exit code 2, with the reason "unproven". If something failed as well, it stays failed, exit code 1. |
 | `report` | The outcome is unchanged, and the summary says "passed, N of M steps unproven". |
 
 New projects use `strict`. **Operator decision VD-1 (2026-12-31): warn first.** Existing projects without `verdicts.policy` run as `report`, with a visible count of unproven steps, for one minor version. In the next minor version they move to `strict`. A project can choose either policy at any time. The release notes of both versions MUST say so.
+
+In PR #44 that next version is `0.2.0`: every 0.1.x release warns, and 0.2.0 is strict. The [re-architecture specification](rearchitecture/specification.md#16-operator-decisions-on-the-open-questions-2026-10-07) reserves the same number for the first Rust release. Unless a Python 0.2.0 is published before the switch, existing projects therefore become strict together with it. **Open point for the operator:** C-01 promises that existing files keep their meaning in the Rust version, so this change needs to be named there as an exception.
 
 VER-08. The four ATES run outcomes stay as they are. The step classification is worked out from existing evidence when a report is made. The policy in force, the time waited and the source of each condition are new evidence fields. They follow the additive-field rule R-1 and are defined in the [ATES additive-fields amendment](rearchitecture/ates-additive-fields.md), which has to be accepted before any code writes them. Until the reports show the counts, VER-02 is met only outside the evidence: with *PR #44* and the policy `report`, `junit.xml` still shows a plain pass.
 
 VER-09. Generated drafts and regressions follow DRF-01 and DRF-02. A draft with an unproven step stays a draft. *PR #44* asks the model for a check after every sentence, but does not enforce this rule yet.
 
-VER-10. A condition that was already true before the step ran does not show that the step did anything. Argus MUST evaluate the attached checks once on the last observation before the step, without a new action (VER-06). A step whose conditions all held before is proven but marked "already true before the step", in every place that shows the result. The mark does not change the outcome. `process_running: true` after a sentence is the usual example. For FLT-01, such a step does not count as able to fail. Not in *PR #44*.
+VER-10. A condition that was already true before the step ran does not show that the step did anything. Argus MUST evaluate the attached checks once on the last observation before the step, without a new action (VER-06). A step whose conditions all held before is proven but marked "already true before the step", in every place that shows the result. The mark does not change the outcome. `process_running: true` after a sentence in a desktop test is the usual example; on the command line it already proves nothing (VER-03). For FLT-01, such a step does not count as able to fail. Not in *PR #44*.
 
 ## 4. Checks
 
@@ -158,7 +162,7 @@ ACC-04. The target for false passes among **proven** steps is zero on the benchm
 | Gate | Requirements | Mandatory check |
 |---|---|---|
 | V01 Verdict | VER-01, 02, 07, 08, 10 | The reproduction in section 1 does not pass under `strict`, and shows one unproven step under `report`, also in the ATES reports. A step followed only by a check that already held is marked as such. |
-| V02 Existing tests | VER-03, C-01 | All golden test files load with the same meaning. A sentence followed by a passing assertion counts as proven. |
+| V02 Existing tests | VER-03, C-01 | All golden test files load with the same meaning. A sentence followed by a passing assertion that can prove it (VER-03) counts as proven. |
 | V03 Independence | VER-04, 05, 06 | A judgement that sees a false claim of success in the acting transcript cannot be created, because the transcript is not part of its input. Proposed conditions are identical whether the run passed or failed. |
 | V04 Waiting | CHK-01, 04 | A label that appears after one second passes; one that never appears fails after its limit; a message that flashes and disappears does not satisfy an absence check. |
 | V05 Impossible checks | CHK-03 | `element_exists` on an adapter without elements is refused before launch. |
@@ -169,11 +173,11 @@ ACC-04. The target for false passes among **proven** steps is zero on the benchm
 
 ## 10. Delivery order
 
-1. VER-01, 02, 03, 07 with CHK-01, 03 and 04 (*PR #44*).
-2. The counts in the ATES reports (Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md)), then VER-10. With these, ARG-14 is closed. The report counts belong to the same critical fix; VER-10 comes with the Rust engine.
+1. VER-01, 03, 07 with CHK-01, 03 and 04, and most of VER-02 (*PR #44*, on `main`). Still missing from VER-02: `argus serve` shows only the number of unproven steps, the desktop app only proven and unproven, and the ATES reports none.
+2. The counts in the ATES reports (Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md)), then VER-10. With these, ARG-14 is closed. The report counts complete the same critical fix once Part 1 is accepted; VER-10 comes with the Rust engine.
 3. CHK-02, and proposed conditions (VER-04).
 4. SIG.
-5. UNT.
+5. UNT. UNT-02 and UNT-04 come first, before the points above, if the operator accepts R-10.
 6. FLT for the browser and for altered expected values, then inside Capsules.
 7. ACC, starting with the fixtures that the gates above already need.
 

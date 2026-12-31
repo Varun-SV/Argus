@@ -1,6 +1,6 @@
 # What Argus is missing: comparison and ranked gaps
 
-Date: 2026-12-31. Source examined: `main` at `316be2a` (v0.1.8), plus the open pull requests #34–#41 and #43–#46.
+Date: 2026-12-31. Source examined: `main` at `316be2a` (v0.1.8), plus the pull requests that were open that day, #34–#41 and #43–#47. Later the same day #44, #46 and #48 (the signed copy of #37, which contained #36) were merged; the text below says where that changes something.
 
 **Status: research record and order of work. It does not claim that anything below is implemented. The operator decided on 2026-12-31 that new features are built in the Rust version first ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)).**
 
@@ -10,20 +10,22 @@ The operator's goal is an Argus that has no equivalent. This page compares what 
 
 - **No single part of Argus is unique today.** Plain-language tests, throwaway VMs, many machines and signed evidence each exist elsewhere, often in a more finished form.
 - **No product or project read for this page joins them.** None combined: desktop, browser and command line in one test format; a fresh VM per run on the user's own PCs; one live view across those PCs; a pass that is backed by an independent check; and a result package that a third party can verify offline.
-- **The part nobody was found to offer in a finished product is the trustworthy pass.** Research shows that AI testers often declare success wrongly (section 4). Argus has the same defect (GAP-01). Fixing it, and then proving that a test can fail (GAP-07), is what would set Argus apart. Watching several PCs and working Capsules are needed to compete, but others already have both.
+- **The part nobody was found to offer in a finished product is the trustworthy pass.** Research shows that AI testers often declare success wrongly (section 4). Argus 0.1.8 had the same defect (GAP-01), and PR #44 fixes the outcome. Finishing that, and then proving that a test can fail (GAP-07), is what would set Argus apart. Watching several PCs and working Capsules are needed to compete, but others already have both.
 
 "None found" is a statement about the pages listed in section 7, read on the date above. It is not proof that nothing exists.
 
-## 2. What Argus does today, checked in the code
+## 2. What Argus 0.1.8 does, checked in the code
 
-| Area | What the documents say | What the code does |
+This table describes `316be2a`. The documents quoted from `docs/` have been corrected since.
+
+| Area | What the documents said | What the code does |
 |---|---|---|
-| Verdict of a plain-language step | The website says the model "gets no vote" in verification. [ATES](ates.md#non-goals) says a model's interpretation is not equivalent to an observed fact. | A step passes when the model replies `done` with `success: true` (`argus/engine/runner_impl.py`, `_run_nl_step`). Reproduced: a program that prints `hello`, one step asking for a total of 500, no assertion, no action. Result: pass, exit 0, evidence `passed` and `bound_verified`. |
-| Assertions | "Executed deterministically" | True, but each one looks once and does not wait (`check_assertion`). Text that appears one second after launch fails. Ten kinds; none for absence, patterns, values, counts, files or pictures. |
+| Verdict of a plain-language step | The website says the model "gets no vote" in verification. [ATES](ates.md#non-goals) says a model's interpretation is not equivalent to an observed fact. | A step passes when the model replies `done` with `success: true` (`argus/engine/runner_impl.py`, `_run_nl_step`). Reproduced: a program that prints `hello`, one step asking for a total of 500, no assertion, no action. Result: pass, exit 0, evidence `passed` and `bound_verified`. *Since PR #44 such a step is reported as unproven, and does not pass under `strict`.* |
+| Assertions | "Executed deterministically" | True, but each one looks once and does not wait (`check_assertion`). Text that appears one second after launch fails. Ten kinds; none for absence, patterns, values, counts, files or pictures. *Since PR #44 checks wait up to 5 seconds.* |
 | Fleet | `docs/fleet.md`: "not yet implemented". README, website, `docs/README.md`: "execution plane implemented". | Neither is right. Identity, enrollment, heartbeats, placement, Node execution and evidence transport exist as tested Python modules (`argus/fleet`, about 4,500 lines). There is no network code, no Control Center or Node program, no command and no screen. The PR #23 acceptance gate has not been shown on two real machines. |
 | ATES | `docs/ates.md`: "not yet implemented by the Argus runtime" | Implemented for `run` and `roam`: events, privacy, artifacts, finalization, manifests, and JSON, Markdown, HTML and JUnit reports per run. Not implemented: evidence profiles and signing of manifests. The JUnit file names the run identifier, not the test. |
-| Capsules | "Implemented" for Hyper-V and libvirt | **No Capsule can start in 0.1.8, on Linux or on Windows.** On Linux the network filter drops all IP traffic; on Windows Argus never finds the PC's own address ([ARG-19, ARG-20, ARG-24](usability-issues.md#added-on-2026-12-31)). It fails closed: the test stops instead of running without isolation. The repairs are written and pass on real Hyper-V and KVM hosts with Ubuntu guests ([draft PR #47](https://github.com/Varun-SV/Argus/pull/47), not merged). Setup needs a hand-made guest image and certificate, and blockers appear one at a time. Images built by Argus stay blocked on Hyper-V ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)). No Windows guest has been run yet. |
-| Desktop testing on Linux | Listed as supported | Pictures and coordinates only. No elements are read, so `element_exists` can never pass and `text_visible` sees only the window title. |
+| Capsules | "Implemented" for Hyper-V and libvirt | **No Capsule can start, on Linux or on Windows,** and that stays so until the repairs are shipped. On Linux the network filter drops all IP traffic; on Windows Argus never finds the PC's own address ([ARG-19, ARG-20, ARG-24](usability-issues.md#added-on-2026-12-31)). It fails closed: the test stops instead of running without isolation. The repairs are written and pass on real Hyper-V and KVM hosts with Ubuntu guests ([draft PR #47](https://github.com/Varun-SV/Argus/pull/47), not merged). Setup needs a hand-made guest image and certificate, and blockers appear one at a time. Images built by Argus stay blocked on Hyper-V ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)). No Windows guest has been run yet. |
+| Desktop testing on Linux | Listed as supported | Pictures and coordinates only. No elements are read, so `element_exists` can never pass and `text_visible` sees only the window title. *Since PR #44 `element_exists` is refused there before launch.* |
 | Desktop testing on macOS | macOS installers are published | The desktop adapter stops with "macOS support is on the roadmap". Browser and command line only. |
 | Repeat runs | – | Every plain-language step calls the model again on every run. Nothing is recorded for replay. |
 | Settings | – | 6 of 84 settings can be changed from the command line or the desktop app on `main` (audit of 2026-12-11). PR #35 adds 23 to the desktop app. |
@@ -34,7 +36,7 @@ The operator's goal is an Argus that has no equivalent. This page compares what 
 
 | | Desktop, browser and command line | Fresh machine per run, on your own PCs | Many machines, watched live | Repeat without the model | How a pass is decided | Signed evidence | Self-hosted |
 |---|---|---|---|---|---|---|---|
-| **Argus today** | Windows and Linux desktop (Linux without elements), Chromium, commands | Coded; cannot start in 0.1.8 | Modules only | No | Model's word, or an assertion | Hashes only | Yes, MIT |
+| **Argus today** | Windows and Linux desktop (Linux without elements), Chromium, commands | Coded; cannot start | Modules only | No | An assertion; a step without one is marked unproven (PR #44) | Hashes only | Yes, MIT |
 | **AskUI** | Desktop, web, mobile, embedded | Not found | Yes: device fleets, live run streaming | Prompt caching only | Agent compares with the expected result; two attempts per step | Not found; plain files | Yes, commercial, offline option |
 | **Autify Aximo** | Web, mobile, Windows and macOS | Not found | Not found | Yes: records Playwright code | Agent compares with the expected result | Not found | Not found |
 | **testRigor** | Web, mobile, Windows | No: a Windows PC you prepare | Not found | Not stated | Plain-English checks | Not found | Not found |
@@ -74,10 +76,10 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 
 | Rank | ID | Missing | Why it matters | Who has it | Size | Depends on |
 |---:|---|---|---|---|---|---|
-| 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. | Research only (WebTestPilot, VeriCUA) | S for the outcome (draft PR #44), M with proposed checks | – |
+| 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus 0.1.8 can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. PR #44 fixes the outcome; the evidence reports and proposed checks are still missing. | Research only (WebTestPilot, VeriCUA) | M for the rest | – |
 | 2 | GAP-02 | **Capsules that start reliably**: one setup path, help with making a guest, all blockers shown at once, commands to list and clean up | On `main` no Capsule can start on either system. The repairs exist (draft PR #47). The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L | ADR-002 decision; a Windows PC for the Windows guest. The rest runs on GitHub's hosted runners |
 | 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L | Rust core and evidence reading |
-| 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Today's checks fail on any application that loads data, which pushes authors back to GAP-01. | Momentic, Playwright, Midscene | S (waiting is in draft PR #44; new kinds are not) | – |
+| 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Waiting is on `main` since PR #44. Checks for absence, values, counts, files and pictures are missing. | Momentic, Playwright, Midscene | S | – |
 | 5 | GAP-05 | **Signed result package and `argus verify`** ([SIG](trusted-verdicts.md#7-signed-result-packages)) | Lets another person check a result without trusting the PC that made it. | Chainloop, JFrog, NovaFabric; none for GUI test verdicts | M | GAP-01 |
 | 6 | GAP-06 | **Replay of recorded steps without the model** ([recorded steps](recorded-steps.md)) | Lower cost, faster runs, the same path each time, and runs with no model available. | Momentic, Autify, Midscene, Playwright agents | M | GAP-01, 04 |
 | 7 | GAP-07 | **Proof that a test can fail** ([FLT](trusted-verdicts.md#5-proof-that-a-test-can-fail)) | Shows that a green result means something. Capsules let Argus break the environment safely, which web-only tools cannot do for desktop applications. | Mutek, for web only | M; L inside Capsules | GAP-01, 06; 02 for desktop |
@@ -89,9 +91,9 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | 13 | GAP-13 | **Test files that scale**: variables, data tables, shared steps, saved sign-in, tags, parallel runs | One file per case does not hold beyond a few dozen tests. | AskUI (CSV), Midscene (hooks, concurrency) | M | – |
 | 14 | GAP-14 | **Exploration that reports real defects**: repeat a finding before reporting it, separate an application fault from an agent mistake, keep the Capsule | Free-roam is the feature people notice first. Findings are one model's opinion, and generated regressions always target `desktop-gui` (ARG-05, ARG-11). | GUITester (research) | M | GAP-02 to keep the Capsule |
 | 15 | GAP-15 | **A visual record of each run** | Rivals show a video or a picture per step. Argus keeps a picture only on failure. | Devin, Cursor, testRigor, openQA, AskUI | M | ATES privacy rules |
-| 16 | GAP-16 | **Settings from the command line and the desktop app** | 78 of 84 cannot be changed there. PR #35 covers part. | – | M | PR #35 |
+| 16 | GAP-16 | **Settings from the command line and the desktop app** | 78 of 84 cannot be changed there. PR #35 covers part. | – | M | – |
 | 17 | GAP-17 | **A published accuracy figure** ([ACC](trusted-verdicts.md#8-measured-accuracy)) | A claim of trustworthy verdicts needs a measured false-pass rate. | Papers | M | GAP-01 |
-| 18 | GAP-18 | **Merge the fixes that are already written**: #37 (contains #36), #35, #38 with #41, #39 | The macOS package no longer builds from `main`: the build asks for an Intel PyYAML wheel that is not published for that macOS version. #37 and #35 both fix it; until one merges, that check fails on every pull request based on `main`. Interactive commands, browser teardown, settings and correct verdicts on older Windows consoles also wait in drafts. #35 is not a critical fix, so it needs an operator decision ([R-9](rearchitecture/specification.md#19-amendment-c--rust-first)). | – | S | Review |
+| 18 | GAP-18 | **Merge the fixes that are already written**: #38 with #41, #39 | Interactive commands and correct verdicts on older Windows consoles wait there. The macOS package builds again since #48. #35 (settings in the desktop app, browser teardown) is not a critical fix, so it needs an operator decision ([R-9](rearchitecture/specification.md#193-rules-proposed)). | – | S | Review |
 | 19 | GAP-19 | **Signed Windows and macOS installers** | Unsigned installers trigger a system warning. | Not checked | S | Paid certificates; operator decision |
 | 20 | GAP-20 | **Linux Capsules on a Windows PC** | Lets one Windows PC run both families. | App Sandbox | L | GAP-02; [specification §17](rearchitecture/specification.md#17-first-feature-after-the-switch-linux-capsules-on-windows-hosts) |
 
@@ -110,16 +112,16 @@ A ChatGPT sign-in for the model provider, and possibly other changes, may exist 
 
 ## 6. Order of work
 
-The ranking in section 5 says what matters most. The order below also follows what depends on what in the [Rust plan](rearchitecture/specification.md#12-migration-plan). The phase of each gap is in [§19.4](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to).
+**Proposed**, in line with the Rust-first decision. The ranking in section 5 says what matters most. The order below also follows what depends on what in the [Rust plan](rearchitecture/specification.md#12-migration-plan). The phase of each gap is in [§19.4](rearchitecture/specification.md#194-which-phase-each-gap-belongs-to).
 
 | Step | Gaps | Where |
 |---|---|---|
-| 1. Correct the verdicts | GAP-01 and the waiting part of GAP-04 (draft PR #44), then the step counts in the evidence reports ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)). The limit on actions from GAP-08. The Capsule security fix (draft PR #46). The critical part of GAP-18 | Python line, because these are critical fixes |
+| 1. Correct the verdicts | Done: GAP-01 for the outcome and the waiting part of GAP-04 (PR #44), and the Capsule security fix (PR #46). Next, once the operator accepts each: the step counts in the evidence reports ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)) and the limit on actions from GAP-08 ([R-10](rearchitecture/specification.md#193-rules-proposed)). Also the rest of GAP-18 | Python line, as critical fixes |
 | 2. Rust core and the reading half of the evidence | Ground for everything below | P1, start of P2 |
 | 3. One live view of several PCs | GAP-03. It only reads runs, so it can come [before the other Fleet work](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) and can watch PCs that still run the Python version | P7a |
 | 4. Signed results | GAP-05 | P2 |
-| 5. Engine | The rest of GAP-01, 04 and 08, then GAP-06 and the first part of GAP-07. From here Argus does something that no tool read for this page does | P3, P4 |
-| 6. Desktop app, Capsules | GAP-15, 16, 12; GAP-02 and the rest of GAP-07 | P5, P6 |
+| 5. Engine | The rest of GAP-01, 04 and 08, elements on the Linux desktop (GAP-11), then GAP-06, the first part of GAP-07 and GAP-14. From here Argus does something that no tool read for this page does | P3, P4 |
+| 6. Desktop app, Capsules | GAP-15, 16, 12; GAP-02, the rest of GAP-07, and keeping the Capsule of a finding (GAP-14) | P5, P6 |
 | 7. Switch and after | GAP-09, 17, 19; then GAP-20, 10, 11 (macOS) and 13 | P7b, P8, after the switch |
 
 The cost of this order: Capsules (rank 2) come late, and until then no Capsule works in the shipped version (ARG-19, ARG-24). The repairs are written in Python and pass on real hosts (draft PR #47). Shipping them would be an exception that only the operator can make.
@@ -134,7 +136,7 @@ Vendor pages describe their own products and were not tested. Some were read fro
 - [Playwright test agents](https://playwright.dev/docs/test-agents) · [Qate](https://qate.ai/blog/windows-desktop-testing-guide) · [Selenium Grid 4.41](https://www.selenium.dev/blog/2026/selenium-grid-4-41-deep-dive/)
 - openQA: [documentation](https://open.qa/docs), [MCP support](https://www.suse.com/c/openqa-mcp-support/)
 - [sandbox-mcp](https://github.com/shanselman/sandbox-mcp) · [App Sandbox](https://github.com/jamesstringer90/appsandbox) · [Cua](https://github.com/trycua/cua) · [TestMu Embody](https://www.testmuai.com/use-cases/embody/test-your-desktop-app-on-a-clean-linux-and-a-clean-mac/) · [UFO³ Galaxy](https://microsoft.github.io/UFO/galaxy/overview)
-- [Devin testing and recordings](https://docs.devin.ai/work-with-devin/testing-and-recordings) · [Cursor cloud agents](https://docs.grok.com/build/agents-window/cloud-agent/capabilities)
+- [Devin testing and recordings](https://docs.devin.ai/work-with-devin/testing-and-recordings) · [Cursor cloud agents](https://cursor.com/docs/cloud-agents/capabilities)
 - [Chainloop](https://github.com/chainloop-dev/chainloop) · [JFrog Evidence](https://docs.jfrog.com/governance/docs/evidence-management) · [in-toto predicates](https://github.com/in-toto/attestation/blob/v1.0.2/spec/predicates) · [evaluation receipt mappings, Internet-Draft](https://www.ietf.org/archive/id/draft-gruszka-evaluation-receipt-mappings-00.html)
 - [Mutek](https://dev.to/dab0s/would-your-ai-written-tests-fail-if-the-app-were-broken-i-built-mutek-to-find-out-4nj2) · [TestChimp on tests that can fail](https://testchimp.io/blog/check-ai-written-playwright-tests-can-fail/)
 - Papers: [2504.01495](https://arxiv.org/abs/2504.01495), [2509.19136](https://arxiv.org/abs/2509.19136), [2606.09863](https://arxiv.org/abs/2606.09863), [2604.06240](https://arxiv.org/abs/2604.06240), [2602.11724](https://arxiv.org/abs/2602.11724), [2610.40578](https://arxiv.org/abs/2610.40578), [three-state audit](https://neurips.cc/virtual/2026/172894), [2601.04500](https://arxiv.org/abs/2601.04500), [2505.21936](https://arxiv.org/abs/2505.21936), [2609.12582 (NovaFabric)](https://arxiv.org/abs/2609.12582)
