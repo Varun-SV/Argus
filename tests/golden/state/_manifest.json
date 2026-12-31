@@ -243,9 +243,9 @@
   "generated_with": {
     "_note": "informational; ignored by --check",
     "argus_package_version": "unknown",
-    "git_commit": "615807d0127dc3b3c80ae7dee79bbea7aab95a7c",
+    "git_commit": "08c2ac23e2e69bc3660159617c59f72f94af1027",
     "python": "3.13.18",
-    "sources_last_commit": "615807d0127dc3b3c80ae7dee79bbea7aab95a7c",
+    "sources_last_commit": "08c2ac23e2e69bc3660159617c59f72f94af1027",
     "sqlite": "3.45.1"
   },
   "generator": "scripts/golden/export_state.py",
@@ -255,7 +255,7 @@
       "argus/cli.py": "6e9386bf2a9459b72190f42f0c6137a8abb1dcb7c6a6553b53b663203b09237b",
       "argus/config.py": "a41fbd8b41a596eb985d72cd5f08731ef49b55494a4d2cc7b814c30518b7ab04",
       "argus/engine/results.py": "e8652f49e687dddc3b793c791e036f968012901801d56d329abe011c4dbacb0b",
-      "argus/gui/app.py": "584a9c4c69ff445b89997c3c40c4fae96a6b7ca0a409d19b4bce88f6b3971b24",
+      "argus/gui/app.py": "9f96fd2a78fad09e2ed2b148de34a0d83dac1fe31b1a8ea79facefbea3218453",
       "argus/gui/state.py": "cc5cdc9d7706b62071002992b6fd20597e6aec3e68f319731f02ff5769c39e82",
       "argus/knowledge/__init__.py": "a343c443b71bbfe930f6d810bd3841952890cf5a14579007fb45bd818d1b2bcc",
       "argus/knowledge/fingerprint.py": "fa36d529e5eb5d69d5908a10671c9cf967d74c50d5a3bc24256f89fefe396f9e",
@@ -264,7 +264,7 @@
       "argus/secrets.py": "56bcf09ac7c6c99d7b318cd256e33e1041a1658c80cef42432143f86884a5db8",
       "argus/tokens.py": "06d66cc08e4aee94ca7e2b524ebc370fbdd81caf2be1466dfba3534942de96c6"
     },
-    "sources_sha256": "da96ea90345d548d923f7d45d9b86d255bf6c798a07c2fa2d696d26fc017b7c2"
+    "sources_sha256": "aa38a7e64658764d08781d866436979e10f11f84a05329d6387a1b8e53ed5afb"
   },
   "schema": "argus-golden-state-v1",
   "sections": [
