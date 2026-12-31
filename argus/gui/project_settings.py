@@ -102,7 +102,8 @@ def settings_view(project: Path, raw: dict) -> dict:
             "endpoint": endpoint, "endpoint_kept": bool(entry.get("base_url")) and not endpoint,
             "configured": name == default or bool(entry),
             "has_key": bool(_resolve_api_key(entry, allow_generic_env=False, project_dir=project, provider=name)),
-            "key_kept": bool(entry.get("api_key_ref") or entry.get("api_key") or _own_key_env(name, entry)),
+            "key_kept": bool(entry.get("api_key_ref") or entry.get("api_key") or _own_key_env(name, entry)
+                             or (entry.get("api_key_env") and entry.get("base_url"))),
             "key_source": "Stored for this project" if stored else
                           ("Existing project credential" if entry.get("api_key") else
                            (entry.get("api_key_env") or _KEY_ENV.get(name, ""))),
@@ -155,17 +156,17 @@ def update_model(raw: dict, values: dict, secret_ref: str) -> None:
     if name in {"litellm", "azure"} and not endpoint:
         raise ValueError("Enter the provider's base URL.")
     # A key that belongs to one endpoint must never follow the project to another one.
-    own_env = _own_key_env(name, entry)
+    moves = name != "anthropic" and endpoint != previous_endpoint
+    key_env = entry.get("api_key_env")
     if (name not in {"anthropic", "ollama"} and endpoint != previous_endpoint
             and os.getenv("ARGUS_API_KEY") and not os.getenv("ARGUS_BASE_URL")
             and (values.get("use_by_default") or name == (os.getenv("ARGUS_PROVIDER") or raw.get("provider") or "ollama"))):
         raise ValueError("Host settings supply the active key. A custom endpoint requires a matching host endpoint.")
-    if (name != "anthropic" and endpoint != previous_endpoint and not secret_ref
-            and not values.get("clear_key")
-            and (entry.get("api_key_ref") or entry.get("api_key") or (own_env and previous_endpoint))):
+    if (moves and not secret_ref and not values.get("clear_key")
+            and (entry.get("api_key_ref") or entry.get("api_key") or (key_env and previous_endpoint))):
         raise ValueError("Enter the key again or clear the saved key when changing the endpoint.")
     entry["model"] = model
-    if own_env and (values.get("clear_key") or (name != "anthropic" and endpoint != previous_endpoint)):
+    if key_env and (moves or values.get("clear_key")):
         entry.pop("api_key_env")
     if name != "anthropic":
         if endpoint == previous_endpoint and endpoint:
@@ -174,10 +175,9 @@ def update_model(raw: dict, values: dict, secret_ref: str) -> None:
             entry["base_url"] = endpoint
         else:
             entry.pop("base_url", None)
-    if name in _KEY_ENV and (not endpoint or name in {"azure", "litellm"}):
+    # The provider's usual variable suits its own address, or the first one a project gets.
+    if name in _KEY_ENV and (not endpoint or (name in {"azure", "litellm"} and not previous_endpoint)):
         entry.setdefault("api_key_env", _KEY_ENV[name])
-    elif endpoint and endpoint != previous_endpoint:
-        entry.pop("api_key_env", None)
     if secret_ref or values.get("clear_key"):
         entry.pop("api_key", None)
         entry.pop("api_key_ref", None)

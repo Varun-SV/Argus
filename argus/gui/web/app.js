@@ -214,7 +214,7 @@ async function execute(res, conv = state.conv) {
         if (!r.ok) return sayError(r.error);
         push({ role: "argus", kind: "dry", items: r.items });
         setFollowups(a.tests === "draft"
-          ? [{ label: "Review draft", intent: I("edit_draft", { draft: a.draft || null }) }]
+          ? [{ label: "Review draft", intent: I("edit_draft", { draft: r.draft_id || a.draft || null }) }]
           : [{ label: "Run all tests", intent: I("run", { tests: "all" }) }, { label: "Watch for changes", intent: I("watch", { action: "start" }) }]);
         return;
       }
@@ -1061,6 +1061,10 @@ function resumeAfterCloseFailure() {
   state.closing = false;
   for (const el of state.closeControls || []) el.disabled = false;
   state.closeControls = [];
+  if (state.unsavedTest) {
+    keepUnsavedTest();
+    return poll();
+  }
   if (state.chromiumSetup) {
     sayIn(state.conv, "Chromium is still being set up. Wait for it to finish, then close this window again.");
     return poll();
@@ -1070,7 +1074,7 @@ function resumeAfterCloseFailure() {
 }
 
 async function flushConversationsForClose() {
-  if (!state.conv || state.pendingActions || allConversations().some((c) => c.msgs.some((m) => m.kind === "thinking"))) return { ok: false };
+  if (!state.conv || state.pendingActions || state.unsavedTest || allConversations().some((c) => c.msgs.some((m) => m.kind === "thinking"))) return { ok: false };
   state.closing = true;
   clearTimeout(state.saveTimer);
   clearTimeout(state.pollTimer);

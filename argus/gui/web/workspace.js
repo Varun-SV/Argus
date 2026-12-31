@@ -56,6 +56,16 @@ function leaveTestEditor() {
   return true;
 }
 
+/* The window was asked to close over an edited test: say so in the form, which covers the chat. */
+function keepUnsavedTest() {
+  $("workspace-unsaved")?.remove();
+  const note = statusLine();
+  note.id = "workspace-unsaved";
+  workspaceStatus(note, "Argus stayed open because this test has unsaved changes. Save it, or close this form, then close the window again.", "error");
+  $("workspace-content").firstElementChild?.prepend(note);
+  $("workspace-content").scrollTop = 0;
+}
+
 function hasWorkspace() {
   if (state.info && !state.info.project_required) return true;
   openProject();

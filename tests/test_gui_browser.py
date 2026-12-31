@@ -394,6 +394,9 @@ steps:
     page.evaluate("() => { window.asked = 0; window.confirm = () => { window.asked++; return false; }; }")
     page.locator("#workspace-close").click()
     assert page.evaluate("window.asked") == 1
+    assert page.evaluate("flushConversationsForClose()") == {"ok": False}
+    page.evaluate("resumeAfterCloseFailure()")
+    dialog.get_by_text("this test has unsaved changes", exact=False).wait_for()
     dialog.get_by_role("button", name="Save test", exact=True).click()
     dialog.get_by_text("The form can't keep comments", exact=False).wait_for()
     saved = yaml.safe_load(path.read_text())
@@ -404,6 +407,21 @@ steps:
     ]
     page.locator("#workspace-close").click()
     assert page.evaluate("window.asked") == 1 and not page.locator("#workspace-dialog").is_visible()
+
+
+def test_reviewing_the_latest_draft_opens_that_draft(desktop_browser):
+    page, _, _ = desktop_browser
+    page.evaluate("execute(I('write_test', {description: 'echo'}))")
+    page.wait_for_function("state.conv.msgs.some(m => m.kind === 'spec')")
+    page.evaluate("execute(I('dry_run', {tests: 'draft'}))")
+    page.wait_for_function("state.conv.msgs.some(m => m.kind === 'dry')")
+    assert page.evaluate("state.conv.followups[0].label") == "Review draft"
+    page.evaluate("execute(state.conv.followups[0].intent)")
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_text("Review test draft", exact=True).wait_for()
+    name = page.evaluate("state.conv.msgs.find(m => m.kind === 'spec').draft.name")
+    page.wait_for_function("document.querySelector('#workspace-content [name=name]')")
+    assert name and dialog.get_by_label("Test name").input_value() == name
 
 
 def test_workspace_history_counts_unproven_steps(desktop_browser, monkeypatch):

@@ -979,7 +979,7 @@ class ArgusAPI:
                 return {"ok": False, "error": err}
             items.append({"file": d["file"], "adapter": d["adapter"], "launch": d.get("launch", ""),
                           "steps": d["steps"], "error": None})
-            return {"ok": True, "items": items}
+            return {"ok": True, "items": items, "draft_id": d.get("id")}
         paths = discover_tests(cfg.project_dir)
         if tests != "all":
             wanted = set(tests or [])

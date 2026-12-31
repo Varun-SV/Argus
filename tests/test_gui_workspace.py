@@ -235,6 +235,38 @@ providers:
         "model": "new", "api_key_env": "OPENAI_API_KEY"}
 
 
+@pytest.mark.parametrize("name,variable", [("azure", "AZURE_OPENAI_API_KEY"), ("litellm", "LITELLM_API_KEY"),
+                                            ("openai", "OPENAI_API_KEY")])
+def test_a_key_variable_does_not_follow_the_project_to_another_server(tmp_path, monkeypatch, name, variable):
+    monkeypatch.setenv(variable, "for-the-first-server")
+    api, argus = _project(tmp_path, f"""\
+provider: {name}
+providers:
+  {name}: {{model: m, base_url: "https://first.example/v1", api_key_env: {variable}}}
+""")
+    form = {"provider": name, "model": "m", "endpoint": "https://second.example/v1", "use_by_default": True}
+    settings = api.desktop_settings()
+    assert next(item for item in settings["providers"] if item["id"] == name)["key_kept"]
+    assert not api.save_desktop_settings("model", settings["revision"], form)["ok"]
+    settings = api.save_desktop_settings("model", settings["revision"], {**form, "clear_key": True})
+    assert settings["ok"]
+    settings = api.save_desktop_settings("model", settings["revision"], form)  # and it doesn't come back
+    assert settings["ok"]
+    provider = load_config(tmp_path).provider
+    assert (provider.base_url, provider.api_key) == ("https://second.example/v1", "")
+    assert api.save_desktop_settings("model", settings["revision"], {**form, "api_key": "for-the-second"})["ok"]
+    assert load_config(tmp_path).provider.api_key == "for-the-second"
+
+
+def test_previewing_the_latest_draft_names_it(tmp_path):
+    api, _ = _project(tmp_path)
+    older, newer = (api._keep_draft({"ok": True, "file": f"{name}.test.yaml", "adapter": "cli", "steps": [],
+                                     "yaml": f"name: {name}\ntarget: {{adapter: cli, launch: x}}\nsteps: [go]\n"})
+                    for name in ("older", "newer"))
+    assert api.dry_run("draft")["draft_id"] == newer["id"]
+    assert api.dry_run("draft", older["id"])["draft_id"] == older["id"]
+
+
 def test_project_defaults_keep_a_memory_server_they_cannot_show(tmp_path):
     api, argus = _project(tmp_path, "knowledge: {type: external, vector_url: 'http://10.0.0.7:6333'}\n")
     settings = api.desktop_settings()
