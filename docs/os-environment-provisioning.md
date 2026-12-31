@@ -18,6 +18,11 @@ are Hyper-V on Windows and system libvirt/QEMU on Linux, both for x86_64 guests.
 > runtime image path as complete or reconnectable. The gate can change only
 > after native protected delivery is verified, including the
 > retained-startup attack test described below.
+>
+> **Linux image builds cannot finish either** (checked on version 0.1.8). The
+> baseline starts real Capsules, and no Capsule can start
+> ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)). The repairs are in
+> [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged.
 
 An environment definition pins the source ISO, virtual hardware, installation
 policy, and offline Argus guest runtime. Its content identity includes the ISO
@@ -131,8 +136,11 @@ protected-media path is natively verified.
 `LibvirtProvisioner(network_name=..., qemu_group=...)` has the corresponding API
 and accepts `baseline_settings`. Libvirt advertises `protected_bootstrap_media=True` after
 the Ubuntu seed removes supplementary target groups and installs a polkit rule
-denying udisks2 actions to the `argus` user; native startup-attack acceptance is
-still required. A udev rule also removes optical and SCSI-passthrough `uaccess`
+denying udisks2 actions to the `argus` user. The retained-startup attack test passed
+on a real KVM host on 2026-12-31 with the repaired provider
+([native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210)). That guest was
+Ubuntu's own cloud image with the same runtime, startup service and device rule. The test is
+still required on an image that Argus built from an ISO, and on Ubuntu Desktop. A udev rule also removes optical and SCSI-passthrough `uaccess`
 tags before logind grants desktop access and fixes their ownership/mode to
 root-only. Guest intake rejects exposed block devices before mounting them.
 The providers need the matching host, hypervisor tools, private
@@ -191,8 +199,8 @@ ISO is placed in the Capsule's `bootstrap-media` directory: Argus has full acces
 the QEMU group has traversal and ISO read access, and other host users have none.
 Inherited/default ACLs are removed before this grant. These permissions do not
 relax the Ubuntu guest's root-only block-device and target-user restrictions.
-Native QEMU access and retained-startup guest denial still require real-host
-acceptance. A cleanup failure must preserve possibly attached media for recovery.
+Native QEMU access and the denial inside the guest passed on a real KVM host in the
+same checks, with Argus running as root. Acceptance without root is still open. A cleanup failure must preserve possibly attached media for recovery.
 
 ## Use a published image from config
 
