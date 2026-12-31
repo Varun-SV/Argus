@@ -31,10 +31,16 @@ class CapsuleGuestError(CapsuleError):
 
 
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
-    """A guest never sends the host elsewhere, least of all with its bearer."""
+    """A guest never sends the host elsewhere, least of all with its bearer.
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    Every redirect ends as an HTTPError, before its Location is even parsed.
+    """
+
+    def http_error_302(self, req, fp, code, msg, headers):
         return None
+
+    http_error_301 = http_error_303 = http_error_302
+    http_error_307 = http_error_308 = http_error_302
 
 
 def direct_guest_opener(*handlers: urllib.request.BaseHandler) -> Callable:
