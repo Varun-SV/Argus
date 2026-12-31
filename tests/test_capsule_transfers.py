@@ -330,6 +330,7 @@ teardown:
         environment,
         on_step=on_step,
         project_dir=tmp_path,
+        verdict_policy="report",
     )
 
     assert result.status == "pass"

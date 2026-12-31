@@ -45,8 +45,8 @@
       "correction_ids": [],
       "effective_status": "failed",
       "evidence_revision": 1,
-      "finalization_id": "FINAL-be3df88f06474ee592669ab21347ef85",
-      "finalized_at": "2026-01-01T00:00:00.079000+00:00",
+      "finalization_id": "FINAL-bfe4b4981b144c51a672789d014fad53",
+      "finalized_at": "2026-01-01T00:00:00.083000+00:00",
       "revision": 1,
       "run_id": "RUN-34765ecacaf14128acb51334a3c81eb9",
       "status_policy_version": "ates-status-v1",
@@ -95,7 +95,7 @@
       },
       {
         "attempt": 1,
-        "ended_at": "2026-01-01T00:00:00.072000+00:00",
+        "ended_at": "2026-01-01T00:00:00.076000+00:00",
         "retry_reason": null,
         "started_at": "2026-01-01T00:00:00.066000+00:00",
         "status": "failed",
@@ -140,7 +140,7 @@
           "secret_refs": [],
           "value": null
         },
-        "assertion_id": "ASSERT-607651fb194d441aae04c0221a030c35",
+        "assertion_id": "ASSERT-f068be56e48e4077aaa731d7f9ef7f2d",
         "expected": {
           "disposition": "redacted",
           "protected_ref": null,
@@ -150,7 +150,7 @@
         },
         "kind": "exit_code_is",
         "method": "deterministic.adapter_observation",
-        "observation_id": "OBS-a5439390cdb34a24b0b49e30a06e97c8",
+        "observation_id": "OBS-03637c903b0e44c0a5a8b54dee4dbdbe",
         "required": true,
         "requirement": null,
         "result": "failed",
@@ -389,6 +389,120 @@
         "observation_id": "OBS-a5439390cdb34a24b0b49e30a06e97c8",
         "source": "cli",
         "step_attempt_id": "STEPATT-1d1d9a663ff54967825114726797b996"
+      },
+      {
+        "capture_policy": "ates-privacy-v1",
+        "captured_at": "2026-01-01T00:00:00.071000+00:00",
+        "facts": {
+          "dialog_count": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": 0
+          },
+          "dialogs": {
+            "disposition": "suppressed",
+            "protected_ref": null,
+            "reason": "privacy.target_generated",
+            "secret_refs": [],
+            "value": null
+          },
+          "element_count": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": 0
+          },
+          "error": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": null
+          },
+          "has_error": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": false
+          },
+          "has_stderr": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": true
+          },
+          "has_stdout": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": true
+          },
+          "has_url": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": false
+          },
+          "process_alive": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": true
+          },
+          "screenshot_present": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": false
+          },
+          "stderr": {
+            "disposition": "suppressed",
+            "protected_ref": null,
+            "reason": "privacy.target_generated",
+            "secret_refs": [],
+            "value": null
+          },
+          "stdout": {
+            "disposition": "suppressed",
+            "protected_ref": null,
+            "reason": "privacy.target_generated",
+            "secret_refs": [],
+            "value": null
+          },
+          "ui_tree": {
+            "disposition": "suppressed",
+            "protected_ref": null,
+            "reason": "privacy.target_generated",
+            "secret_refs": [],
+            "value": null
+          },
+          "url": {
+            "disposition": "safe",
+            "protected_ref": null,
+            "reason": null,
+            "secret_refs": [],
+            "value": null
+          },
+          "window_title": {
+            "disposition": "suppressed",
+            "protected_ref": null,
+            "reason": "privacy.target_generated",
+            "secret_refs": [],
+            "value": null
+          }
+        },
+        "observation_id": "OBS-03637c903b0e44c0a5a8b54dee4dbdbe",
+        "source": "cli",
+        "step_attempt_id": "STEPATT-1d1d9a663ff54967825114726797b996"
       }
     ]
 
@@ -396,9 +510,9 @@
 
     [
       {
-        "sequence": 10,
+        "sequence": 11,
         "suppressed": {
-          "artifact_id": "ART-03637c903b0e44c0a5a8b54dee4dbdbe",
+          "artifact_id": "ART-607651fb194d441aae04c0221a030c35",
           "capture_policy": "ates-artifact-v1",
           "context": "failure_screenshot",
           "kind": "screenshot",
@@ -424,7 +538,7 @@
             "secret_refs": [],
             "value": null
           },
-          "assertion_id": "ASSERT-607651fb194d441aae04c0221a030c35",
+          "assertion_id": "ASSERT-f068be56e48e4077aaa731d7f9ef7f2d",
           "expected": {
             "disposition": "redacted",
             "protected_ref": null,
@@ -434,33 +548,33 @@
           },
           "kind": "exit_code_is",
           "method": "deterministic.adapter_observation",
-          "observation_id": "OBS-a5439390cdb34a24b0b49e30a06e97c8",
+          "observation_id": "OBS-03637c903b0e44c0a5a8b54dee4dbdbe",
           "required": true,
           "requirement": null,
           "result": "failed",
           "step_attempt_id": "STEPATT-1d1d9a663ff54967825114726797b996",
           "step_id": "STEP-a5f327d64a3047b2802676ab131d49af"
         },
-        "sequence": 11,
+        "sequence": 12,
         "type": "assertion"
       },
       {
         "record": {
           "attempt": 1,
-          "ended_at": "2026-01-01T00:00:00.072000+00:00",
+          "ended_at": "2026-01-01T00:00:00.076000+00:00",
           "retry_reason": null,
           "started_at": "2026-01-01T00:00:00.066000+00:00",
           "status": "failed",
           "step_attempt_id": "STEPATT-1d1d9a663ff54967825114726797b996",
           "step_id": "STEP-a5f327d64a3047b2802676ab131d49af"
         },
-        "sequence": 12,
+        "sequence": 13,
         "type": "step_attempt"
       },
       {
         "execution_result": "fail",
         "reason": "runtime.finalization_pending",
-        "sequence": 15,
+        "sequence": 16,
         "type": "run_incomplete"
       }
     ]
@@ -483,19 +597,19 @@
       "records": [
         {
           "actor": "argus.finalizer",
-          "audit_id": "AUDIT-7de236489ddf46d59daeb1065545ebf8",
-          "dedupe_key": "finalization:FINAL-be3df88f06474ee592669ab21347ef85",
+          "audit_id": "AUDIT-7616941a76a64fbe9d0feadf0d9799be",
+          "dedupe_key": "finalization:FINAL-bfe4b4981b144c51a672789d014fad53",
           "details": {
             "effective_status": "failed",
             "evidence_revision": 1,
-            "finalization_id": "FINAL-be3df88f06474ee592669ab21347ef85",
-            "manifest_digest": "sha256:71f0422ceb306507e88d025e2529c745c236286f9aab864bca33d9a5c7f5ea3d",
+            "finalization_id": "FINAL-bfe4b4981b144c51a672789d014fad53",
+            "manifest_digest": "sha256:326f68f2ffe5db840dde1cae9d9981bbcc6109f0c882d672457d9d524b7fa905",
             "revision": 1,
             "run_id": "RUN-34765ecacaf14128acb51334a3c81eb9"
           },
           "event_type": "finalization.bound",
           "ledger_version": "ates-audit-ledger-v1",
-          "occurred_at": "2026-01-01T00:00:00.079000+00:00",
+          "occurred_at": "2026-01-01T00:00:00.083000+00:00",
           "previous_record_digest": null
         }
       ],
@@ -561,45 +675,51 @@
       },
       {
         "event_id": "EVT-947ea0d66a4e423686bac726ee8af093",
-        "event_type": "ARTIFACT_SUPPRESSED",
-        "occurred_at": "2026-01-01T00:00:00.070000+00:00",
+        "event_type": "OBSERVATION_CAPTURED",
+        "occurred_at": "2026-01-01T00:00:00.072000+00:00",
         "sequence": 10
       },
       {
         "event_id": "EVT-9fc832ec415a4110b97bc62b5f9d1e18",
-        "event_type": "ASSERTION_EVALUATED",
-        "occurred_at": "2026-01-01T00:00:00.071000+00:00",
+        "event_type": "ARTIFACT_SUPPRESSED",
+        "occurred_at": "2026-01-01T00:00:00.074000+00:00",
         "sequence": 11
       },
       {
-        "event_id": "EVT-f068be56e48e4077aaa731d7f9ef7f2d",
-        "event_type": "STEP_ATTEMPT_COMPLETED",
-        "occurred_at": "2026-01-01T00:00:00.073000+00:00",
+        "event_id": "EVT-1159be904b174998ae73da4f8c18b2aa",
+        "event_type": "ASSERTION_EVALUATED",
+        "occurred_at": "2026-01-01T00:00:00.075000+00:00",
         "sequence": 12
       },
       {
-        "event_id": "EVT-1159be904b174998ae73da4f8c18b2aa",
-        "event_type": "TARGET_CLOSED",
-        "occurred_at": "2026-01-01T00:00:00.075000+00:00",
+        "event_id": "EVT-5ac8a674aa6347c49a187f4af9179101",
+        "event_type": "STEP_ATTEMPT_COMPLETED",
+        "occurred_at": "2026-01-01T00:00:00.077000+00:00",
         "sequence": 13
       },
       {
-        "event_id": "EVT-5ac8a674aa6347c49a187f4af9179101",
-        "event_type": "ENVIRONMENT_RELEASED",
-        "occurred_at": "2026-01-01T00:00:00.077000+00:00",
+        "event_id": "EVT-194e8772197d40a5aaaa86eca72d5e3d",
+        "event_type": "TARGET_CLOSED",
+        "occurred_at": "2026-01-01T00:00:00.079000+00:00",
         "sequence": 14
       },
       {
-        "event_id": "EVT-194e8772197d40a5aaaa86eca72d5e3d",
-        "event_type": "RUN_MARKED_INCOMPLETE",
-        "occurred_at": "2026-01-01T00:00:00.078000+00:00",
+        "event_id": "EVT-be3df88f06474ee592669ab21347ef85",
+        "event_type": "ENVIRONMENT_RELEASED",
+        "occurred_at": "2026-01-01T00:00:00.081000+00:00",
         "sequence": 15
       },
       {
         "event_id": "EVT-e8231540e11d4d65932ba05c0252bf75",
-        "event_type": "RUN_COMPLETED",
-        "occurred_at": "2026-01-01T00:00:00.079000+00:00",
+        "event_type": "RUN_MARKED_INCOMPLETE",
+        "occurred_at": "2026-01-01T00:00:00.082000+00:00",
         "sequence": 16
+      },
+      {
+        "event_id": "EVT-4cdcb13ef7494702bdf9237593a7def2",
+        "event_type": "RUN_COMPLETED",
+        "occurred_at": "2026-01-01T00:00:00.083000+00:00",
+        "sequence": 17
       }
     ]
 
@@ -617,7 +737,7 @@
           },
           {
             "path": "audit.jsonl",
-            "sha256": "sha256:a351ebc25efe01882b812758bc0550a6f1c9b94bdae4b81bc9efd4c094f565d5",
+            "sha256": "sha256:5ca3391fea6be8b7053be30352c340c6765170391bd7b5996ffaaa28fee88503",
             "size_bytes": 574,
             "state": "present"
           }
@@ -625,8 +745,8 @@
         "snapshot_version": "ates-detached-ledger-snapshot-v1"
       },
       "evidence_manifest_path": "manifests/manifest-0001.json",
-      "evidence_manifest_sha256": "sha256:71f0422ceb306507e88d025e2529c745c236286f9aab864bca33d9a5c7f5ea3d",
+      "evidence_manifest_sha256": "sha256:326f68f2ffe5db840dde1cae9d9981bbcc6109f0c882d672457d9d524b7fa905",
       "evidence_revision": 1,
-      "finalization_id": "FINAL-be3df88f06474ee592669ab21347ef85",
+      "finalization_id": "FINAL-bfe4b4981b144c51a672789d014fad53",
       "run_id": "RUN-34765ecacaf14128acb51334a3c81eb9"
     }
