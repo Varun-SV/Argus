@@ -127,6 +127,24 @@ def test_windows_session_commands_follow_windows_argument_rules(argv):
     assert _split_session_command(subprocess.list2cmdline(argv), windows=True) == argv
 
 
+@pytest.mark.parametrize(
+    "command, argv",
+    [
+        (r"'C:\Tools\tool.exe'", [r"C:\Tools\tool.exe"]),
+        (r"'C:\Program Files\App\app.exe' --repl", [r"C:\Program Files\App\app.exe", "--repl"]),
+        (shlex.quote(r"C:\Users\O'Brien\tool.exe"), [r"C:\Users\O'Brien\tool.exe"]),
+        (r"C:\Tools\o'brien.exe", [r"C:\Tools\o'brien.exe"]),
+    ],
+)
+def test_a_single_quoted_windows_program_loses_its_quotes(command, argv):
+    assert _split_session_command(command, windows=True) == argv
+
+
+def test_a_single_quoted_program_starts_a_session(adapter):
+    adapter.launch(f"'{sys.executable}'")
+    assert adapter.observe().process_alive is True
+
+
 def test_only_signal_deaths_and_windows_fault_codes_count_as_crashes():
     assert _is_crash_exit(0, windows=False) is False
     assert _is_crash_exit(3, windows=False) is False

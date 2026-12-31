@@ -112,11 +112,17 @@ def _split_session_command(command: str, *, windows: Optional[bool] = None) -> L
     the command is split by the Windows rules instead (see
     :func:`_split_windows_command`), so ``subprocess.list2cmdline`` output
     round-trips and the program sees the arguments the command line means.
+
+    Those rules know no single quotes. A command that opens with one, such as
+    ``'C:\\Tools\\tool.exe'`` from ``shlex.quote``, is read the way ``run``
+    reads it, so the quotes never become part of the program's name.
     """
     if windows is None:
         windows = os.name == "nt"
     if not windows:
         return shlex.split(command)
+    if command.lstrip().startswith("'"):
+        return _split_cli_command(command, windows=True)
     return _split_windows_command(command)
 
 
@@ -147,9 +153,11 @@ def _preview(text: str, limit: int = 80) -> str:
     return " ".join(text.split())[:limit]
 
 
-def _split_cli_command(cmd: str) -> list[str]:
+def _split_cli_command(cmd: str, *, windows: Optional[bool] = None) -> list[str]:
     """Split a CLI command string, preserving Windows backslashes on win32."""
-    if sys.platform != "win32":
+    if windows is None:
+        windows = sys.platform == "win32"
+    if not windows:
         return shlex.split(cmd)
     args: list[str] = []
     buf: list[str] = []

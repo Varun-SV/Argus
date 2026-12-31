@@ -145,6 +145,42 @@ def test_the_budget_can_end_during_the_look_itself(check_clock):
     assert not outcome.ok and outcome.interrupted == "time budget reached (2s)"
 
 
+def test_a_look_cut_off_by_the_budget_still_leaves_a_picture(check_clock):
+    class SlowScreen(ScreenAt):
+        def observe(self, include_screenshot=True):
+            check_clock.now += 1
+            return super().observe(include_screenshot)
+
+    class EndsAt(Budget):
+        def exhausted(self):
+            return "stopped by you" if check_clock.now >= 2 else None
+
+    adapter = SlowScreen(check_clock, ready_after(2))
+    outcome = wait_for_check(READY, adapter, EndsAt())
+    # The look that was cut off took no picture, so one more did. It sees the text, too
+    # late to count.
+    assert [shot for _, shot in adapter.looks] == [True, False, True]
+    assert outcome.observation.screenshot_png and outcome.actual == "text found"
+    assert not outcome.ok and outcome.interrupted == "stopped by you"
+
+
+def test_a_target_that_is_gone_after_a_stop_keeps_the_last_look(check_clock):
+    class ClosesAfterTwoLooks(ScreenAt):
+        def observe(self, include_screenshot=True):
+            if len(self.looks) == 2:
+                raise RuntimeError("the window is gone")
+            check_clock.now += 1
+            return super().observe(include_screenshot)
+
+    class EndsAt(Budget):
+        def exhausted(self):
+            return "stopped by you" if check_clock.now >= 2 else None
+
+    outcome = wait_for_check(READY, ClosesAfterTwoLooks(check_clock, ready_after(99)), EndsAt())
+    assert not outcome.ok and outcome.interrupted == "stopped by you"
+    assert outcome.actual == 'text not found in window "Loading"'
+
+
 def test_a_long_wait_looks_less_and_less_often(check_clock):
     adapter = ScreenAt(check_clock, ready_after(9999))
     outcome = wait_for_check(AssertStep("text_visible", "Ready", within=600), adapter)

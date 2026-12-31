@@ -132,7 +132,8 @@ def wait_for_check(
 ) -> CheckOutcome:
     """Look until the check holds, its limit ends, or nothing can change any more.
 
-    The first and the last look take a screenshot; the ones between do not. The
+    The first and the last look take a screenshot; the ones between do not. When the
+    budget ends during one of those, one more look takes the picture. The
     caller checks the budget before the first look. After it, a look counts only
     while the budget lasts, so a run that was stopped or ran out of time while a
     check waited can't pass because the condition came true a moment later.
@@ -153,6 +154,8 @@ def wait_for_check(
         waited = _now() - started
         if budget and not first and not interrupted:
             interrupted = budget.exhausted()  # it may have ended during the look
+            if interrupted and not last:
+                obs, actual = _last_picture(step, adapter, adapter_type, obs, actual)
         if interrupted:
             return CheckOutcome(False, actual, obs, waited, interrupted)
         if ok or last or _finished(previous, obs):
@@ -161,6 +164,21 @@ def wait_for_check(
         looks += 1
         pause = max(_POLL_S[min(looks, len(_POLL_S)) - 1], waited * _POLL_SHARE)
         _sleep(max(0.0, min(pause, _POLL_MAX_S, within - waited)))
+
+
+def _last_picture(
+    step: AssertStep, adapter: Adapter, adapter_type: str, obs: Observation, actual: str
+) -> tuple[Observation, str]:
+    """Look once more, with a screenshot, when the budget ended during a look without one.
+
+    The report keeps this picture as evidence of where the run stopped. If the target is
+    already gone, what the look before it saw is all there is.
+    """
+    try:
+        final = adapter.observe(include_screenshot=True)
+        return final, evaluate(step, final, adapter_type)[1]
+    except Exception:
+        return obs, actual
 
 
 def _finished(previous: Optional[Observation], obs: Observation) -> bool:
