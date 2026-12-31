@@ -1,6 +1,6 @@
 # What Argus is missing: comparison and ranked gaps
 
-Date: 2026-12-31. Source examined: `main` at `316be2a` (v0.1.8), plus the pull requests that were open that day, #34–#41 and #43–#47. Later the same day #44, #46 and #48 (the signed copy of #37, which contained #36) were merged; the text below says where that changes something.
+Date: 2026-12-31, updated 2027-01-01. Source examined: `main` at `316be2a` (v0.1.8), plus the pull requests that were open that day, #34–#41 and #43–#47. Later the same day #44, #46 and #48 (the signed copy of #37, which contained #36) were merged; the text below says where that changes something. On 2027-01-01 `main` gained the operator's desktop app of December 25 (#52, #53), with #49, #51 and #38 with #41 below it. What that changes was checked at `fb0cbfe` and is marked "since January 1". No published version contains that app; the newest is 0.1.12.
 
 **Status: research record and order of work. It does not claim that anything below is implemented. The operator decided on 2026-12-31 that new features are built in the Rust version first ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)).**
 
@@ -28,7 +28,7 @@ This table describes `316be2a`. The documents quoted from `docs/` have been corr
 | Desktop testing on Linux | Listed as supported | Pictures and coordinates only. No elements are read, so `element_exists` can never pass and `text_visible` sees only the window title. *Since PR #44 `element_exists` is refused there before launch.* |
 | Desktop testing on macOS | macOS installers are published | The desktop adapter stops with "macOS support is on the roadmap". Browser and command line only. |
 | Repeat runs | – | Every plain-language step calls the model again on every run. Nothing is recorded for replay. |
-| Settings | – | 6 of 84 settings can be changed from the command line or the desktop app on `main` (audit of 2026-12-11). PR #35 adds 23 to the desktop app. |
+| Settings | – | 6 of 84 settings could be changed from the command line or the desktop app (audit of 2026-12-11). *Since January 1 it is 53 of 84: 47 more in the desktop app, none in the command line.* |
 
 ## 3. Comparison
 
@@ -77,7 +77,7 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | Rank | ID | Missing | Why it matters | Who has it | Size | Depends on |
 |---:|---|---|---|---|---|---|
 | 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus 0.1.8 can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. PR #44 fixes the outcome; the evidence reports and proposed checks are still missing. | Research only (WebTestPilot, VeriCUA) | M for the rest | – |
-| 2 | GAP-02 | **Capsules that start reliably**: one setup path, help with making a guest, all blockers shown at once, commands to list and clean up | On `main` no Capsule can start on either system. The repairs exist (draft PR #47). The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L | ADR-002 decision; a Windows PC for the Windows guest. The rest runs on GitHub's hosted runners |
+| 2 | GAP-02 | **Capsules that start reliably**: one setup path, help with making a guest, all blockers shown at once, commands to list and clean up | On `main` no Capsule can start on either system. The repairs exist (draft PR #47). Since January 1 the app has a readiness page and prepares a Windows guest, but the page blocks a correct switch ([ARG-28](usability-issues.md#added-on-2027-01-01)). The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L | ADR-002 decision; a Windows PC for the Windows guest. The rest runs on GitHub's hosted runners |
 | 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L | Rust core and evidence reading |
 | 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Waiting is on `main` since PR #44. Checks for absence, values, counts, files and pictures are missing. | Momentic, Playwright, Midscene | S | – |
 | 5 | GAP-05 | **Signed result package and `argus verify`** ([SIG](trusted-verdicts.md#7-signed-result-packages)) | Lets another person check a result without trusting the PC that made it. | Chainloop, JFrog, NovaFabric; none for GUI test verdicts | M | GAP-01 |
@@ -89,26 +89,36 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 | 11 | GAP-11 | **Elements on the Linux desktop; any desktop testing on macOS** | Linux desktop checks cannot work today, and macOS users get an installer without desktop testing. | AskUI, Midscene, Cua Driver | M (Linux), L (macOS) | – |
 | 12 | GAP-12 | **A door for CI and coding agents**: suite-level JUnit with test names, a GitHub Action, an MCP server | Coding agents now test their own work. Argus can be the independent checker they call. | sandbox-mcp, TestMu Embody, openQA (read-only) | S–M | GAP-01 |
 | 13 | GAP-13 | **Test files that scale**: variables, data tables, shared steps, saved sign-in, tags, parallel runs | One file per case does not hold beyond a few dozen tests. | AskUI (CSV), Midscene (hooks, concurrency) | M | – |
-| 14 | GAP-14 | **Exploration that reports real defects**: repeat a finding before reporting it, separate an application fault from an agent mistake, keep the Capsule | Free-roam is the feature people notice first. Findings are one model's opinion, and generated regressions always target `desktop-gui` (ARG-05, ARG-11). | GUITester (research) | M | GAP-02 to keep the Capsule |
+| 14 | GAP-14 | **Exploration that reports real defects**: repeat a finding before reporting it, separate an application fault from an agent mistake, keep the Capsule | Free-roam is the feature people notice first. Findings are one model's opinion. Since January 1 the regression drafts keep the real target, and the result says when nothing was covered. | GUITester (research) | M | GAP-02 to keep the Capsule |
 | 15 | GAP-15 | **A visual record of each run** | Rivals show a video or a picture per step. Argus keeps a picture only on failure. | Devin, Cursor, testRigor, openQA, AskUI | M | ATES privacy rules |
-| 16 | GAP-16 | **Settings from the command line and the desktop app** | 78 of 84 cannot be changed there. PR #35 covers part. | – | M | – |
+| 16 | GAP-16 | **Settings from the command line, and the rest in the desktop app** | Since January 1 the app can change 47 more of the 84 audited settings. 31 are left; five of them are fixed on purpose. Most of the others have no setting at all, such as a visible browser, time limits and the size of an answer. The command line can still save none, and the verdict policy can be changed only in the file. | – | S–M | – |
 | 17 | GAP-17 | **A published accuracy figure** ([ACC](trusted-verdicts.md#8-measured-accuracy)) | A claim of trustworthy verdicts needs a measured false-pass rate. | Papers | M | GAP-01 |
-| 18 | GAP-18 | **Merge the fixes that are already written**: #38 with #41, #39 | Interactive commands and correct verdicts on older Windows consoles wait there. The macOS package builds again since #48. #35 (settings in the desktop app, browser teardown) is not a critical fix, so it needs an operator decision ([R-9](rearchitecture/specification.md#193-rules-proposed)). | – | S | Review |
+| 18 | GAP-18 | **Publish what is already merged.** Everything that waited on 2026-12-31 is merged: #49 (0.1.11) and #38 with #41 (0.1.12) are published, #51 is on `main` | The desktop app of December 25 is on `main` and in no published version. It has not been tried by hand on a Windows PC as part of this work, and repairing [ARG-31](usability-issues.md#added-on-2027-01-01) first is recommended. | – | S | The operator decides when |
 | 19 | GAP-19 | **Signed Windows and macOS installers** | Unsigned installers trigger a system warning. | Not checked | S | Paid certificates; operator decision |
 | 20 | GAP-20 | **Linux Capsules on a Windows PC** | Lets one Windows PC run both families. | App Sandbox | L | GAP-02; [specification §17](rearchitecture/specification.md#17-first-feature-after-the-switch-linux-capsules-on-windows-hosts) |
 
 **Not recommended now:** phones, API testing and a hosted cloud. AskUI, Midscene, Autify and Momentic are well ahead there, and none of it makes the verdict more trustworthy.
 
+### The desktop app of December 25
+
+The operator's newer code is on `main` since January 1. It is a much larger desktop app. Compared with the gaps above:
+
+- **It closes or narrows** GAP-16 (47 more settings), and in the register ARG-08, ARG-09, ARG-11 and ARG-13, with parts of ARG-01, 02, 03, 10 and 12 ([state](usability-issues.md#state-of-the-items-on-2027-01-01)).
+- **It adds what no gap named:** a ChatGPT plan as the model provider, so that a user needs no API key; managing local models; deleting runs with their evidence; semantic memory without a database; and a map of what Argus learned. Of the products in section 3, none was checked for these.
+- **It respects the verdict rules.** Since #53 the result cards and the run history show steps that no check confirmed.
+- **It has no place yet** for other PCs (GAP-03, GAP-09), one test on several systems (GAP-10) or replay (GAP-06).
+- **Reading it found four defects**, ARG-28 to ARG-31. Two are in the new code (28 and 31), two became visible with it.
+- **It changes the size of the Rust version.** The plan was written for the smaller app of PR #28. Which app the Rust version keeps is decision [D-1](rearchitecture/specification.md#202-decision-d-1-which-app-the-rust-version-keeps), which is the operator's.
+
+Its rules are written down in [Desktop app: rules](desktop-app-rules.md).
+
 ### Desktop design in PR #43
 
-PR #43 opened while this page was being written. It is an interactive design for the desktop app with sample data, and contains no runtime code. Compared with the gaps above:
+PR #43 is an interactive design for the desktop app with sample data, and contains no runtime code. It is on `main` as a [document](design/desktop-workspace/README.md) since 2026-12-31. The app of December 25 already has its pages for tests, history and settings. What the design adds is a review before every start that names each blocker and links to its setup, and a run inspector.
 
-- **It helps** GAP-16 (models and runtimes are set up inside the app), ARG-01 and ARG-02 (a review before launch that names each blocker and links to its setup), and the separation of the evidence status from the outcome.
 - **It needs** the step results of [VER-02](trusted-verdicts.md#3-verdicts). In the design a step without a check ends as "Passed", and so does a test that has no check at all. That is GAP-01 again, now in the interface.
-- **It has no place yet** for other PCs (GAP-03, GAP-09), one test on several systems (GAP-10) or replay (GAP-06). Its Environments screen is the natural home for other PCs.
-- **It differs from a recorded decision.** [Amendment B, E-1](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions) keeps the desktop interface unchanged in the Rust version. Building this design would replace E-1, which is an operator decision.
-
-A ChatGPT sign-in for the model provider, and possibly other changes, may exist in code that is not on GitHub. It is not in PR #43. GAP-16 and the provider parts of the register are still to be checked against it.
+- **It has no place yet** for other PCs, one test on several systems or replay. Its Environments screen is the natural home for other PCs.
+- **It differs from a recorded decision.** [Amendment B, E-1](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions) keeps the desktop interface unchanged in the Rust version. Building this design would replace E-1, which is part of decision D-1.
 
 ## 6. Order of work
 
@@ -116,12 +126,12 @@ A ChatGPT sign-in for the model provider, and possibly other changes, may exist 
 
 | Step | Gaps | Where |
 |---|---|---|
-| 1. Correct the verdicts | Done: GAP-01 for the outcome and the waiting part of GAP-04 (PR #44), and the Capsule security fix (PR #46). Next, once the operator accepts each: the step counts in the evidence reports ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)) and the limit on actions from GAP-08 ([R-10](rearchitecture/specification.md#193-rules-proposed)). Also the rest of GAP-18: #39 is critical, and #38 with #41 is an exception that the operator asked for | Python line |
+| 1. Correct the verdicts | Done: GAP-01 for the outcome and the waiting part of GAP-04 (PR #44), and the Capsule security fix (PR #46). Next, once the operator accepts each: the step counts in the evidence reports ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)) and the limit on actions from GAP-08 ([R-10](rearchitecture/specification.md#193-rules-proposed)). The rest of GAP-18 is merged since. What is left there is publishing the desktop app of December 25, best after ARG-31 is repaired | Python line |
 | 2. Rust core and the reading half of the evidence | Ground for everything below | P1, start of P2 |
 | 3. One live view of several PCs | GAP-03. It only reads runs, so it can come [before the other Fleet work](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) and can watch PCs that still run the Python version | P7a |
 | 4. Signed results | GAP-05 | P2 |
 | 5. Engine | The rest of GAP-01, 04 and 08, elements on the Linux desktop (GAP-11), then GAP-06, the first part of GAP-07 and GAP-14. From here Argus does something that no tool read for this page does | P3, P4 |
-| 6. Desktop app, Capsules | GAP-15, 16, 12; GAP-02, the rest of GAP-07, and keeping the Capsule of a finding (GAP-14) | P5, P6 |
+| 6. Desktop app, Capsules | GAP-15, 12 and the rest of 16; GAP-02, the rest of GAP-07, and keeping the Capsule of a finding (GAP-14) | P5, P6 |
 | 7. Switch and after | GAP-09, 17, 19; then GAP-20, 10, 11 (macOS) and 13 | P7b, P8, after the switch |
 
 The cost of this order: Capsules (rank 2) come late, and until then no Capsule works in the shipped version (ARG-19, ARG-24). The repairs are written in Python and pass on real hosts (draft PR #47). Shipping them would be an exception that only the operator can make.

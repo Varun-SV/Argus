@@ -116,6 +116,7 @@ Open points:
 
 1. IPv6 in the join code (section 2).
 2. At the level `progress` the test's **file name** is shared, and a name can itself say something private. Recommendation: keep it, because a list without names is of little use, and say so on the screen where a PC joins.
-3. A limit on failed joins per address. The secret has 256 bits, so guessing is not the concern; noise in the log is.
+3. A run that is deleted on its own PC ([HIS-02](desktop-app-rules.md#2-deleting-run-history)) stays in the Control Center's copy. Recommendation: the Agent reports the deletion, and the Control Center removes its copy at the next contact, as FMN-12 does for details.
+4. A limit on failed joins per address. The secret has 256 bits, so guessing is not the concern; noise in the log is.
 
 Tested with the model on Linux: several PC processes on one machine, a killed run, restarts on both sides, and wrong, reused, expired and damaged codes. Not tested: two real machines, a firewall, a real browser or Capsule run, and installers. The join code layout was decoded independently for this document and matches.

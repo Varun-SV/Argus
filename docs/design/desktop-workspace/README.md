@@ -1,6 +1,6 @@
 # Argus desktop workspace
 
-> **Status: design proposal.** Nothing on this page is part of Argus. Every project, run, image and piece of evidence in the prototype is sample data. The Rust version is planned with the desktop app as it is today ([decision E-1](../../rearchitecture/specification.md)), so building this design needs its own decision first.
+> **Status: design proposal.** Nothing on this page is part of Argus. Every project, run, image and piece of evidence in the prototype is sample data. The Rust version is planned with an existing desktop app ([decisions E-1 and D-1](../../rearchitecture/specification.md#202-decision-d-1-which-app-the-rust-version-keeps)), so building this design needs its own decision first.
 >
 > One thing differs from how Argus judges a test: the prototype shows an instruction without a check after it as passed. Argus reports such a step as unproven, and an implementation has to do the same.
 

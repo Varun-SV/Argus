@@ -1,5 +1,7 @@
 # Desktop app
 
+This guide describes the app on `main`. The newest published version, 0.1.12, still has the older app. What must stay true when the app changes is in [Desktop app: rules](desktop-app-rules.md).
+
 The desktop app uses the same runner, adapters, execution environments, knowledge store, and ATES authority as the CLI. Use **Tests** to build and run checks, **Roam** to explore a target, and **Run history** to review results and verify evidence. Chat and the live view show progress during execution.
 
 ## Open a project and run the first test
@@ -151,6 +153,8 @@ The effective project and session environment accepts `local` or `capsule`. To f
 `/env` distinguishes manually prepared images from verified ISO-derived cache entries and reports configuration blockers. This inspection does not allocate a VM or contact a guest. VM and guest readiness are checked when a run starts.
 
 Capsule sessions accept only `auto`, `hyperv`, or `libvirt` as the effective provider. Invalid selections are rejected before jobs start; choose a valid session provider or correct the project/environment setting. Local execution remains usable when an unused Capsule provider setting is invalid.
+
+> **Known problems (2027-01-01):** no Capsule can start yet ([issue register](usability-issues.md#added-on-2026-12-31)). On Windows, the readiness check can also say that a correct switch "needs a usable host IPv4 address", and then **Install Windows in Hyper-V** is refused ([ARG-28](usability-issues.md#added-on-2027-01-01)). Changing the switch does not help.
 
 Open **Settings → Capsules → Readiness** or ask “Check Hyper-V”. The read-only check lists what needs attention. Expand the passed checks to see what Argus could verify. If a Capsule run is blocked, choose **Capsule setup** in chat.
 

@@ -256,7 +256,7 @@ An **observed run** is started locally on a Node and reported read-only.
 - OBS-06. The view shows which level a PC uses, so that a missing detail is not read as a missing event.
 - OBS-07. Pictures are sent only for Capsule runs and for the browser adapter's own page. A desktop test that runs directly on a PC never sends pictures, because that would show the host desktop.
 - OBS-08. The first live view sends about one reduced picture a second. Only the newest is kept, and it is deleted when the run ends.
-- OBS-09. A run of the Python version is read from its evidence file alone. Test names and step wording are redacted there, so the view shows step kinds, counts, statuses and times during the run, and the test name after it, from the run history. There are no pictures and no `details` level for such a run, and the view says so (OBS-06).
+- OBS-09. A run of the Python version is read from its evidence file alone. Test names and step wording are redacted there, so the view shows step kinds, counts, statuses and times during the run, and the test name after it, from the run history. Versions after 0.1.12 write the evidence's `ates_run_id` into the history entry; for older ones the two are matched by time. There are no pictures and no `details` level for such a run, and the view says so (OBS-06).
 - OBS-10. A run that stops reporting without a final event is shown as "lost contact". It is never shown as passed or failed.
 
 ### Monitoring protocol
