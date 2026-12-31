@@ -256,7 +256,8 @@ def test_no_argument_launch_of_missing_program_is_command_not_found(adapter):
 
 def test_command_mode_never_inherits_argus_stdin(adapter):
     code = "import sys; print('read=' + repr(sys.stdin.read()))"
-    command = _cmdline(sys.executable, "-c", code)
+    # Command mode splits with POSIX shlex on every platform, unlike sessions.
+    command = shlex.join([sys.executable, "-c", code])
     adapter.act({"action": "run", "command": command})
     obs = adapter.observe()
     assert obs.exit_code == 0
@@ -301,11 +302,13 @@ def _gone(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return True
-    status = f"/proc/{pid}/status"
-    if os.path.exists(status):
-        with open(status, encoding="utf-8") as handle:
+    try:
+        with open(f"/proc/{pid}/status", encoding="utf-8") as handle:
             return "zombie" in handle.read()  # killed; only the reaper is pending
-    return False
+    except FileNotFoundError:
+        return False  # no /proc (macOS): kill(0) succeeding means it still runs
+    except (ProcessLookupError, OSError):
+        return True  # it went away while we looked
 
 
 @POSIX_ONLY
@@ -606,11 +609,20 @@ def test_close_kills_a_pipe_holding_child_that_ignores_sigterm_without_delay(ada
     })
     adapter.act({"action": "wait", "seconds": 10, "until": "child="})
     child = int(adapter.observe().stdout.split("child=")[1].split()[0])
+    session = adapter.inner._session
+    events = []
+    signal_group = session._signal_group
+    session._signal_group = lambda signum: (events.append(signum), signal_group(signum))
+    for reader in session._readers:
+        join = reader.join
+        reader.join = lambda timeout=None, _join=join: (events.append("join"), _join(timeout))
     started = time.monotonic()
     adapter.close()
-    # The SIGKILL sweep comes right after the grace period, before the
-    # readers are joined, so a pipe-holding child can't delay it.
-    assert time.monotonic() - started < 2.0
+    # The SIGKILL sweep comes before any reader is joined, so a child that
+    # holds the pipes can't delay it.
+    assert signal.SIGKILL in events
+    assert "join" not in events[: events.index(signal.SIGKILL)]
+    assert time.monotonic() - started < 5.0
     deadline = time.monotonic() + 5
     while not _gone(child) and time.monotonic() < deadline:
         time.sleep(0.05)
