@@ -347,7 +347,7 @@ class IsolatedHyperVProvider(HyperVProvider):
                 guest_port=settings.guest_port,
                 transport=transport,
             )
-        except Exception as create_exc:
+        except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             cleanup_exc = self._cleanup_partial(vm_name, root)
             if cleanup_exc is not None:
                 raise CapsuleError(
@@ -486,7 +486,7 @@ class IsolatedHyperVProvider(HyperVProvider):
                 ),
                 mutable_disk_identity=mutable_disk_identity(child_vhd),
             )
-        except Exception as create_exc:
+        except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             cleanup_exc = self._cleanup_partial(
                 vm_name, root, expected_vm_path=vm_path / vm_name, expected_disk=child_vhd,
             )

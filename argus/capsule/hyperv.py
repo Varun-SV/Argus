@@ -221,7 +221,7 @@ class HyperVProvider(CapsuleProvider):
                 address=address,
                 guest_port=settings.guest_port,
             )
-        except Exception as create_exc:
+        except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             cleanup_exc = self._cleanup_partial(vm_name, root)
             if cleanup_exc is not None:
                 raise CapsuleError(

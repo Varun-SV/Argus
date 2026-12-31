@@ -798,7 +798,7 @@ class LibvirtProvider(CapsuleProvider):
         """
         try:
             self._virsh_cmd(uri, command, str(xml_path), timeout=timeout)
-        except Exception as create_exc:
+        except BaseException as create_exc:
             try:
                 if self._resource_present(uri, kind, name):
                     owned_resources.add(kind)
@@ -1084,7 +1084,7 @@ class LibvirtProvider(CapsuleProvider):
                 guest_os="linux",
                 architecture=arch,
             )
-        except Exception as create_exc:
+        except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             preserve_storage = isinstance(create_exc, _AmbiguousResourceOwnership)
             cleanup_exc = self._cleanup_resources(
                 uri,
@@ -1351,7 +1351,7 @@ class LibvirtProvider(CapsuleProvider):
                 ),
                 mutable_disk_identity=mutable_disk_identity(overlay),
             )
-        except Exception as create_exc:
+        except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             preserve_storage = isinstance(
                 create_exc, _AmbiguousResourceOwnership
             )
