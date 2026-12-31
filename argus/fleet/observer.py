@@ -239,8 +239,9 @@ _FILES = {"/": ("fleet-observer.html", "text/html; charset=utf-8"),
           "/fleet-view.js": ("fleet-view.js", "text/javascript; charset=utf-8"),
           "/fleet-observer.js": ("fleet-observer.js", "text/javascript; charset=utf-8"),
           "/fleet.css": ("fleet.css", "text/css; charset=utf-8"),
-          "/styles.css": ("styles.css", "text/css; charset=utf-8")}
-_FONT_RE = re.compile(r"^/fonts/([a-z0-9-]+\.woff2)$")
+          "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+          **{f"/fonts/{font.name}": (f"fonts/{font.name}", "font/woff2")
+             for font in (WEB_DIR / "fonts").glob("*.woff2")}}
 _RUN_RE = re.compile(r"^/api/runs/(RUN-[A-Za-z0-9][A-Za-z0-9_-]{0,95})(/events|/picture)?$")
 _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
         "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -274,7 +275,6 @@ class _ObserverHandler(JsonHandler):
 
     def _serve(self, path: str, query: dict) -> None:
         found = _RUN_RE.fullmatch(path)
-        font = _FONT_RE.fullmatch(path)
         if path == "/favicon.ico":
             return self.send_body(HTTPStatus.OK, b"", "image/x-icon")
         if path == "/api/fleet":
@@ -287,8 +287,8 @@ class _ObserverHandler(JsonHandler):
             answer = (self.observer.events(found[1], after=int(after) if after.isdecimal() else 0)
                       if found[2] else self.observer.run(found[1]))
             return self._missing() if answer is None else self.send_json(200, answer)
-        if path in _FILES or font:
-            name, kind = _FILES[path] if path in _FILES else (f"fonts/{font[1]}", "font/woff2")
+        if path in _FILES:
+            name, kind = _FILES[path]
             try:
                 return self.send_body(200, (WEB_DIR / name).read_bytes(), kind, {
                     "Content-Security-Policy": _CSP, "Referrer-Policy": "no-referrer"})

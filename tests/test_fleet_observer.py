@@ -167,7 +167,9 @@ def test_only_the_view_itself_is_served(page):
     for path in ("/app.js", "/index.html", "/../app.py", "/fonts/../app.js", "/fonts/none.woff2",
                  "/api/runs/..%2f..", "/api/runs/RUN-unknown", "/api/runs/RUN-unknown/picture"):
         assert page.ask(path)[0] == 404, path
-    for path in ("/fleet-view.js", "/fleet-observer.js", "/fleet.css", "/styles.css"):
+    fonts = [f"/fonts/{font.name}" for font in (WEB_DIR / "fonts").glob("*.woff2")]
+    assert fonts
+    for path in ("/fleet-view.js", "/fleet-observer.js", "/fleet.css", "/styles.css", *fonts):
         assert page.ask(path)[0] == 200, path
 
 
