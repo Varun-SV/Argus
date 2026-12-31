@@ -456,8 +456,10 @@ def test_resolve_auto_and_pinned_knowledge_file_decode_utf8_without_pythonutf8(t
 
     runner = (
         "from pathlib import Path\n"
+        "import argus.knowledge\n"
         "from argus.knowledge import _resolve_auto\n"
         "from argus.knowledge.storage import _DirectoryFiles, _ProjectDirectories\n"
+        "argus.knowledge._docker_available = lambda: False\n"
         f"project = Path({str(project)!r})\n"
         "assert _resolve_auto(project / '.argus', interactive=False) == 'json'\n"
         "dirs = _ProjectDirectories(project, create=True)\n"

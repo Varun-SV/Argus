@@ -8,6 +8,7 @@ This directory separates **implemented behavior** from **planned architecture** 
 
 - [Desktop app: project setup, chat, model configuration, and recovery](desktop-app.md)
 - [ISO-backed OS provisioning: supported contracts and native validation gates](os-environment-provisioning.md)
+- [What Argus is missing: comparison with other tools and ranked gaps](gap-analysis.md)
 
 ### Execution environments
 
@@ -22,13 +23,15 @@ Argus separates **how a target is driven** from **where the test executes**.
 
 For production, destructive, exploratory, or otherwise high-risk testing, use an **Argus Capsule**. A Capsule runs the test inside a disposable VM rather than directly on the operator's interactive host.
 
+> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See the [issue register](usability-issues.md#added-on-2026-12-31).
+
 Current providers:
 
 | Provider | Host | Guest | Status |
 |---|---|---|---|
-| Hyper-V | Windows | Windows | Implemented |
-| libvirt/QEMU/KVM | Linux | Linux | Implemented |
-| `auto` | Windows or Linux | matching supported guest | Implemented |
+| Hyper-V | Windows | Windows | In the code, but cannot start ([ARG-24](usability-issues.md#added-on-2026-12-31)); images built by Argus are also blocked by design ([ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md)); planned for phase P6, unless the operator ships the repairs earlier |
+| libvirt/QEMU/KVM | Linux | Linux | In the code, but cannot start ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)); planned for phase P6, unless the operator ships the repairs earlier |
+| `auto` | Windows or Linux | matching supported guest | Selects one of the two above |
 | Apple Virtualization | macOS | macOS | Not implemented |
 
 Read:
@@ -57,11 +60,11 @@ The current execution architecture includes:
 7. pinned HTTPS control, per-session bearer rotation, network isolation, and Hyper-V side-channel restrictions;
 8. provider-aware multi-OS Capsules with Linux libvirt/QEMU/KVM support.
 
-These capabilities are implemented today. Failure Capsule retention should not be inferred for execution paths that do not currently call the failure-recording hook, including `argus roam` findings.
+These parts are in the code today, but no Capsule can start (see above), so points 4 to 8 don't work end to end. Failure Capsule retention should not be inferred for execution paths that do not currently call the failure-recording hook, including `argus roam` findings.
 
 ## Next architecture
 
-Two specifications are being designed as the next layer above Capsules:
+These specifications describe the layers above Capsules. Each one states what is implemented:
 
 ### [ATES — Argus Test Evidence Specification](ates.md)
 
@@ -71,9 +74,15 @@ ATES is the **implemented canonical evidence authority** for Argus runs. ATES v0
 
 ### [Argus Fleet](fleet.md)
 
-Argus Fleet extends the existing Capsule boundary across physical machines. The current execution plane implements Node enrollment/identity, authenticated heartbeats and capability advertisements, clock assessment, durable placement/fencing, remote Capsule execution, and canonical ATES transport/reconciliation.
+Argus Fleet extends the existing Capsule boundary across physical machines. Modules for Node enrollment and identity, signed heartbeats and capability advertisements, clock assessment, durable placement and fencing, Node execution, and ATES transport are implemented and tested. The network channel, the Control Center and Node programs, commands and screens are not.
 
-**Status: Fleet execution plane implemented. Fleet operations and the strictly read-only Observer are follow-on work.**
+**Status: building blocks implemented; not usable yet. A read-only view of runs on several PCs ([observed runs](fleet.md#observed-runs)) is proposed to come first, with its [formats and rules](fleet-monitoring.md), as phase [P7a](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) of the Rust version.**
+
+### [Trusted verdicts](trusted-verdicts.md) and [recorded steps](recorded-steps.md)
+
+Up to 0.1.8 a plain-language step passed when the model said so. Since PR #44 such a step is reported as unproven. Trusted verdicts requires an independent check, lets Argus show that a test can fail, treats application content as untrusted, and adds signed result packages. Recorded steps replays a proven step without the model.
+
+**Status: draft specifications for review. The first part fixes a critical defect (ARG-14) and is on `main` (PR #44). How verdicts enter the evidence is proposed in the [ATES additive-fields amendment](rearchitecture/ates-additive-fields.md).**
 
 ### [Environment Matrix and adaptive VM test lab](environment-matrix.md)
 
@@ -93,7 +102,7 @@ The [reproduction results](reproduction-results.md) document confirmed defects, 
 
 Argus will be rebuilt as a Rust workspace with a Tauri 2 desktop app, keeping every existing capability ([parity inventory](rearchitecture/parity-inventory.md)), the PR #28 design, `pip install argus-app-testing` (native binaries in platform wheels plus the documented Python API) and the `.argus/`, ATES and Fleet formats. `argus serve` will use the same UI as the desktop app. The decision, the measurements behind it and the options considered are in [ADR-001](rearchitecture/tech-stack-decision.md). The stabilization issues above become acceptance gates of the new implementation. Linux hosts, adapters, Capsules and packaging are specified in the [Linux platform specification](rearchitecture/linux-platform.md). The first feature planned after the switch is Linux Capsules on Windows hosts through Hyper-V ([specification §17](rearchitecture/specification.md#17-first-feature-after-the-switch-linux-capsules-on-windows-hosts)). Protected bootstrap delivery on Hyper-V, which native Capsule acceptance needs, is an open design in [ADR-002](rearchitecture/adr-002-hyperv-protected-bootstrap.md); it must be decided before Capsule phase P6 starts. The operator's reconciliation decisions are recorded as [Amendment B](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions). Phase P0 status, including what remains blocked, is in the [P0 gate report](rearchitecture/p0-gate-report.md); the wheel layout is in the [P0 packaging findings](rearchitecture/p0-packaging-findings.md).
 
-**Status: accepted direction; specification draft for review. No runtime change yet. The Python release line remains the shipped product until the switch gate and receives only critical fixes: security vulnerabilities and defects that can produce a false pass or wrong verdict. The two fixes backported now are authentication for `argus serve` and the browser typing false success (ARG-06).**
+**Status: accepted direction; specification draft for review. No runtime change yet. The Python release line remains the shipped product until the switch gate and receives only critical fixes: security vulnerabilities and defects that can produce a false pass or wrong verdict. Backported so far: authentication for `argus serve`, the browser typing false success (ARG-06), passes on the model's word alone and checks that don't wait (ARG-14, ARG-15), and the redirect of Capsule control to another address (ARG-21). The operator decided on 2026-12-31 that new features are built in the Rust version ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)).**
 
 ### [Release engineering](releasing.md)
 
@@ -107,7 +116,7 @@ Argus CI now validates Windows, Linux, and macOS across x64/ARM64 where supporte
 Argus Control Center
         |
         v
-Argus Node Agent                     (Fleet execution plane)
+Argus Node Agent                     (Fleet; design, see fleet.md)
         |
         v
 ExecutionEnvironment

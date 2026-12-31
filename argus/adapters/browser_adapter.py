@@ -102,8 +102,8 @@ class BrowserAdapter(Adapter):
                 "browser adapter requires playwright — "
                 "install with: pip install argus-app-testing[browser] && playwright install chromium"
             )
+        ensure_playwright_browsers_path()
         try:
-            ensure_playwright_browsers_path()
             self._pw = sync_playwright().start()
             launcher = getattr(self._pw, self._browser_type)
             options = chromium_launch_options(launcher) if self._browser_type == "chromium" else {}
@@ -118,8 +118,11 @@ class BrowserAdapter(Adapter):
                 raise AdapterError(f"Browser launch failed and teardown could not be confirmed: {cleanup}") from exc
             if had_page:
                 raise AdapterError(f"failed to navigate to '{target}': {exc}") from exc
-            hint = "Open Settings → Runtime to install or check Chromium."
-            raise AdapterError(f"Could not start the browser. {hint}") from exc
+            reason = str(exc).strip().splitlines()
+            raise AdapterError(
+                f"could not start the browser: {reason[0] if reason else type(exc).__name__} — install it with "
+                "'playwright install chromium', or in the desktop app under Settings → Runtime"
+            ) from exc
 
     def observe(self, include_screenshot: bool = True) -> Observation:
         self._reset_elements()

@@ -9,7 +9,7 @@
   },
   "error": null,
   "implementation": {
-    "loader_sources_sha256": "91d825de6af207361ade693625451dba912658345ef1fe453386424488db5006",
+    "loader_sources_sha256": "21aadd508ea17613ca6e163fc06e85696e863a22cc21c694dc7ae39992aaad14",
     "name": "argus (Python)"
   },
   "input": {
@@ -91,7 +91,9 @@
       "environment": "local"
     },
     "knowledge": {
+      "embedding_backend": "sentence-transformers",
       "embedding_model": "all-MiniLM-L6-v2",
+      "embedding_url": "http://localhost:11434",
       "enabled": true,
       "persist_dir": null,
       "type": "docker",
@@ -100,6 +102,7 @@
     },
     "project_dir": "<PROJECT>",
     "provider": {
+      "account": "",
       "api_key": "",
       "base_url": null,
       "model": "gemma3:9b",

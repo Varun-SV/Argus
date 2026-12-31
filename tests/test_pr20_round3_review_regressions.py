@@ -145,6 +145,7 @@ steps:
         provider,
         FakeAdapter(),
         project_dir=tmp_path,
+        verdict_policy="report",
         privacy_policy=policy,
     )
 

@@ -14,7 +14,7 @@
     "type": "ParserError"
   },
   "implementation": {
-    "loader_sources_sha256": "91d825de6af207361ade693625451dba912658345ef1fe453386424488db5006",
+    "loader_sources_sha256": "21aadd508ea17613ca6e163fc06e85696e863a22cc21c694dc7ae39992aaad14",
     "name": "argus (Python)"
   },
   "input": {

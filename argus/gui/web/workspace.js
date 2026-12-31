@@ -4,13 +4,14 @@
 const TEST_TYPES = [["cli", "Command"], ["browser", "Browser"], ["desktop-gui", "Desktop app"]];
 const TEST_CHECKS = {
   cli: [["exit_code_is", "Exit code is"], ["stdout_contains", "Output contains"],
-    ["stderr_contains", "Error output contains"]],
+    ["stderr_contains", "Error output contains"], ["text_visible", "Any output contains"]],
   browser: [["page_title_contains", "Page title contains"], ["url_contains", "URL contains"],
-    ["text_visible", "Text is visible"]],
+    ["text_visible", "Text is visible"], ["element_exists", "Element exists"]],
   "desktop-gui": [["text_visible", "Text is visible"], ["window_title_contains", "Window title contains"],
     ["element_exists", "Element exists"], ["process_running", "Process is running"],
     ["dialog_open", "Dialog is open"]],
 };
+const CHECK_NAMES = Object.fromEntries(Object.values(TEST_CHECKS).flat());
 const CAPSULE_PROVIDERS = [["auto", "Automatic"], ["libvirt", "libvirt / KVM"], ["hyperv", "Hyper-V"]];
 let workspaceInputId = 0;
 
@@ -51,7 +52,7 @@ function canLeaveWorkspace() {
     if (!window.confirm("Cancel ChatGPT sign-in?")) return false;
     api().chatgpt_cancel();
   }
-  const form = $("workspace-content").querySelector("form[data-changed]");
+  const form = unsavedForm();
   return !form || (!form.inert && window.confirm("Discard your unsaved changes?"));
 }
 
@@ -61,6 +62,20 @@ function closeWorkspace() {
   if (dialog.open) dialog.close();
   // Discard secret fields and stop dialog-scoped polls.
   $("workspace-content").replaceChildren();
+}
+
+function unsavedForm() {
+  return $("workspace-content").querySelector("form[data-changed]");
+}
+
+/* The window was asked to close over an edited form: say so in the form, which covers the chat. */
+function keepUnsavedForm() {
+  $("workspace-unsaved")?.remove();
+  const note = statusLine();
+  note.id = "workspace-unsaved";
+  workspaceStatus(note, "Argus stayed open because this form has unsaved changes. Save them, or close this form, then close the window again.", "error");
+  $("workspace-content").firstElementChild?.prepend(note);
+  $("workspace-content").scrollTop = 0;
 }
 
 function hasWorkspace() {
@@ -86,10 +101,18 @@ function workspaceAction(button, line, action, progress = "Working…") {
 }
 
 function choice(options, value, attrs = {}) {
-  const input = h("select", attrs, options.map(([key, text]) => h("option", { value: key, text })));
+  // Show a saved value that the list doesn't have. Falling back to the first option
+  // would change it without a word on the next save.
+  const known = value == null || value === "" || options.some(([key]) => key === String(value));
+  const all = known ? options : [...options, [String(value), String(value)]];
+  const input = h("select", attrs, all.map(([key, text]) => h("option", { value: key, text })));
   input.value = value;
-  if (input.selectedIndex === -1 && options.length) input.selectedIndex = 0;
+  if (input.selectedIndex === -1 && all.length) input.selectedIndex = 0;
   return input;
+}
+
+function savedNote(message, result) {
+  return message + (result.backup ? " The form can't keep comments, so the earlier file, with its comments, is at " + result.backup + "." : "");
 }
 
 function field(label, name, value, attrs = {}, options = null, browse = null, help = "") {
@@ -151,7 +174,11 @@ async function openSettings(section = "model") {
               if (!result.ok) return workspaceStatus(status, result.error, "error");
               await refreshInfo();
               await refreshTests();
-              if (body.isConnected) openSettings(section);
+              if (!body.isConnected) return;
+              await openSettings(section);
+              const saved = statusLine();
+              workspaceStatus(saved, "Project defaults restored. Your earlier settings are at " + result.backup + ".", "success");
+              $("workspace-content").firstElementChild?.prepend(saved);
             }, "Restoring project settings…");
           }, true));
       }
@@ -221,7 +248,10 @@ function renderModelSettings(body, config, selected = config.provider) {
     config.provider_pin ? h("p", { class: "workspace-status", text: "Host policy selects " + config.effective_provider + " · " + config.effective_model + "." }) : "",
     h("div", { class: "workspace-grid" }, providerField, field("Model or deployment ID", "model", provider.model, { required: true })),
     provider.id !== "anthropic" ? field("Endpoint", "endpoint", provider.endpoint,
-      { placeholder: endpointPlaceholder[provider.id], required: endpointRequired, type: "url" }) : "",
+      { placeholder: provider.endpoint_kept ? "Saved endpoint not shown" : endpointPlaceholder[provider.id],
+        required: endpointRequired && !provider.endpoint_kept, type: "url" }, null, null,
+      provider.endpoint_kept ? "This project's endpoint can't be shown or edited here. A blank field keeps it." : "") : "",
+    provider.endpoint_kept && !endpointRequired ? toggle("Remove the saved endpoint", "clear_endpoint", false) : "",
     hosted ? "" : inventory,
     hosted ? "" : workspaceButton("Manage Ollama models", () => {
       if (form.dataset.changed) return workspaceStatus(status, "Save your model settings before opening the library.");
@@ -233,7 +263,7 @@ function renderModelSettings(body, config, selected = config.provider) {
     hosted ? field("API key", "api_key", "", { type: "password", autocomplete: "new-password",
       maxlength: 4096, placeholder: provider.has_key ? "Credential available" : "Enter API key" }, null, null,
     provider.has_key ? provider.key_source + ". A blank field keeps the current key." : "Saved in the per-user Argus secret store.") : "",
-    hosted && provider.has_key ? toggle("Clear the saved project credential", "clear_key", false) : "",
+    hosted && (provider.has_key || provider.key_kept) ? toggle("Clear the saved project credential", "clear_key", false) : "",
     toggle("Use as the default provider", "use_by_default", provider.id === config.provider),
     h("div", { class: "workspace-actions" }, submit, check), status,
     h("p", { class: "workspace-muted", text: "Checking sends a short prompt and may test image support. No project data is sent." }));
@@ -243,13 +273,14 @@ function renderModelSettings(body, config, selected = config.provider) {
     const values = formValues(form);
     values.use_by_default = values.use_by_default === "on";
     values.clear_key = values.clear_key === "on";
+    values.clear_endpoint = values.clear_endpoint === "on";
     workspaceAction(submit, status, async () => {
       const result = await api().save_desktop_settings("model", config.revision, values);
       if (!result.ok) return workspaceStatus(status, result.error, "error");
       await refreshInfo();
       if (!form.isConnected) return;
       renderModelSettings(body, result, provider.id);
-      workspaceStatus(body.querySelector('[role="status"]'), "Model settings saved.", "success");
+      workspaceStatus(body.querySelector('[role="status"]'), savedNote("Model settings saved.", result), "success");
     }, "Saving model settings…");
   });
   body.replaceChildren(form);
@@ -380,7 +411,7 @@ function renderChatGPTSettings(body, config, provider, form, providerField, stat
       delete form.dataset.changed;
       check.disabled = false;
       await refreshInfo();
-      workspaceStatus(status, "ChatGPT model saved for this project.", "success");
+      workspaceStatus(status, savedNote("ChatGPT model saved for this project.", result), "success");
     }, "Saving model settings…");
   });
   workspaceStatus(status, "Loading ChatGPT accounts…");
@@ -414,7 +445,7 @@ function renderProjectDefaults(body, config) {
       revision = result.revision;
       delete form.dataset.changed;
       await refreshInfo();
-      workspaceStatus(status, "Project defaults saved.", "success");
+      workspaceStatus(status, savedNote("Project defaults saved.", result), "success");
     }, "Saving project defaults…");
   });
   body.replaceChildren(form);
@@ -437,7 +468,7 @@ function settingsForm(body, config, section, label, message, fields, transform =
       config.revision = result.revision;
       delete form.dataset.changed;
       await refreshInfo();
-      workspaceStatus(status, message, "success");
+      workspaceStatus(status, savedNote(message, result), "success");
     }, "Saving…");
   });
   body.replaceChildren(form);
@@ -448,7 +479,8 @@ function renderKnowledgeSettings(body, config) {
   const backend = field("Memory backend", "type", k.type === "qdrant" ? "docker" : k.type, {},
     [["json", "Local keyword search"], ["semantic", "Local semantic search"], ["auto", "Automatic"], ["local", "Local vectors · Chroma"],
       ["docker", "Project-managed Qdrant"], ["external", "External Qdrant"]]);
-  const endpoint = field("Qdrant endpoint", "vector_url", k.vector_url, { type: "url" });
+  const endpoint = field("Qdrant endpoint", "vector_url", k.vector_url, { type: "url" }, null, null,
+    k.vector_url_kept ? "This project's endpoint can't be shown or edited here. A blank field keeps it." : "");
   const embedding = field("Embedding model", "embedding_model", k.embedding_model);
   const service = field("Embedding service", "embedding_backend", k.embedding_backend, {},
     [["ollama", "Ollama on this computer"], ["sentence-transformers", "Sentence Transformers · optional"]]);
@@ -476,7 +508,7 @@ function renderKnowledgeSettings(body, config) {
     for (const node of [endpoint, service, embedding, url]) {
       const control = node.querySelector("input,select");
       control.disabled = node.hidden;
-      control.required = !node.hidden;
+      control.required = !node.hidden && !(node === endpoint && k.vector_url_kept);
     }
     workspaceStatus(testStatus, "");
     note.textContent = select.value === "json"
@@ -567,7 +599,8 @@ async function renderRuntimeSettings(body) {
   const launch = workspaceButton(result.browser.state === "installable" ? "Install Chromium" : "Check Chromium",
     (event) => workspaceAction(event.currentTarget, status, async () => {
       const wasInstall = result.browser.state === "installable";
-      const reply = await api().chromium(wasInstall);
+      state.chromiumSetup = true;
+      const reply = await api().chromium(wasInstall).finally(() => { state.chromiumSetup = false; });
       workspaceStatus(status, reply.ok ? reply.detail : reply.error, reply.ok ? "success" : "error");
       if (reply.ok && wasInstall) {
         result.browser.state = "installed";
@@ -585,7 +618,7 @@ async function renderRuntimeSettings(body) {
 }
 
 function openTestLibrary() {
-  if (!hasWorkspace()) return;
+  if (!hasWorkspace() || !canLeaveWorkspace()) return;
   const panel = workspacePanel("Tests");
   const filter = h("input", { type: "search", placeholder: "Find a test…", "aria-label": "Find a test" });
   const list = h("div", { class: "workspace-list" });
@@ -637,7 +670,7 @@ function launchArguments(values) {
 }
 
 async function openTestEditor(file = "", draft = "") {
-  if (!hasWorkspace()) return;
+  if (!hasWorkspace() || !canLeaveWorkspace()) return;
   const panel = workspacePanel(file ? "Edit test" : (draft ? "Review test draft" : "New test"));
   const status = statusLine();
   panel.append(status);
@@ -661,12 +694,11 @@ async function openTestEditor(file = "", draft = "") {
   const save = workspaceButton("Save test", null, true, { type: "submit" });
   const saveRun = workspaceButton("Save & run", null, false, { type: "submit" });
   trackWorkspaceEdits(form);
-  actions.append(save, saveRun, workspaceButton("Back to tests", () => {
-    if (canLeaveWorkspace()) openTestLibrary();
-  }));
+  actions.append(save, saveRun, workspaceButton("Back to tests", () => openTestLibrary()));
   form.append(h("div", { class: "workspace-grid" }, field("Test name", "name", source.name, { required: true, maxlength: 200 }), adapterField),
     target, h("div", { class: "workspace-section-head" }, h("h2", { text: "Steps and checks" }),
       h("span", { class: "workspace-muted", text: "Setup → Test → Teardown" })),
+    h("p", { class: "workspace-muted", text: "An instruction counts as proven only when a check directly after it holds." }),
     plan, h("div", { class: "workspace-actions" },
       workspaceButton("Add check", () => addStep("assert")),
       workspaceButton("Add instruction", () => addStep("instruction"))),
@@ -683,8 +715,8 @@ async function openTestEditor(file = "", draft = "") {
     const value = target.querySelector("input").value;
     target.replaceChildren(targetField(adapter.value, value, true));
     for (const row of rows) {
-      if (row.kind === "assert" && !TEST_CHECKS[adapter.value].some(([key]) => key === row.assertion)) {
-        row.assertion = TEST_CHECKS[adapter.value][0][0];
+      if (row.kind === "assert" && !(TEST_CHECKS[adapter.value] || []).some(([key]) => key === row.assertion)) {
+        row.assertion = (TEST_CHECKS[adapter.value] || TEST_CHECKS.cli)[0][0];
         row.value = row.assertion === "exit_code_is" ? "0" : "";
       }
     }
@@ -692,7 +724,7 @@ async function openTestEditor(file = "", draft = "") {
   });
 
   function addStep(kind) {
-    const assertion = TEST_CHECKS[adapter.value][0][0];
+    const assertion = (TEST_CHECKS[adapter.value] || TEST_CHECKS.cli)[0][0];
     rows.push({ phase: "steps", kind, assertion, value: kind === "assert" && assertion === "exit_code_is" ? "0" : "" });
     renderRows();
     plan.lastElementChild?.querySelector("select")?.focus();
@@ -706,7 +738,10 @@ async function openTestEditor(file = "", draft = "") {
       phase.addEventListener("change", () => { row.phase = phase.value; });
       let checkType = null;
       if (row.kind === "assert") {
-        checkType = choice(TEST_CHECKS[adapter.value], row.assertion, { "aria-label": "Check " + (index + 1) });
+        const listed = TEST_CHECKS[adapter.value] || [];
+        const options = listed.some(([key]) => key === row.assertion) ? listed
+          : [...listed, [row.assertion, CHECK_NAMES[row.assertion] || row.assertion]];
+        checkType = choice(options, row.assertion, { "aria-label": "Check " + (index + 1) });
         checkType.addEventListener("change", () => {
           row.assertion = checkType.value;
           row.value = row.assertion === "exit_code_is" ? "0" : (row.assertion === "process_running" ? "true" : "");
@@ -736,7 +771,11 @@ async function openTestEditor(file = "", draft = "") {
             workspaceButton("↑", () => moveRow(index, -1), false, { disabled: index === 0, "aria-label": "Move step " + (index + 1) + " up" }),
             workspaceButton("↓", () => moveRow(index, 1), false, { disabled: index === rows.length - 1, "aria-label": "Move step " + (index + 1) + " down" }),
             workspaceButton("Remove", () => { rows.splice(index, 1); renderRows(); }, false, { "aria-label": "Remove step " + (index + 1) }))),
-        expected);
+        expected,
+        row.kind === "assert" ? h("label", { class: "workspace-within" }, "Wait up to (seconds)",
+          h("input", { type: "number", min: 0, max: 3600, step: "any", value: row.within ?? "", placeholder: "5",
+            "aria-label": "Seconds to wait for check " + (index + 1),
+            onInput: (event) => { row.within = event.target.value === "" ? null : Number(event.target.value); } })) : null);
     }));
   }
 
@@ -784,7 +823,7 @@ async function openTestEditor(file = "", draft = "") {
       else {
         openTestLibrary();
         const saved = statusLine();
-        workspaceStatus(saved, "Saved " + value.name + ".", "success");
+        workspaceStatus(saved, savedNote("Saved " + value.name + ".", result), "success");
         $("workspace-content").firstElementChild.prepend(saved);
       }
     }, "Saving test…")?.finally(() => { saving = false; other.disabled = false; });
@@ -892,7 +931,7 @@ async function openRunHistory(notice = "", limit = 60) {
           run.kind === "roam" ? fmt(run.actions) + " actions" + (run.skipped ? " · " + fmt(run.skipped) + " skipped" : "")
             + " · " + fmt(run.findings) + " findings" : run.steps + " steps passed",
           run.duration + "s", fmt(run.tokens) + " tokens"].filter(Boolean).join(" · ") })),
-      h("span", { class: "badge " + run.status, text: STATUS_LABEL[run.status] || run.status }),
+      h("span", { class: "badge " + run.status, text: runLabel(run.status, run.unproven) }),
       workspaceButton("Details", () => showRunDetails(run)),
       run.evidence_key ? workspaceButton("Evidence", () => runEvidence(run.evidence_key)) : "",
       run.retained ? workspaceButton("Inspect Capsule", () => inspectRetainedCapsule(run.id)) :
@@ -988,15 +1027,17 @@ async function showRunDetails(run) {
   try {
     const result = await api().run_details(run.id);
     if (!result.ok) return workspaceStatus(status, result.error, "error");
+    const unproven = result.steps.filter((step) => step.verdict === "unproven").length;
     panel.replaceChildren(h("div", { class: "workspace-context-bar" },
-      h("strong", { text: STATUS_LABEL[result.status] || result.status }),
+      h("strong", { text: runLabel(result.status, unproven) }),
       h("span", { text: adapterShort(result.adapter) }),
       h("span", { text: result.kind === "roam" ? result.findings + " findings" : result.assertions + " assertions evaluated" }),
       h("span", { text: result.actions + (result.kind === "roam" ? " completed actions" : " recorded actions") })),
       ...result.notes.map((text) => h("p", { class: "workspace-muted", text })),
       h("div", { class: "workspace-list" }, result.steps.map((step) =>
         h("div", { class: "workspace-list-row" }, h("span", { class: "badge " + step.status, text: STATUS_LABEL[step.status] || step.status }),
-          h("div", { class: "workspace-row-title" }, h("strong", { text: step.text }), h("small", { text: step.note || "" }))))),
+          h("div", { class: "workspace-row-title" }, h("strong", { text: step.text }), h("small", { text: [step.note,
+            step.verdict === "unproven" ? "unproven: no check confirmed this step" : ""].filter(Boolean).join(" · ") }))))),
       h("div", { class: "workspace-actions" }, workspaceButton("Run history", openRunHistory),
         run.evidence_key ? workspaceButton("Evidence", () => runEvidence(run.evidence_key), true) : "",
         state.tests.some((test) => test.file === run.test) ? workspaceButton("Edit current test", () => openTestEditor(run.test)) : "",
@@ -1075,7 +1116,7 @@ function renderDiskForm(detail, config) {
         config.capsule = result.capsule;
         form.elements.namedItem("guest_token").value = "";
         delete form.dataset.changed;
-        workspaceStatus(status, "Prepared disk saved. Open Readiness to check the host and settings.", "success");
+        workspaceStatus(status, savedNote("Prepared disk saved. Open Readiness to check the host and settings.", result), "success");
       }
     }, "Saving Capsule settings…");
   });
@@ -1106,7 +1147,7 @@ function renderPublishedForm(detail, config) {
       if (!result.ok) return workspaceStatus(status, result.error, "error");
       config.revision = result.revision;
       await refreshInfo();
-      workspaceStatus(status, "Verified image selected. Choose Capsule under Execution defaults when ready to run.", "success");
+      workspaceStatus(status, savedNote("Verified image selected. Choose Capsule under Execution defaults when ready to run.", result), "success");
     }, "Verifying image and evidence…");
   });
   detail.replaceChildren(form);
@@ -1163,7 +1204,7 @@ async function renderBuildForm(detail, config) {
         if (!result.ok) return workspaceStatus(status, result.error, "error");
         await refreshInfo();
         config.revision = result.revision;
-        workspaceStatus(status, "Image selected. Choose Capsule under Execution defaults when ready to run.", "success");
+        workspaceStatus(status, savedNote("Image selected. Choose Capsule under Execution defaults when ready to run.", result), "success");
       }, "Verifying the published image…"), true);
       slot.replaceChildren(h("h2", { text: build.name }), h("p", { class: "workspace-status success", text: "Image and ATES evidence verified." }),
         h("dl", { class: "workspace-facts" },

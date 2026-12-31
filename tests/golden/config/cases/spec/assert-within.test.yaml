@@ -1,0 +1,14 @@
+# within sets how long a check waits; without it the default applies.
+name: within beside a check
+target:
+  adapter: cli
+  launch: tool
+steps:
+  - assert:
+      stdout_contains: ready
+      within: 20
+  - assert:
+      within: 0
+      exit_code_is: 0
+  - assert:
+      stdout_contains: ready

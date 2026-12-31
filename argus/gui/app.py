@@ -35,10 +35,10 @@ from urllib.parse import urlsplit
 from argus import __version__
 from argus._path_safety import has_redirected_ancestor, is_redirected_path, is_redirected_stat
 from argus.config import (
-    DEFAULT_CONFIG, ArgusConfig, _env_bool, config_from_mapping, desktop_secret_scope,
-    init_project, load_config,
+    ArgusConfig, _env_bool, config_from_mapping, desktop_secret_scope, init_project, load_config,
 )
 from argus.engine.results import load_runs, run_history_paths, valid_run_history
+from argus.engine.verdicts import count_verdicts, pass_warning
 from argus.engine.spec import AssertStep, SpecError, discover_tests, load_spec, parse_spec
 from argus.gui import assistant, iso_images, project_settings, runtime, test_editor
 from argus.gui import ollama_desktop, ollama_runtime
@@ -265,7 +265,7 @@ class ArgusAPI:
                 path, current, data = self._settings_snapshot(project)
                 if revision != current:
                     return {"ok": False, "error": "Settings changed. Reopen Settings and try again."}
-                raw = yaml.safe_load(data)
+                raw = yaml.safe_load(data) if current else project_settings.new_project_settings()
                 raw = {} if raw is None else raw
                 value = (values.get("api_key") if section == "model" else
                          values.get("guest_token") if section == "disk" else None)
@@ -305,11 +305,12 @@ class ArgusAPI:
                     return {"ok": False, "error": "Project settings are invalid. Reopen Settings to recover them."}
                 _argus_root(project, create=True)
                 encoded = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True).encode()
+                backup = _keep_commented_copy(data, "config.yaml")
                 store = ArgusSecretStore() if ref or values.get("clear_key") else None
                 if ref and store is not None:
                     store.set(ref, value)
                 try:
-                    _write_atomic(path, encoded, exclusive=not current)
+                    _write_atomic(path, encoded, exclusive=not current, shared=True)
                 except OSError:
                     if ref and store is not None:
                         # A directory sync can fail after replace. Keep the credential when
@@ -345,11 +346,10 @@ class ArgusAPI:
             return {"ok": False, "error": str(exc)}
         except (OSError, TypeError, AttributeError, yaml.YAMLError):
             return {"ok": False, "error": "Could not save project settings. Check folder permissions and try again."}
-        return self.desktop_settings()
+        return {**self.desktop_settings(), **({"backup": str(backup)} if backup else {})}
 
     def restore_desktop_settings(self, revision: str) -> dict:
         from argus.capsule.base import CapsuleError
-        from argus.capsule.permissions import ensure_private_directory
 
         try:
             project = self._settings_project()
@@ -357,15 +357,13 @@ class ArgusAPI:
                 path, current, data = self._settings_snapshot(project)
                 if not current or current != revision:
                     return {"ok": False, "error": "Settings changed. Reopen Settings and try again."}
-                backup = gui_state_root() / "settings-recovery"
-                ensure_private_directory(backup)
-                _write_atomic(backup / f"{uuid.uuid4().hex}.yaml", data, exclusive=True)
-                raw = {"provider": "ollama", "execution": {"environment": "local"}, "knowledge": {"type": "json"}}
-                _write_atomic(path, yaml.safe_dump(raw, sort_keys=False).encode())
+                backup = _keep_copy(data, "config.yaml")
+                raw = project_settings.restored_settings(data)
+                _write_atomic(path, yaml.safe_dump(raw, sort_keys=False).encode(), shared=True)
                 self._session.update(provider=None, environment=None, capsule_provider=None, retain=None, memory=True)
         except (OSError, CapsuleError, ValueError):
             return {"ok": False, "error": "Could not back up and restore project settings. Check folder permissions."}
-        return self.desktop_settings()
+        return {**self.desktop_settings(), "backup": str(backup)}
 
     def chatgpt_profiles(self) -> dict:
         try:
@@ -622,8 +620,7 @@ class ArgusAPI:
         except (OSError, ValueError):
             return {"ok": False, "error": "Open a project folder first."}
         with self._lock:
-            if (self._closing or self._active_work() or self._inspecting_capsule
-                    or self._image_build["state"] == "running"):
+            if self._closing or self._active_work() or self._capsule_busy():
                 return {"ok": False, "error": "Wait for the current operation before building an image."}
             if self._watch and self._watch["running"]:
                 return {"ok": False, "error": "Stop watching tests before building an image."}
@@ -635,6 +632,9 @@ class ArgusAPI:
             self._image_build = {"state": "running", "stage": "preflight"}
             threading.Thread(target=self._build_image, args=(project, dict(values), windows_setup), daemon=True).start()
         return {"ok": True}
+
+    def _capsule_busy(self) -> bool:
+        return self._image_build["state"] == "running" or self._inspecting_capsule
 
     def _active_work(self) -> bool:
         return bool(self._active_job and self._jobs.get(self._active_job, {}).get("running"))
@@ -684,7 +684,7 @@ class ArgusAPI:
             path = directory / f"{definition.environment_id}.yaml"
             content = yaml.safe_dump(definition_data, sort_keys=False, allow_unicode=True).encode("utf-8")
             try:
-                _write_atomic(path, content, exclusive=True)
+                _write_atomic(path, content, exclusive=True, shared=True)
             except FileExistsError:
                 _spec_snapshot(path)
                 if load_environment_definition(path).definition_sha256 != definition.definition_sha256:
@@ -725,16 +725,8 @@ class ArgusAPI:
                     fields = ("environment_definition", "image_cache_root", "provisioning_evidence_root", "vm_root",
                               "provider", "image_format", "switch_name", "libvirt_qemu_group")
                     binding = {key: str(inputs.get(key) or "").strip() for key in fields}
-                raw = yaml.safe_load(data) or {}
-            execution = raw["execution"] = raw.get("execution") or {}
-            capsule = execution["capsule"] = execution.get("capsule") or {}
-            capsule.update(binding)
-            # A published image uses generation-bound trust. Only unbind the
-            # prepared guest's settings if the new image passes verification.
-            for key in ("image", "memory_mb", "cpu_count", "guest_ca_cert", "guest_token_ref"):
-                capsule.pop(key, None)
-            if not capsule.get("control_root"):
-                capsule["control_root"] = str(project.argus_dir / "capsule-control")
+                raw = (yaml.safe_load(data) or {}) if current else project_settings.new_project_settings()
+            token_ref = project_settings.select_published_image(raw, binding, project.project_dir)
             cfg = config_from_mapping(project.project_dir, raw)
             env = cfg.make_execution_environment("cli", "capsule")
             if env.environment_type != "capsule":
@@ -745,31 +737,31 @@ class ArgusAPI:
                 if self._settings_snapshot(project)[1] != current:
                     return {"ok": False, "error": "Settings changed during verification. Reopen Settings and try again."}
                 _argus_root(project, create=True)
+                backup = _keep_commented_copy(data, "config.yaml")
                 _write_atomic(path, yaml.safe_dump(raw, sort_keys=False, allow_unicode=True).encode(),
-                              exclusive=not current)
+                              exclusive=not current, shared=True)
                 self._session["capsule_provider"] = None
+                if token_ref.startswith(desktop_secret_scope(project.project_dir) + "capsule/"):
+                    try:
+                        ArgusSecretStore().delete(token_ref)
+                    except (OSError, SecretStoreError):
+                        pass  # nothing refers to it any more
         except (ProvisioningError, CapsuleError) as exc:
             return {"ok": False, "error": str(exc)}
         except (OSError, ValueError, RuntimeError, TypeError, AttributeError, yaml.YAMLError):
             return {"ok": False, "error": "Argus could not verify the published image and its evidence. Check the selected files and provider policy."}
-        return self.desktop_settings()
+        return {**self.desktop_settings(), **({"backup": str(backup)} if backup else {})}
 
     def inspect_failure_capsule(self, result_key: str) -> dict:
         """Reconnect for one observation and return the same VM to quarantine."""
         with self._lock:
-            if (self._closing or self._active_work() or self._inspecting_capsule
-                    or self._image_build["state"] == "running"):
+            if self._closing or self._active_work() or self._capsule_busy():
                 return {"ok": False, "error": "Wait for the active operation to finish."}
             self._inspecting_capsule = True
         try:
             cfg = self._config()
             data = (self._history_result(result_key[8:]) if result_key.startswith("history:")
-                    else self._results.get(result_key))
-            if data is None and result_key and not result_key.startswith("history:"):
-                data = next(
-                    (run for _, run in self._history(200) if run.get("ates_run_id") == result_key),
-                    None,
-                )
+                    else self._results.get(result_key) or self._saved_result(result_key))
             failure = (data or {}).get("failure_capsule")
             if not isinstance(failure, dict) or not failure.get("capsule_id"):
                 return {"ok": False, "error": "This run has no retained Capsule with secure reconnect support."}
@@ -807,7 +799,7 @@ class ArgusAPI:
                     env.close()
                 except Exception:
                     return {"ok": False, "error": "Capsule quarantine could not be confirmed. Recovery is required."}
-            retained = env.failure_capsule
+            retained = env.failure_capsule()
             return {"ok": True, "screenshot": screenshot, "title": title,
                     "generation": retained["failed_generation"], "capsule_id": retained["capsule_id"]}
         except Exception:
@@ -1233,7 +1225,8 @@ class ArgusAPI:
                     path = root / file_name
                     previous = {}
                 content, spec = test_editor.serialize_test(values, previous)
-                _write_atomic(path, content.encode("utf-8"), exclusive=not revision)
+                backup = _keep_commented_copy(data, file_name) if revision else None
+                _write_atomic(path, content.encode("utf-8"), exclusive=not revision, shared=True)
                 if draft_id and draft_id in self._drafts:
                     self._drafts[draft_id].update(saved=True, file=file_name)
         except (SpecError, ValueError) as exc:
@@ -1241,7 +1234,8 @@ class ArgusAPI:
         except (OSError, TypeError, AttributeError, yaml.YAMLError):
             return {"ok": False, "error": "Could not save this test. Check the project folder and reopen the editor."}
         return {"ok": True, "file": file_name, "path": f".argus/{file_name}",
-                "requires_model": spec.requires_model, "draft_id": draft_id}
+                "requires_model": spec.requires_model, "draft_id": draft_id,
+                **({"backup": str(backup)} if backup else {})}
 
     def _get_draft(self, draft_id: Optional[str]):
         """Return (draft, error). With an id, only that draft; without one, the latest."""
@@ -1270,7 +1264,7 @@ class ArgusAPI:
                 return {"ok": False, "error": err}
             items.append({"file": d["file"], "adapter": d["adapter"], "launch": d.get("launch", ""),
                           "steps": d["steps"], "error": None})
-            return {"ok": True, "items": items}
+            return {"ok": True, "items": items, "draft_id": d.get("id")}
         paths = discover_tests(cfg.project_dir)
         if tests != "all":
             wanted = set(tests or [])
@@ -1348,9 +1342,7 @@ class ArgusAPI:
                  "smoke.test.yaml": "CLI smoke test · no model calls required",
                  "runs": "run results + ATES evidence", "roam": "roam reports + regression stubs"}
         existed = {name for name in notes if (cfg.argus_dir / name).exists()}
-        defaults = yaml.safe_load(DEFAULT_CONFIG)
-        defaults["knowledge"] = {"type": "json"}
-        defaults = yaml.safe_dump(defaults, sort_keys=False)
+        defaults = yaml.safe_dump(project_settings.new_project_settings(), sort_keys=False)
         path = init_project(cfg.project_dir, create_example=False, config_text=defaults)
         sample = {
             "name": "CLI smoke test", "target": {"adapter": "cli", "launch": (
@@ -1373,7 +1365,7 @@ class ArgusAPI:
 
     def _begin_job(self, job: dict) -> Optional[str]:
         with self._lock:
-            if self._image_build["state"] == "running" or self._inspecting_capsule:
+            if self._capsule_busy():
                 return "Wait for the Capsule operation to finish."
             if self._closing:
                 return "This window is closing. Reopen the project to start another job."
@@ -1493,7 +1485,7 @@ class ArgusAPI:
             capsule = ({"provider": job["capsule_provider"], "retain_on_failure": job["retain"]}
                        if job["env"] == "capsule" else None)
             environment = cfg.make_execution_environment(spec.adapter, job["env"], capsule)
-            if spec.adapter == "cli" and job["env"] == "local":
+            if test_editor.form_adapter(spec.adapter) == "cli" and job["env"] == "local":
                 setter = getattr(environment, "set_working_directory", None)
                 if setter is not None:
                     setter(str(cfg.project_dir))
@@ -1511,6 +1503,7 @@ class ArgusAPI:
                 warn=lambda msg: run["notes"].append(msg),
                 knowledge_store=ks,
                 project_dir=cfg.project_dir,
+                verdict_policy=cfg.verdict_policy,
             )
             if spec.requires_model and isinstance(getattr(provider, "_vision", None), bool):
                 self._job_vision[job["id"]] = provider._vision
@@ -1651,7 +1644,7 @@ class ArgusAPI:
             capsule = ({"provider": job["capsule_provider"], "retain_on_failure": job["retain"]}
                        if job["env"] == "capsule" else None)
             environment = cfg.make_execution_environment(job["adapter"], job["env"], capsule)
-            if job["adapter"] == "cli" and job["env"] == "local":
+            if test_editor.form_adapter(job["adapter"]) == "cli" and job["env"] == "local":
                 setter = getattr(environment, "set_working_directory", None)
                 if setter is not None:
                     setter(str(cfg.project_dir))
@@ -1891,8 +1884,9 @@ class ArgusAPI:
                     self._watch_scope.active = False
                 if not started.get("ok"):
                     active = self._jobs.get(self._active_job) if self._active_job else None
-                    if active and active["running"]:
-                        # Another run or roam holds the slot: keep the change, retry next poll.
+                    if self._capsule_busy() or (active and active["running"]):
+                        # Another run, a roam or a Capsule operation holds the slot: keep the
+                        # change, retry next poll.
                         event.update(status="waiting", summary="waiting for the current job to finish")
                         break
                     del pending[name]  # e.g. the spec was deleted: nothing to retry
@@ -2298,6 +2292,9 @@ class ArgusAPI:
             return None
         return dict(data, kind="run") if valid_run_history(data) else None
 
+    def _saved_result(self, run_id: str) -> Optional[dict]:
+        """The saved result behind a card from an earlier session, found by its ATES run id."""
+        return next((data for _, data in self._history(200) if run_id and data.get("ates_run_id") == run_id), None)
     def _roam_result(self, name: str) -> Optional[dict]:
         """Read one completed session without following redirected project paths."""
         if not re.fullmatch(r"[0-9]{8}-[0-9]{6}(?:-[a-f0-9]{8})?", name):
@@ -2427,7 +2424,7 @@ class ArgusAPI:
             "assertions": sum(s.get("kind") == "assert" and s.get("status") in {"pass", "fail"}
                               for s in steps),
             "actions": sum(len(s["actions"]) for s in steps if isinstance(s.get("actions"), list)),
-            "steps": [{key: step.get(key) for key in ("text", "status", "note", "duration_s")}
+            "steps": [{key: step.get(key) for key in ("text", "status", "note", "duration_s", "verdict")}
                       for step in steps],
         }
 
@@ -2459,6 +2456,9 @@ class ArgusAPI:
                 "evidence_key": r.get("ates_run_id"),
                 "retained": isinstance(r.get("failure_capsule"), dict) and bool(r["failure_capsule"].get("capsule_id")),
             })
+            unproven = count_verdicts(steps).get("unproven", 0)
+            if unproven:
+                rows[-1]["unproven"] = unproven
         # Preserve the scripted runner's canonical ordering even if wall time moved backwards.
         def timestamp(row):
             return row.get("started_at") or 0
@@ -2636,6 +2636,10 @@ def _run_notes(data: dict) -> List[str]:
         notes.append(f"Transfer error: {data['transfer_error']}")
     if data.get("error"):
         notes.append(data["error"])
+    warning = pass_warning(count_verdicts(data.get("steps") or []),
+                           bool(data.get("verdict_policy_chosen")))
+    if data.get("status") == "pass" and warning:
+        notes.append(warning)
     return notes
 
 
@@ -2740,24 +2744,78 @@ def _read_nofollow(path: Path) -> bytes:
         return fh.read()
 
 
-def _write_atomic(path: Path, data: bytes, *, exclusive: bool = False) -> None:
+def _keep_copy(data: bytes, name: str) -> Path:
+    """Keep a private copy of a project file in the user's own Argus folder."""
+    from argus.capsule.permissions import ensure_private_directory
+
+    folder = gui_state_root() / "settings-recovery"
+    ensure_private_directory(folder)
+    copy = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}-{name}"
+    _write_atomic(copy, data, exclusive=True)
+    return copy
+
+
+def _keep_commented_copy(data: bytes, name: str) -> Optional[Path]:
+    """Saving from a form rewrites the file and drops its comments, so keep them first."""
+    from argus.capsule.base import CapsuleError
+
+    if not re.search(rb"(?:^|\s)#", data):
+        return None
+    try:
+        return _keep_copy(data, name)
+    except CapsuleError as exc:
+        raise OSError("the copy of the file could not be kept") from exc
+
+
+def _create_exclusive(tmp: Path, path: Path, data: bytes, mode: int) -> None:
+    """Move ``tmp`` to ``path`` without ever replacing a file that is already there."""
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Some drives, such as exFAT, have no hard links. An exclusive create still
+        # never replaces a file; only a crash in the middle could leave a short one.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), mode)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+        except BaseException:
+            os.unlink(path)
+            raise
+    os.unlink(tmp)
+
+
+def _write_atomic(path: Path, data: bytes, *, exclusive: bool = False, shared: bool = False) -> None:
     """Replace ``path`` with ``data`` via a fresh, exclusively created temp file.
 
     The temp name is random and opened with O_EXCL (and O_NOFOLLOW where available), so a
     planted symlink is never followed; os.replace then swaps the directory entry itself.
+    The file is private to the user unless ``shared``: project files keep the permissions
+    they have, and a new one gets the user's usual permissions.
     """
+    mode = 0o666 if shared else 0o600
+    kept = None
+    if shared and not exclusive:
+        try:
+            kept = stat.S_IMODE(path.lstat().st_mode) & 0o777
+        except OSError:
+            pass
     tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
     flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL
              | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
-    fd = os.open(tmp, flags, 0o600)
+    fd = os.open(tmp, flags, mode)
     try:
         with os.fdopen(fd, "wb") as fh:
+            if kept is not None and hasattr(os, "fchmod"):
+                os.fchmod(fh.fileno(), kept)
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
         if exclusive:
-            os.link(tmp, path)
-            tmp.unlink()
+            _create_exclusive(tmp, path, data, mode)
         else:
             os.replace(tmp, path)
         if os.name != "nt":
@@ -2778,10 +2836,17 @@ def _run_card_status(data: dict) -> str:
     """Only a recorded user interruption can turn a run result into Stopped."""
     status = data["status"]
     steps = data.get("steps") or []
-    if (status != "fail" or data.get("error") or data.get("transfer_error") or
-            data.get("failure_capsule_error") or
+    stopped_check = "check not finished: stopped by you"
+    waiting = [step for step in steps
+               if step.get("status") == "error" and step.get("note") == stopped_check]
+    if waiting:  # Stop came while an assert was waiting, so the run ended as an error.
+        steps = [step for step in steps if step not in waiting]
+    if ((status != "fail" and not (status == "error" and waiting)) or
+            data.get("error") or data.get("transfer_error") or data.get("failure_capsule_error") or
             any(step.get("status") in ("fail", "error") for step in steps)):
         return status
+    if waiting:
+        return "stopped"
     for step in steps:
         note = step.get("note") or ""
         if (step.get("status") == "skipped" and note == "skipped: stopped by you"):
@@ -2978,8 +3043,7 @@ def run_gui() -> None:
                             pass
                     threading.Thread(target=notify_downloading, daemon=True).start()
                     return False
-                capsule_busy = api._image_build["state"] == "running" or api._inspecting_capsule
-                if capsule_busy:
+                if api._capsule_busy():
                     def notify_capsule_busy():
                         try:
                             window.evaluate_js("window.dispatchEvent(new Event('arguscapsulebusy'))")

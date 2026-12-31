@@ -19,6 +19,16 @@ Supported assertions (desktop-gui):
     - assert:
         dialog_open: "Error"                # a popup window whose title contains
 
+A check waits up to 5 seconds for its condition. ``within`` changes that limit;
+``within: 0`` looks exactly once:
+
+    - assert:
+        text_visible: "Saved"
+        within: 20
+
+Asserts written directly after a sentence confirm that sentence. A sentence
+without any is reported as unproven (see ``argus.engine.verdicts``).
+
 Capsule file movement is also declarative and deterministic. ``staging`` lists
 host-project files and guest-workspace destinations, while ``collect`` lists
 workspace-relative artifacts that may be copied back after execution. Neither
@@ -58,6 +68,9 @@ ASSERTION_KINDS = (
 
 STEP_KINDS = ("step", "setup", "teardown")
 
+DEFAULT_WITHIN_S = 5.0
+MAX_WITHIN_S = 3600.0
+
 
 class SpecError(ValueError):
     """Raised for malformed test files."""
@@ -85,6 +98,7 @@ class AssertStep:
     assertion: str
     expected: Union[str, bool, dict]
     kind: str = "assert"
+    within: Optional[float] = None  # seconds to wait; None means DEFAULT_WITHIN_S
 
     def __post_init__(self) -> None:
         if self.kind != "assert":
@@ -94,12 +108,21 @@ class AssertStep:
                 f"unknown assertion {self.assertion!r} — supported: "
                 f"{', '.join(ASSERTION_KINDS)}"
             )
+        if self.within is not None:
+            if (isinstance(self.within, bool) or not isinstance(self.within, (int, float))
+                    or not 0 <= self.within <= MAX_WITHIN_S):
+                raise SpecError(
+                    f"within must be a number of seconds from 0 to {MAX_WITHIN_S:.0f}, "
+                    f"got: {self.within!r}"
+                )
+            self.within = float(self.within)
 
     def describe(self) -> str:
+        limit = "" if self.within is None else f" (within {self.within:g}s)"
         if isinstance(self.expected, dict):
             inner = ", ".join(f"{k}: {v}" for k, v in self.expected.items())
-            return f"{self.assertion}: {{{inner}}}"
-        return f"{self.assertion}: {self.expected!r}"
+            return f"{self.assertion}: {{{inner}}}{limit}"
+        return f"{self.assertion}: {self.expected!r}{limit}"
 
 
 @dataclass(frozen=True)
@@ -189,6 +212,12 @@ def _parse_step(raw, kind: str) -> Step:
         return NLStep(text=raw, kind=kind)
     if isinstance(raw, dict) and "assert" in raw:
         body = raw["assert"]
+        within = None
+        if isinstance(body, dict) and "within" in body:
+            within = body["within"]
+            if within is None:
+                raise SpecError("within needs a number of seconds")
+            body = {key: value for key, value in body.items() if key != "within"}
         if not isinstance(body, dict) or len(body) != 1:
             raise SpecError(
                 f"assert block must contain exactly one assertion, got: {body!r}"
@@ -198,7 +227,7 @@ def _parse_step(raw, kind: str) -> Step:
             raise SpecError(
                 f"unknown assertion '{assertion}' — supported: {', '.join(ASSERTION_KINDS)}"
             )
-        return AssertStep(assertion=assertion, expected=expected)
+        return AssertStep(assertion=assertion, expected=expected, within=within)
     raise SpecError(f"step must be a string or an assert block, got: {raw!r}")
 
 

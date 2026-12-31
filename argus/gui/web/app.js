@@ -59,6 +59,8 @@ const mmss = (s) => pad(Math.floor(Math.max(0, s) / 60)) + ":" + pad(Math.floor(
 const adapterShort = (a) => ({ "desktop-gui": "Desktop", browser: "Browser", cli: "CLI" }[a] || a || "—");
 const STATUS_LABEL = { queued: "Queued", running: "Running", pass: "Passed", fail: "Failed", error: "Error",
   stopped: "Stopped", done: "Finished", skipped: "Skipped", unknown: "Outcome unknown" };
+const runLabel = (status, unproven) =>
+  status === "pass" && unproven ? `Passed · ${unproven} unproven` : STATUS_LABEL[status] || status;
 
 /* ------------------------------------------------------------- state --- */
 const state = {
@@ -312,7 +314,7 @@ async function execute(res, conv = state.conv) {
         if (!r.ok) return sayError(r.error);
         push({ role: "argus", kind: "dry", items: r.items });
         setFollowups(a.tests === "draft"
-          ? [{ label: "Review draft", intent: I("edit_draft", { draft: a.draft || null }) }]
+          ? [{ label: "Review draft", intent: I("edit_draft", { draft: r.draft_id || a.draft || null }) }]
           : [{ label: "Run all tests", intent: I("run", { tests: "all" }) }, { label: "Watch for changes", intent: I("watch", { action: "start" }) }]);
         return;
       }
@@ -850,7 +852,7 @@ const RENDER = {
     h("div", { class: "table-row th" }, h("span", { text: "Test" }), h("span", { text: "Status" }), h("span", { text: "Steps" }), h("span", { text: "Time" }), h("span", { class: "r", text: "Tokens" })),
     m.rows.map((r) => h("div", { class: "table-row" },
       h("span", { text: r.test, title: r.provider }),
-      h("span", { class: "st-" + (["pass", "fail", "error"].includes(r.status) ? r.status : "other"), text: STATUS_LABEL[r.status] || r.status }),
+      h("span", { class: "st-" + (["pass", "fail", "error"].includes(r.status) ? r.status : "other"), text: runLabel(r.status, r.unproven) }),
       h("span", { class: "muted", text: r.steps }), h("span", { class: "muted", text: r.duration + "s" }),
       h("span", { class: "muted r", text: fmt(r.tokens) })))),
   knowledge: (m) => {
@@ -908,6 +910,8 @@ function renderRun(m) {
   const planned = r.planned || [];
   const rows = [];
   const total = Math.max(planned.length, r.steps.length);
+  // Known only when the run ends: the checks after a sentence decide it.
+  const judged = (i) => ((res.steps || [])[i] || {}).verdict;
   for (let i = 0; i < total; i++) {
     const sr = r.steps[i];
     let st, text;
@@ -928,9 +932,12 @@ function renderRun(m) {
         sr.actual ? h("div", { class: "act", text: "actual    " + sr.actual }) : null,
         sr.note ? h("div", { class: "note", text: sr.note }) : null) : null,
       sr && sr.status === "skipped" && sr.note ? h("div", { class: "step-subs" }, h("div", { text: sr.note })) : null,
+      judged(i) === "unproven" ? h("div", { class: "step-subs" }, h("div", { text: "unproven: no check confirmed this step" })) : null,
       sr && sr.flaky ? h("div", { class: "step-subs" }, h("div", { text: "passed on retry" })) : null));
   }
   const steps = res.steps || r.steps;
+  const verdicts = ["proven", "unproven"].map((v) => [v, steps.filter((s) => s.verdict === v).length]);
+  const unproven = verdicts[1][1];
   const passed = steps.filter((s) => s.status === "pass").length;
   const failedN = steps.filter((s) => s.status === "fail" || s.status === "error").length;
   const skipped = steps.filter((s) => s.status === "skipped").length + Math.max(0, planned.length - steps.length);
@@ -941,11 +948,12 @@ function renderRun(m) {
     h("div", { class: "card-head" }, iconEl("flask", "icon-tile"),
       h("span", { class: "head-text" }, h("b", { text: r.file }),
         h("span", { text: `${adapterShort(r.adapter)} · ${m.meta.env_label} · ${r.requires_model === false ? "No model needed" : m.meta.provider}` })),
-      h("span", { class: "badge " + r.status, text: STATUS_LABEL[r.status] || r.status })),
+      h("span", { class: "badge " + r.status, text: runLabel(r.status, unproven) })),
     r.status === "running" ? h("div", { class: "progress" }, h("div", { style: { width: progress + "%" } })) : null,
     rows.length ? h("div", { class: "steps" }, rows) : null,
     h("div", { class: "card-foot" },
       (r.notes || []).map((n) => h("div", { class: "line", text: n })),
+      verdicts.some(([, n]) => n) ? h("div", { class: "line", text: "Plain-language steps: " + verdicts.map(([v, n]) => `${n} ${v}`).join(" · ") }) : null,
       done ? h("div", { class: "actions", style: { marginTop: "6px" } },
         h("span", { class: "grow summary", text: r.result ? summary : "" }),
         hasEvidence(r) ? h("button", { class: "btn hov", text: "Evidence", onClick: () => runChip("Show ATES evidence", I("evidence", { key: r.key })) }) : null,
@@ -1219,12 +1227,20 @@ function resumeAfterCloseFailure() {
   state.closing = false;
   for (const el of state.closeControls || []) el.disabled = false;
   state.closeControls = [];
+  if (unsavedForm()) {
+    keepUnsavedForm();
+    return poll();
+  }
+  if (state.chromiumSetup) {
+    sayIn(state.conv, "Chromium is still being set up. Wait for it to finish, then close this window again.");
+    return poll();
+  }
   sayIn(state.conv, "This window stayed open because its latest conversation could not be saved. Wait for any response, check your user-data folder permissions, then try closing again.", { error: true });
   poll();
 }
 
 async function flushConversationsForClose() {
-  if (!state.conv || state.pendingActions || allConversations().some((c) => c.msgs.some((m) => m.kind === "thinking"))) return { ok: false };
+  if (!state.conv || state.pendingActions || unsavedForm() || allConversations().some((c) => c.msgs.some((m) => m.kind === "thinking"))) return { ok: false };
   state.closing = true;
   clearTimeout(state.saveTimer);
   clearTimeout(state.pollTimer);
