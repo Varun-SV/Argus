@@ -116,7 +116,7 @@ steps:
         ]
     )
 
-    result = run_test(spec, provider, FakeAdapter(), project_dir=tmp_path, verdict_policy="report")
+    result = run_test(spec, provider, FakeAdapter(), project_dir=tmp_path)
     assert result.status == "pass"
 
     events = _events(tmp_path, result.ates_run_id)

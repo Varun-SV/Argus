@@ -18,6 +18,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from argus._path_safety import has_redirected_ancestor, is_redirected_path, is_redirected_stat
+
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -95,12 +97,12 @@ class ArgusSecretStore:
         self.root = self.root.expanduser()
 
     def _prepare_dir(self) -> None:
-        if self.root.is_symlink():
-            raise SecretStoreError("secret store directory must not be a symlink")
         try:
+            if has_redirected_ancestor(self.root):
+                raise SecretStoreError("secret store directory must not be a symlink or reparse point")
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
             info = self.root.lstat()
-            if not stat.S_ISDIR(info.st_mode):
+            if not stat.S_ISDIR(info.st_mode) or is_redirected_stat(info) or has_redirected_ancestor(self.root):
                 raise SecretStoreError("secret store path is not a directory")
             if os.name != "nt":
                 self.root.chmod(0o700)
@@ -108,7 +110,12 @@ class ArgusSecretStore:
             raise SecretStoreError("cannot prepare Argus secret store") from exc
 
     def _regular_private_file(self, path: Path, *, create: bool = False) -> None:
-        if create and not path.exists() and not path.is_symlink():
+        try:
+            if is_redirected_path(path):
+                raise SecretStoreError("Argus secret store file must not be a symlink or reparse point")
+        except OSError as exc:
+            raise SecretStoreError("Argus secret store file is unavailable") from exc
+        if create and not path.exists():
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
             try:
                 fd = os.open(path, flags, 0o600)
@@ -121,12 +128,21 @@ class ArgusSecretStore:
             info = path.lstat()
         except OSError as exc:
             raise SecretStoreError("Argus secret store file is unavailable") from exc
-        if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and info.st_mode & 0o077):
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or is_redirected_stat(info)
+            or (os.name != "nt" and info.st_mode & 0o077)
+        ):
             raise SecretStoreError("Argus secret store file has unsafe permissions or type")
 
     def _key(self) -> bytes:
         path = self.root / "secrets.key"
-        if not path.exists() and not path.is_symlink():
+        try:
+            if is_redirected_path(path):
+                raise SecretStoreError("Argus secret key must not be a symlink or reparse point")
+        except OSError as exc:
+            raise SecretStoreError("cannot access Argus secret key") from exc
+        if not path.exists():
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
             try:
                 fd = os.open(path, flags, 0o600)

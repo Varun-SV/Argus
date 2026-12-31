@@ -110,7 +110,7 @@ def _attempt_status(stopped_reason: str) -> str:
         return "outcome_unknown"
     if reason.startswith("launch failed:"):
         return "error"
-    if "stopped by user" in reason:
+    if "stopped by user" in reason or reason.startswith("stopped for privacy"):
         return "cancelled"
     if "provider" in reason:
         return "error"
@@ -233,7 +233,7 @@ def roam(
         )
         session.ates_run_id = run_id
         if evidence_error:
-            session.stopped_reason = evidence_error
+            session.stopped_reason = " · ".join(filter(None, (session.stopped_reason, evidence_error)))
             status = "error"
         session.execution_status = status
         return session

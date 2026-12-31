@@ -119,9 +119,6 @@ What the Rust implementation adds or changes:
   - whether the storage root can be traversed by the QEMU service account;
   - AppArmor or SELinux (sVirt) labelling of the overlay location;
   - free addresses in the network pool.
-- **Network filter in two layers.** The final drop of the nwfilter must not discard the accepted IP traffic. A drop rule without a protocol acts on whole frames, ahead of the IP rules, and cut off every Linux Capsule on the Python line (ARG-19). The frame layer therefore accepts ARP and IPv4 and drops the rest; the packet layer accepts DHCP and the control port and ends with an explicit drop of all protocols. The gate checks both sides: DHCP and control traffic pass, everything else is dropped.
-- **Bridged traffic must reach the filter.** After each start Argus reads `net.bridge.bridge-nf-call-iptables` and stops the VM if it is not 1 (proposed CAP-11, ARG-26). Without that setting the packet layer has no effect.
-- **Bootstrap media in a fixed drive.** The drive is part of the machine from the start, and the medium is inserted and ejected. A CD-ROM drive is never unplugged from a running guest, because libvirt refuses it (ARG-20). An ejection that fails keeps the cleanup fencing of CAP-07.
 - **Privilege.** Argus never runs as root. Access to `qemu:///system` through the `libvirt` group or polkit is effectively root-equivalent on the host. The setup documentation states this plainly, and preflight reports which mechanism granted access.
 
 ## 6. Linux guest agent (`argus-guest`)
@@ -181,16 +178,7 @@ The operator accepted both recommendations ([specification §18, R-6](specificat
 
 Mocks never stand in for these.
 
-**Capsules.** P6 libvirt acceptance runs on a KVM host. GitHub's `ubuntu-24.04` runners are such a host: the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) start real Ubuntu guests there. It covers isolation (the network and nwfilter rules), overlay lifecycle, preflight failures and the native guest agent.
-
-What those checks showed on 2026-12-31, with the repaired Python providers:
-
-- a test runs as a standard user and reaches neither the host nor the internet;
-- two Capsules run side by side with different machines, disks and credentials;
-- a failed Capsule is kept, reconnects with new credentials, and refuses the old ones;
-- **the retained-startup attack is refused** (the Linux half of CAP-07). A program of the target user ran from the start of the machine after the reconnect, while the startup disc was inserted. It tried the disc by label, by device and by raw device, the folder and state of the service, and the environment of other processes. Every attempt was refused.
-
-Still to cover in P6: an image that Argus built from an ISO (the checks install the same runtime and startup service into Ubuntu's own cloud image), a desktop guest, aarch64, and Argus running without root rights as §5 requires. The checks run it as root.
+**Capsules.** P6 libvirt acceptance runs on a KVM host. GitHub-hosted Ubuntu runners expose `/dev/kvm` where available; otherwise a self-hosted KVM host is used. It covers isolation (the network and nwfilter rules), overlay lifecycle, preflight failures and the native guest agent.
 
 **Performance.** G-PERF on Ubuntu 24.04 x64 is already in the main specification. P0 adds a **Linux desktop-app baseline** (WebKitGTK), measured on a Linux desktop alongside the Windows baseline.
 

@@ -133,17 +133,61 @@ const setFollowups = (l) => followupsIn(state.conv, l);
 /* ------------------------------------------------------------ intents --- */
 const I = (intent, args) => ({ intent, args: args || {} });
 
-async function sendText(text) {
+// Only carry this thread's conversational messages and a compact outcome. Never
+// serialize the thread, screenshots, tool logs, evidence or drafts to the model.
+function chatContext(conv, before = conv.msgs.length) {
+  const turns = [];
+  let dialogue_count = 0;
+  let last_action = null;
+  const last = conv.msgs[before - 1];
+  for (const m of conv.msgs.slice(Math.max(0, before - 30), before)) {
+    // A legacy clarification must never reach across actions, errors or a branch.
+    dialogue_count = m.dialogue && !m.copied && !m.error && (m.kind === "user" || m.kind === "text")
+      ? dialogue_count + 1 : 0;
+    if (m.dialogue && !m.error && (m.kind === "user" || m.kind === "text")) {
+      turns.push({ role: m.kind === "user" ? "user" : "assistant", text: m.text.slice(0, 2000) });
+    } else if (m.kind === "run" && !isActiveCard(m)) {
+      const group = conv.msgs.filter(x => x.kind === "run" && x.job === m.job);
+      last_action = I("run", { tests: group.map(x => x.snap.file), ...m.meta?.options });
+      turns.push({ role: "assistant", text: "Test " + m.snap.file + " · " + m.snap.status });
+    } else if (m.kind === "roam" && !m.snap.running) {
+      const s = m.snap;
+      last_action = I("roam", { ...pick(s, ["target", "adapter", "minutes", "memory", "capsule_provider"]), environment: s.env });
+      turns.push({ role: "assistant", text: "Roam " + s.status + " · " + (s.actions_taken ?? "unknown")
+        + " completed actions · " + (s.findings?.length || 0) + " findings" });
+    }
+  }
+  return { turns: turns.slice(-12), dialogue_count, last_action, awaiting: last?.awaiting,
+    proposal: conv.followups?.find(f => f.review)?.intent };
+}
+
+async function sendText(text, savedTurn = null) {
   if (state.closing) return;
   text = (text || "").trim();
   if (!text) return;
   const conv = state.conv;
-  if (!conv.title) { conv.title = text.slice(0, 60); renderRecents(); }
-  pushIn(conv, { role: "user", kind: "user", text });
+  // Edits have already been saved as the final user turn of a new branch.
+  if (savedTurn && (conv.msgs.at(-1) !== savedTurn || savedTurn.text !== text || savedTurn.kind !== "user")) return;
+  const context = chatContext(conv, conv.msgs.length - (savedTurn ? 1 : 0));
+  const previous = conv.followups;
+  if (!conv.title) { conv.title = text.replace(/\s+/g, " ").slice(0, 60); $("chat-title").textContent = conv.title; }
+  if (!savedTurn) pushIn(conv, { role: "user", kind: "user", text, dialogue: !text.startsWith("/") });
+  renderRecents();
   followupsIn(conv, []);
+  if (context.proposal && /^(?:yes|ok(?:ay)?|do it|go ahead|confirm)[.!]?$/i.test(text)) {
+    sayIn(conv, "Use the confirmation button below to start.");
+    followupsIn(conv, previous);
+    scheduleSave();
+    return;
+  }
+  if (context.proposal && /^(?:no|cancel|never ?mind|forget it)[.!]?$/i.test(text)) {
+    sayIn(conv, "Cancelled. Nothing changed.");
+    scheduleSave();
+    return;
+  }
   let res;
   try {
-    res = await thinkingIn(conv, () => api().interpret(text));
+    res = await thinkingIn(conv, () => api().interpret(text, context));
   } catch (e) {
     res = I("error", { text: String(e) });
   }
@@ -153,7 +197,7 @@ async function sendText(text) {
 async function runChip(label, intentObj) {
   if (state.closing) return;
   const conv = state.conv;
-  if (!conv.title) { conv.title = label.slice(0, 60); renderRecents(); }
+  if (!conv.title) { conv.title = label.slice(0, 60); $("chat-title").textContent = conv.title; renderRecents(); }
   pushIn(conv, { role: "user", kind: "user", text: label });
   followupsIn(conv, []);
   await execute(intentObj, conv);
@@ -172,14 +216,70 @@ async function execute(res, conv = state.conv) {
     switch (res.intent) {
       case "none": return;
       case "error": sayError(a.text || "Something went wrong."); return;
-      case "chat": say(a.reply || ""); return;
+      case "chat":
+        say(a.reply || "", { dialogue: true, awaiting: a.awaiting });
+        if (a.choices === "history") setFollowups([
+          { label: "Manage chats", intent: I("workspace", { panel: "chats" }) },
+          { label: "Run history", intent: I("workspace", { panel: "history" }) }]);
+        return;
+      case "workspace": {
+        const panels = {
+          tests: ["Tests", openTestLibrary], settings: ["Settings", () => openSettings("defaults")],
+          models: ["Model settings", () => openSettings("model")],
+          ollama: ["Ollama models", () => openOllamaLibrary()],
+          knowledge_map: ["Knowledge map", () => openKnowledgeTree(a.target || "")],
+          capsules: ["Capsule setup", () => openSettings("capsules")],
+          chats: ["Manage chats", () => openChatManager()], delete_chat: ["Delete this chat", () => confirmChatDeletion(conv)],
+          clear_chats: ["Clear chats", () => confirmClearChats()], history: ["Run history", openRunHistory],
+          clear_history: ["Clear run history", () => reviewHistoryDeletion()],
+          delete_latest: ["Delete latest run", () => reviewHistoryDeletion("latest")],
+        };
+        const entry = panels[a.panel];
+        if (!Array.isArray(entry)) return;
+        const deletion = ["delete_chat", "clear_chats", "clear_history", "delete_latest"].includes(a.panel);
+        say(deletion ? "Review what will be removed before you confirm." : "Here’s where you can find " + entry[0].toLowerCase() + ".");
+        if (conv !== state.conv || $("workspace-dialog").open) setFollowups([{ label: entry[0], intent: res }]);
+        if (conv === state.conv && !$("workspace-dialog").open) queueMicrotask(() => {
+          if (conv === state.conv && !state.closing) entry[1]();
+        });
+        return;
+      }
       case "confirm": {
-        // Free text only proposes an action that changes something; the click (or typing
-        // the slash command) is what runs it.
-        const cmd = a.command;
-        say(cmd ? `${a.summary}? Click to confirm, or type ${cmd}.` : `${a.summary}? Click to confirm.`);
+        const proposal = a.proposed;
+        const args = proposal.args;
+        let summary = a.summary;
+        const labels = { roam: "Start Roam", stop: "Stop", providers: "Check connection",
+          save_test: "Save test", init: "Set up project", switch_provider: "Switch model",
+          environment: "Apply settings", watch: args.action === "start" ? "Start watch" : "Stop watch",
+          knowledge: args.action === "reset" ? "Reset knowledge" : "Export knowledge" };
+        const details = [];
+        if (proposal.intent === "run" || proposal.intent === "roam") {
+          const info = state.info || {};
+          args.environment ??= info.environment;
+          if (args.environment === "capsule") args.capsule_provider ??= info.capsule_provider;
+          details.push(args.environment === "capsule" ? "Capsule · " + (args.capsule_provider || "auto") : "Local");
+          if (proposal.intent === "roam") {
+            args.minutes ??= info.time_minutes || 10;
+            args.memory ??= !!info.memory;
+            summary = "Explore " + args.target;
+            const seconds = Math.round(args.minutes * 60);
+            details.push(adapterShort(args.adapter), seconds < 60 ? seconds + " seconds" :
+              (seconds === 60 ? "1 minute" : Number(args.minutes.toFixed(2)) + " minutes"),
+              "Memory " + (args.memory ? "on" : "off"), info.model);
+          } else {
+            const all = args.tests === "all";
+            labels.run = all ? "Run all tests" : args.tests.length === 1 ? "Run test" : "Run tests";
+            summary = all ? "Run all project tests" : "Run " + args.tests.map(file =>
+              state.tests.find(t => t.file === file)?.name || file).join(", ");
+            if (args.environment === "capsule") {
+              args.retain ??= !!info.retain;
+              details.push(args.retain ? "Keep failed Capsule" : "Release Capsule");
+            }
+          }
+        }
+        say(summary, { review: true });
         setFollowups([
-          { label: cmd || a.summary, intent: a.proposed },
+          { label: labels[proposal.intent] || summary, review: true, detail: details.filter(Boolean).join(" · "), intent: proposal },
           { label: "Never mind", intent: I("chat", { reply: "Okay, nothing was changed." }) },
         ]);
         return;
@@ -212,11 +312,12 @@ async function execute(res, conv = state.conv) {
         if (!r.ok) return sayError(r.error);
         push({ role: "argus", kind: "dry", items: r.items });
         setFollowups(a.tests === "draft"
-          ? [{ label: "Save it to .argus", intent: I("save_test", { draft: a.draft || null }) }]
+          ? [{ label: "Review draft", intent: I("edit_draft", { draft: a.draft || null }) }]
           : [{ label: "Run all tests", intent: I("run", { tests: "all" }) }, { label: "Watch for changes", intent: I("watch", { action: "start" }) }]);
         return;
       }
       case "roam": return await startRoam(a, conv);
+      case "edit_draft": return await openTestEditor("", a.draft || "");
       case "write_test": {
         const draft = await withThinking(() => api().draft_test(a.description || ""));
         showDraft(draft, conv);
@@ -244,7 +345,7 @@ async function execute(res, conv = state.conv) {
         const restored = card && card.snap.result ? card.snap.result : null;
         const r = await withThinking(() => api().explain(a.key || null, restored));
         if (!r.ok) return sayError(r.error);
-        say(r.text);
+        say(r.text, { resultKey: r.key });
         setFollowups([
           { label: "Re-run in a Capsule and keep the Failure Capsule", intent: I("run", { tests: [r.test], environment: "capsule", retain: true }) },
           // Evidence of the run just explained; historical results can't be verified here.
@@ -265,7 +366,7 @@ async function execute(res, conv = state.conv) {
         const rows = await api().recent_runs(8);
         if (!rows.length) return say("No runs yet. Run a test and its result shows up here.");
         push({ role: "argus", kind: "report", rows });
-        const failedRow = rows.find((r) => r.status !== "pass");
+        const failedRow = rows.find((r) => r.kind !== "roam" && r.status !== "pass");
         setFollowups(failedRow
           ? [{ label: `Why did ${failedRow.test} fail?`, intent: I("explain", { key: failedRow.id }) }, { label: "Token usage", intent: I("tokens") }]
           : [{ label: "Token usage", intent: I("tokens") }]);
@@ -300,6 +401,7 @@ async function execute(res, conv = state.conv) {
       }
       case "init": {
         const r = await api().init_project();
+        if (!r.ok) return sayError(r.error);
         push({ role: "argus", kind: "init", files: r.files });
         await refreshInfo(); await refreshTests();
         setFollowups([{ label: "Check my provider connection and vision", intent: I("providers") }, { label: "Dry run all", intent: I("dry_run", { tests: "all" }) }]);
@@ -341,7 +443,9 @@ function pick(obj, keys) {
 
 async function startRun(tests, overrides, conv = state.conv) {
   const { push, sayError, setFollowups } = inConv(conv);
-  const r = await api().run_tests(tests, overrides || {});
+  overrides ||= {};
+  if (!await checkCapsuleBeforeRun(overrides, conv)) return;
+  const r = await api().run_tests(tests, overrides);
   if (!r.ok) return sayError(r.error);
   const job = r.job;
   const cards = job.runs.map((run, idx) => push({ role: "argus", kind: "run", job: job.id, idx, snap: run, meta: runMeta(job) }));
@@ -350,13 +454,15 @@ async function startRun(tests, overrides, conv = state.conv) {
   setFollowups([{ label: "Stop", intent: I("stop") }]);
   poll();
 }
-const runMeta = (job) => ({ env_label: job.env_label, provider: job.provider, running: job.running });
+const runMeta = (job) => ({ env_label: job.env_label, provider: job.provider, running: job.running,
+  options: { environment: job.env, capsule_provider: job.capsule_provider, retain: job.retain } });
 
 async function startRoam(a, conv = state.conv) {
   const { push, sayError, setFollowups } = inConv(conv);
   const overrides = pick(a, ["environment", "capsule_provider"]);
+  if (!await checkCapsuleBeforeRun(overrides, conv)) return;
   const r = await api().start_roam(a.target, a.adapter || null, a.minutes || null,
-    typeof a.memory === "boolean" ? a.memory : null, overrides);
+    typeof a.memory === "boolean" ? a.memory : null, overrides, a.arguments || []);
   if (!r.ok) return sayError(r.error);
   const card = push({ role: "argus", kind: "roam", job: r.job.id, snap: r.job });
   if (!r.job.running) return onFinished([[conv, card]]);
@@ -372,16 +478,19 @@ function showDraft(draft, conv = state.conv) {
   push({ role: "argus", kind: "spec", draft });
   setFollowups(draft.ok
     ? [{ label: "Dry run it", intent: I("dry_run", { tests: "draft", draft: draft.id }) },
-       { label: "Save it to .argus", intent: I("save_test", { draft: draft.id }) }]
+       { label: "Review draft", intent: I("edit_draft", { draft: draft.id }) }]
     : [{ label: "Try again with more detail", prefill: "/write " }]);
 }
-function markDraftSaved(draftId) {
+function markDraftSaved(draftId, file) {
   if (!draftId) return;
   for (const c of [state.conv, ...state.conversations]) {
     for (const m of c.msgs) {
-      if (m.kind === "spec" && m.draft && m.draft.id === draftId) update(m, { draft: Object.assign({}, m.draft, { saved: true }) });
+      if (m.kind === "spec" && m.draft && m.draft.id === draftId) {
+        update(m, { draft: { ...m.draft, saved: true, file: file || m.draft.file } });
+      }
     }
   }
+  scheduleSave();
 }
 
 async function knowledge(action, target, conv = state.conv) {
@@ -584,7 +693,7 @@ async function updateLive() {
   $("live-empty").hidden = has;
   $("live-body").hidden = !has;
   $("live-badge").hidden = !has;
-  if (!has) { $("live-sub").textContent = "Nothing running"; return; }
+  if (!has) { $("live-sub").textContent = "Ready for a run"; return; }
   $("live-sub").textContent = (live.kind === "roam" ? "Free roam" : "Test run") + " · " + live.title;
   const status = live.kind === "roam" && live.running ? "running" : live.status;
   const badge = $("live-badge");
@@ -642,35 +751,71 @@ function renderThread() {
 }
 
 function renderHero() {
-  if (state.info && state.info.project_required) {
-    return h("div", { class: "hero" },
-      h("h1", { icon: "logoBig" }, "What should Argus test today?"),
-      h("p", { class: "muted", text: state.info.error }),
-      h("div", { class: "chips" }, h("button", { class: "chip hov", text: "Open project folder", onClick: openProject })));
+  if (!state.info) return h("div", { class: "hero workspace-hero" }, h("p", { text: "Opening Argus…" }));
+  if (state.info.project_required) {
+    const status = statusLine();
+    return h("section", { class: "welcome" },
+      h("div", { class: "welcome-brand" }, $("app").querySelector(".brand svg").cloneNode(true), "Argus"),
+      h("h1", { text: "Start testing" }),
+      h("p", { class: "workspace-muted", text: "Choose a project to keep its tests, settings and run history together." }),
+      h("div", { class: "welcome-choices" },
+        h("button", { class: "welcome-choice", onClick: openProject },
+          iconEl("fileDark"), h("strong", { text: "Open project folder" }),
+          h("span", { text: "Choose an existing project or set up a new folder." })),
+        h("button", { class: "welcome-choice", title: state.info.workspace_path,
+          onClick: (event) => workspaceAction(event.currentTarget, status, async () => {
+            const result = await api().open_workspace();
+            workspaceStatus(status, result.ok ? "My workspace opened in its own window." : result.error,
+              result.ok ? "success" : "error");
+          }, "Opening your workspace…") }, iconEl("flask"),
+          h("strong", { text: "My workspace" }),
+          h("span", { text: "Start with a local sample test. No API key needed." }))),
+      state.info.error?.startsWith("Open a folder") ? "" : h("p", { class: "workspace-status error", text: state.info.error }),
+      status, h("small", { class: "workspace-muted", text: "Argus " + state.info.version + "   ·   Desktop" }));
   }
-  const hasProject = !state.info || state.info.initialized;
-  const starters = hasProject
-    ? [
-      { title: "Run all tests", fn: () => runChip("Run all tests", I("run", { tests: "all" })) },
-      { title: "Free roam", fn: () => prefill("Roam ") },
-      { title: "Write a test", fn: () => prefill("Write a test for ") },
-      { title: "Check my model", fn: () => runChip("Check my provider connection and vision", I("providers")) },
-    ]
-    : [
-      { title: "Set up this project", fn: () => runChip("Set up this project", I("init")) },
-      { title: "Check my model", fn: () => runChip("Check my provider connection and vision", I("providers")) },
-      { title: "What can Argus do?", fn: () => runChip("What can Argus do?", I("help")) },
-    ];
-  return h("div", { class: "hero" },
-    h("h1", { icon: "logoBig" }, "What should Argus test today?"),
-    h("div", { class: "chips" }, starters.map((s) => h("button", { class: "chip hov", onClick: s.fn, text: s.title }))));
+  if (!state.info.ok) return h("section", { class: "hero workspace-hero" },
+    h("h1", { text: "Review project settings" }), h("p", { text: state.info.error }),
+    workspaceButton("Open settings", () => openSettings(), true));
+  if (!state.info.initialized) return h("section", { class: "hero workspace-hero" },
+    h("span", { class: "hero-mark", icon: "logoBig" }), h("h1", { text: "Set up " + state.info.project_name }),
+    h("p", { class: "workspace-muted", text: "Create a sample command test and verify execution without a model." }),
+    workspaceButton("Set up this project", () => runChip("Set up this project", I("init")), true));
+  const action = (icon, title, detail, onClick) => h("button", {
+    class: "hero-action hov", "aria-label": title, onClick,
+  }, iconEl(icon), h("strong", { text: title }), h("span", { text: detail }));
+  const tests = state.tests.filter((test) => !test.error);
+  const smoke = tests.find((test) => test.file === "smoke.test.yaml");
+  return h("section", { class: "workspace-home" },
+    h("p", { class: "home-eyebrow", text: state.info.project_name }),
+    h("h1", { text: "How can I help?" }),
+    h("p", { class: "chat-intro", text: "Ask a question, describe a test, or tell me what to explore. I’ll check with you before running anything." }),
+    h("div", { class: "hero-actions" },
+      action("flask", "New test", "Add steps and checks", () => openTestEditor()),
+      action("compass", "Start Roam", "Explore with a model", openRoamForm),
+      action("fileDark", "Draft a test", "Describe a scenario", openDraftForm)),
+    h("div", { class: "workspace-section-head" },
+      h("strong", { text: "Project tests" }), workspaceButton("View all", openTestLibrary)),
+    h("div", { class: "workspace-list" },
+      tests.length ? [smoke, ...tests.filter((t) => t !== smoke)].filter(Boolean).slice(0, 3).map((test) => {
+        const label = test === smoke ? "Run smoke test" : "Run " + test.name;
+        return h("div", { class: "workspace-list-row" },
+          h("button", { class: "home-test hov", onClick: () => openTestEditor(test.file) },
+            h("strong", { text: test.name }),
+            h("small", { text: adapterShort(test.adapter) + " · " + test.steps + " steps" })),
+          test.last ? h("span", { class: "badge " + test.last, text: STATUS_LABEL[test.last] || test.last }) : "",
+          workspaceButton(test === smoke ? label : "Run", () => runChip(label, I("run", { tests: [test.file] })),
+            false, { "aria-label": label }));
+      }) : h("p", { class: "workspace-muted", text: state.tests.length ? "Review the test errors in Tests." : "Create your first test or open another project." })));
 }
 
 function renderMsg(m) {
-  if (m.role === "user") return h("div", { class: "msg-user" }, h("div", { text: m.text }));
-  const wrap = h("div", { class: "msg-argus" });
+  const user = m.role === "user";
+  const wrap = h("div", { class: user ? "msg-user" : "msg-argus" });
   const R = RENDER[m.kind];
-  wrap.appendChild(R ? R(m) : h("div", { class: "say", text: "" }));
+  const body = user ? h("div", { class: "user-bubble", text: m.text }) :
+    (R ? R(m) : h("div", { class: "say", text: "" }));
+  wrap.appendChild(body);
+  if (m.kind !== "thinking" && (user || R)) wrap.appendChild(messageActions(m, body));
   return wrap;
 }
 
@@ -697,13 +842,15 @@ const RENDER = {
         h("div", {}, h("div", { class: "big", text: fmt(u.session.total_tokens) }), h("div", { class: "lbl", text: "this session" })),
         h("div", {}, h("div", { class: "big", text: fmt(u.project.total_tokens) }), h("div", { class: "lbl", text: "project total" })),
         h("div", {}, h("div", { class: "big", text: fmt(u.project.calls) }), h("div", { class: "lbl", text: "model calls" }))),
-      h("div", { class: "lbl", style: { fontSize: "13px" }, text: note }));
+      h("div", { class: "lbl", style: { fontSize: "13px" }, text: note }),
+      u.provider === "chatgpt" ? h("div", { class: "workspace-actions" },
+        h("span", { text: "ChatGPT plan" }), manageUsageButton()) : null);
   },
   report: (m) => h("div", { class: "list-card" },
     h("div", { class: "table-row th" }, h("span", { text: "Test" }), h("span", { text: "Status" }), h("span", { text: "Steps" }), h("span", { text: "Time" }), h("span", { class: "r", text: "Tokens" })),
     m.rows.map((r) => h("div", { class: "table-row" },
       h("span", { text: r.test, title: r.provider }),
-      h("span", { class: "st-" + (["pass", "fail", "error"].includes(r.status) ? r.status : "other"), text: r.status === "pass" && r.unproven ? `Passed · ${r.unproven} unproven` : STATUS_LABEL[r.status] || r.status }),
+      h("span", { class: "st-" + (["pass", "fail", "error"].includes(r.status) ? r.status : "other"), text: STATUS_LABEL[r.status] || r.status }),
       h("span", { class: "muted", text: r.steps }), h("span", { class: "muted", text: r.duration + "s" }),
       h("span", { class: "muted r", text: fmt(r.tokens) })))),
   knowledge: (m) => {
@@ -717,6 +864,7 @@ const RENDER = {
         h("div", {}, h("div", { class: "big", text: fmt(k.sessions) }), h("div", { class: "lbl", text: "sessions" }))),
       h("div", { class: "actions" },
         h("span", { class: "grow lbl", text: k.backend }),
+        workspaceButton("View map", () => openKnowledgeTree(k.target)),
         h("button", { class: "btn danger hov", text: "Reset", onClick: () => runChip(`Reset knowledge for ${k.target}`, I("knowledge", { action: "reset", target: k.target })) }),
         h("button", { class: "btn dark", text: "Export", onClick: () => runChip(`Export knowledge for ${k.target}`, I("knowledge", { action: "export", target: k.target })) }))));
   },
@@ -735,10 +883,10 @@ const RENDER = {
     m.env.rows.map((r) => h("div", { class: "kv" }, h("span", { class: "k", text: r.k }), h("span", { class: "v", text: r.v }))),
     h("div", { class: "note", text: m.env.note })),
   init: (m) => h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-    h("div", { class: "say", text: m.files.some((f) => f.created) ? "Your project is set up. I created:" : "This project was already set up:" }),
-    h("div", { class: "list-card" }, m.files.map((f) => h("div", { class: "kv" },
-      h("span", { class: "mono", style: { fontSize: "12px" }, text: f.path }),
-      h("span", { class: "k", text: f.created ? f.note : "already there" }))))),
+    h("div", { class: "say", text: "Project ready. Run the sample to check command execution and verify its evidence." }),
+    h("div", { class: "workspace-actions" },
+      workspaceButton("Run smoke test", () => runChip("Run smoke test", I("run", { tests: ["smoke.test.yaml"] })), true),
+      workspaceButton("Model settings", () => openSettings("model")))),
   watch: renderWatch,
   help: (m) => h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
     h("div", { class: "say", text: "Ask in your own words, or use a command. Everything Argus does is available here:" }),
@@ -760,8 +908,6 @@ function renderRun(m) {
   const planned = r.planned || [];
   const rows = [];
   const total = Math.max(planned.length, r.steps.length);
-  // Known only when the run ends: the checks after a sentence decide it.
-  const judged = (i) => ((res.steps || [])[i] || {}).verdict;
   for (let i = 0; i < total; i++) {
     const sr = r.steps[i];
     let st, text;
@@ -782,32 +928,28 @@ function renderRun(m) {
         sr.actual ? h("div", { class: "act", text: "actual    " + sr.actual }) : null,
         sr.note ? h("div", { class: "note", text: sr.note }) : null) : null,
       sr && sr.status === "skipped" && sr.note ? h("div", { class: "step-subs" }, h("div", { text: sr.note })) : null,
-      judged(i) === "unproven" ? h("div", { class: "step-subs" }, h("div", { text: "unproven: no check confirmed this step" })) : null,
       sr && sr.flaky ? h("div", { class: "step-subs" }, h("div", { text: "passed on retry" })) : null));
   }
   const steps = res.steps || r.steps;
-  const verdicts = ["proven", "unproven"].map((v) => [v, steps.filter((s) => s.verdict === v).length]);
-  const unproven = verdicts[1][1];
   const passed = steps.filter((s) => s.status === "pass").length;
   const failedN = steps.filter((s) => s.status === "fail" || s.status === "error").length;
   const skipped = steps.filter((s) => s.status === "skipped").length + Math.max(0, planned.length - steps.length);
   const tokens = (res.tokens || {}).total_tokens || 0;
-  const exit = r.status === "pass" ? 0 : r.status === "error" ? 2 : 1;
-  const summary = `${passed} passed · ${failedN} failed · ${skipped} skipped · ${(res.duration_s || 0).toFixed(1)}s · ${fmt(tokens)} tokens · exit ${exit}`;
+  const summary = `${passed} passed · ${failedN} failed · ${skipped} skipped · ${(res.duration_s || 0).toFixed(1)}s · ${fmt(tokens)} tokens`;
   const progress = planned.length ? Math.round(100 * Math.min(r.steps.length, planned.length) / planned.length) : 0;
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, iconEl("flask", "icon-tile"),
       h("span", { class: "head-text" }, h("b", { text: r.file }),
-        h("span", { text: `${adapterShort(r.adapter)} · ${m.meta.env_label} · ${m.meta.provider}` })),
-      h("span", { class: "badge " + r.status, text: r.status === "pass" && unproven ? `Passed · ${unproven} unproven` : STATUS_LABEL[r.status] || r.status })),
+        h("span", { text: `${adapterShort(r.adapter)} · ${m.meta.env_label} · ${r.requires_model === false ? "No model needed" : m.meta.provider}` })),
+      h("span", { class: "badge " + r.status, text: STATUS_LABEL[r.status] || r.status })),
     r.status === "running" ? h("div", { class: "progress" }, h("div", { style: { width: progress + "%" } })) : null,
     rows.length ? h("div", { class: "steps" }, rows) : null,
     h("div", { class: "card-foot" },
       (r.notes || []).map((n) => h("div", { class: "line", text: n })),
-      verdicts.some(([, n]) => n) ? h("div", { class: "line", text: "Plain-language steps: " + verdicts.map(([v, n]) => `${n} ${v}`).join(" · ") }) : null,
       done ? h("div", { class: "actions", style: { marginTop: "6px" } },
         h("span", { class: "grow summary", text: r.result ? summary : "" }),
         hasEvidence(r) ? h("button", { class: "btn hov", text: "Evidence", onClick: () => runChip("Show ATES evidence", I("evidence", { key: r.key })) }) : null,
+        r.key && res.failure_capsule?.capsule_id ? workspaceButton("Inspect Capsule", () => inspectRetainedCapsule(r.key)) : null,
         h("button", { class: "btn dark", text: "Run again", onClick: () => runChip(`Re-run ${r.file}`, I("run", { tests: [r.file] })) })) : null));
 }
 
@@ -835,30 +977,37 @@ function renderRoam(m) {
       h("div", { class: "actions" },
         h("span", { class: "grow lbl", text: `${running ? liveFindings : findings.length} findings · ${s.log.length} events · ${fmt(s.tokens)} tokens` }),
         running ? h("button", { class: "btn danger hov", text: "Stop", onClick: () => execute(I("stop")) }) : null,
+        !running && s.evidence_key ? h("button", { class: "btn hov", text: "Evidence", onClick: () => runEvidence(s.evidence_key) }) : null,
         !running ? h("button", { class: "btn hov", text: "Knowledge", onClick: () => runChip(`Show knowledge for ${s.target}`, I("knowledge", { action: "show", target: s.target })) }) : null,
         !running && s.regressions && s.regressions.length ? h("button", { class: "btn dark", text: "Write regression test", onClick: () => { push({ role: "user", kind: "user", text: "Turn finding 1 into a test" }); regressionStub(s.id, 0, s.regressions[0]); } }) : null),
-      !running && s.report ? h("div", { class: "summary", text: s.report + (s.stopped_reason ? ` · ${s.stopped_reason}` : "") }) : null));
+      !running ? h("div", { class: "summary", text: [
+        s.actions_taken == null ? "" : fmt(s.actions_taken) + " actions",
+        s.skipped_actions ? fmt(s.skipped_actions) + " skipped" : "", s.stopped_reason, s.report,
+        !s.actions_taken && s.actions_taken != null ? "No actions ran. Coverage is unverified." : "",
+      ].filter(Boolean).join(" · ") }) : null));
 }
 
 function renderSpec(m) {
   const d = m.draft;
   return h("div", { class: "card" },
     h("div", { class: "card-head tight", icon: "fileDark" },
-      h("span", { style: { flexGrow: 1, fontSize: "14px", fontWeight: 500 }, text: d.file || "draft.test.yaml" }),
-      h("span", { class: "lbl", text: d.adapter ? `YAML · ${d.adapter}` : "YAML" })),
-    h("pre", { class: "yaml", text: d.yaml }),
+      h("span", { class: "head-text" }, h("b", { text: d.name || "Draft test" }),
+        h("span", { text: adapterShort(d.adapter) }))),
+    h("div", { class: "steps" }, (d.steps || []).map((step) => h("div", { class: "step", text: step.text }))),
     h("div", { class: "card-bar" },
-      d.ok ? h("span", { class: "grow", text: d.saved ? `Saved to .argus/${d.file}` : (d.from_finding ? "From a roam finding · refine before committing" : "Review it, then save it to .argus/") })
-        : h("span", { class: "grow bad", text: "Not valid yet: " + (d.error || "unknown error") }),
-      d.ok ? h("button", { class: "btn hov", text: "Dry run", onClick: () => runChip("Dry run it", I("dry_run", { tests: "draft", draft: d.id })) }) : null,
-      d.ok ? h("button", { class: "btn dark", text: d.saved ? "Saved" : "Save to .argus", disabled: d.saved, onClick: () => runChip("Save it to .argus", I("save_test", { draft: d.id })) }) : null));
+      d.ok ? h("span", { class: "grow", text: d.saved ? "Saved to Tests" : (d.from_finding ? "Confirm the expected behavior before saving." : "Review the target and expected results before saving.") })
+        : h("span", { class: "grow bad", text: d.error || "The draft could not be validated." }),
+      d.ok ? h("button", { class: "btn dark", text: d.saved ? "Open test" : "Review draft",
+        onClick: () => (d.saved ? openTestEditor(d.file) : openTestEditor("", d.id)) }) : null));
 }
 
 function renderProviders(m) {
   const s = m.status;
   let lead;
   if (s.ok) {
-    lead = `${s.detail}. ` + (s.vision === false ? "This model can't see screenshots, so Argus will use the accessibility tree only." : "Vision supported: screenshots + accessibility tree.");
+    lead = s.vision == null ? s.detail : s.detail + ". " + (s.vision === false
+      ? "This model can't see screenshots, so Argus will use the accessibility tree only."
+      : "Vision supported: screenshots + accessibility tree.");
   } else {
     lead = `I couldn't use ${s.provider} · ${s.model}: ${s.detail}`;
   }
@@ -885,7 +1034,13 @@ function renderWatch(m) {
 
 function renderFollowups() {
   const box = $("followups");
-  box.replaceChildren(...(state.conv.followups || []).map((f) => h("button", { class: "btn hov", text: f.label, onClick: () => followup(f) })));
+  const choices = state.conv.followups || [];
+  const review = choices.find(f => f.review);
+  box.classList.toggle("action-review", !!review);
+  box.replaceChildren(...(review ? [h("div", { class: "review-detail" },
+    h("strong", { text: "Confirm action" }), h("small", { text: review.detail || review.label }))] : []),
+    ...choices.map(f => h("button", { class: "btn hov" + (f.review ? " workspace-primary" : ""), text: f.label,
+      onClick: () => { if (state.conv.followups === choices) followup(f); } })));
 }
 function followup(f) {
   if (f.prefill) return prefill(f.prefill);
@@ -896,6 +1051,7 @@ function followup(f) {
 function prefill(text) {
   const input = $("input");
   input.value = text;
+  resizeComposer();
   input.focus();
   input.setSelectionRange(text.length, text.length);
 }
@@ -922,6 +1078,8 @@ async function refreshInfo() {
 function renderInfo() {
   const info = state.info;
   if (!info) return;
+  $("app").classList.toggle("launch-screen", !!info.project_required);
+  if (!info.project_required) renderIdlePanel(info);
   $("project-name").textContent = info.project_name;
   $("project-name").title = info.project;
   $("project-meta").textContent = `${fmt(info.tokens.total_tokens)} tokens · Argus v${info.version}`;
@@ -937,27 +1095,27 @@ function renderInfo() {
 }
 
 async function refreshTests() {
-  try { state.tests = await api().list_tests(); } catch (e) { state.tests = []; }
+  try { state.tests = state.info?.project_required ? [] : await api().list_tests(); }
+  catch (e) { state.tests = []; }
   const list = $("test-list");
+  if (state.conv && !state.conv.msgs.length) renderThread();
   if (!state.tests.length) {
-    list.replaceChildren(h("div", { class: "side-empty", text: state.info && state.info.project_required ? "Open a project folder to see its tests." : (state.info && state.info.initialized ? "No .test.yaml files yet." : "No .argus/ here yet. Ask Argus to set up this project.") }));
+    list.replaceChildren(h("div", { class: "side-empty", text: state.info && state.info.project_required ?
+      "Open a project folder to see its tests." : "No saved tests yet." }));
     return;
   }
   const color = { pass: "var(--pass)", fail: "var(--fail)", error: "var(--error)" };
   list.replaceChildren(...state.tests.map((t) => h("button", {
-    class: "test-item hov", title: t.error ? t.error : `${t.name} · ${t.steps} steps · ${adapterShort(t.adapter)} — click to run`,
-    onClick: () => runChip(`Run ${t.file}`, I("run", { tests: [t.file] })) },
-    iconEl("file"), h("span", { class: "name", text: t.file }),
+    class: "test-item hov", title: t.error ? t.error : `${t.name} · ${t.steps} steps · ${adapterShort(t.adapter)}`,
+    onClick: () => openTestEditor(t.file) },
+    iconEl("file"), h("span", { class: "name", text: t.name }),
     h("span", { class: "dot", style: { background: t.error ? "var(--error)" : (color[t.last] || "var(--ink-7)") } }))));
 }
 
 function renderRecents() {
   const list = $("recents");
-  const convs = [state.conv, ...state.conversations.filter((c) => c.id !== state.conv.id)]
-    .filter((c) => c.msgs.length || c === state.conv).slice(0, 12);
-  const items = convs.filter((c) => c.title).map((c) => h("button", {
-    class: "recent hov" + (c.id === state.conv.id ? " current" : ""), text: c.title, title: c.title,
-    onClick: () => openConversation(c.id) }));
+  const items = allConversations().filter((c) => c.title && (c.msgs.length || c === state.conv))
+    .slice(0, 12).map(recentChatRow);
   list.replaceChildren(...(items.length ? items : [h("div", { class: "side-empty", text: "Your conversations appear here." })]));
 }
 
@@ -988,8 +1146,9 @@ function stash() {
 // Only the newest MAX_CONVERSATIONS are saved (and 12 shown), so keep memory and polling
 // bounded too. A conversation that still owns an active job or watch stays until it ends.
 const MAX_CONVERSATIONS = 30;
-const busyConversation = (c) => c === state.conv || (convPending.get(c) || 0) > 0 ||
+const chatInFlight = (c) => (convPending.get(c) || 0) > 0 ||
   c.msgs.some((m) => isActiveCard(m) || m.kind === "thinking" || (m.kind === "watch" && m.watch && m.watch.running));
+const busyConversation = (c) => c === state.conv || chatInFlight(c);
 // The saved set: newest first, capped at MAX_CONVERSATIONS idle chats, plus every
 // conversation that still owns an active job, watch or pending reply (however many) so a
 // reload can reconnect its card. Busy ones are flagged so the store keeps them beyond the cap.
@@ -1021,30 +1180,38 @@ function scheduleSave() {
   state.saveTimer = setTimeout(() => flushConversations(), 400);
 }
 
-function flushConversations() {
+function flushConversations(edit = null) {
   clearTimeout(state.saveTimer);
-  const c = state.conv;
-  if (c && c.msgs.length) state.conversations = [c, ...state.conversations.filter((x) => x.id !== c.id)];
-  boundConversations();
-  const clean = JSON.parse(JSON.stringify(persistedConversations().map((conv) => Object.assign({}, conv, {
-    msgs: conv.msgs.filter((m) => m.kind !== "thinking"), busy: busyConversation(conv),
-  }))));
+  // Take each snapshot when its turn arrives. A poll can request another save
+  // while a deletion is being written, and must see the committed change.
   const save = state.saveChain.then(async () => {
     try {
-      const r = await api().save_conversations(clean);
+      const c = state.conv;
+      if (c && c.msgs.length) state.conversations = [c, ...state.conversations.filter((x) => x.id !== c.id)];
+      boundConversations();
+      const saved = persistedConversations();
+      if (edit && !edit.ready(saved)) return { ok: false, error: "The chat list changed. Review it and try again." };
+      const clean = JSON.parse(JSON.stringify(saved.filter((conv) => !edit?.remove?.has(conv)).map((conv) => ({
+        ...conv, title: edit?.rename === conv ? edit.title : conv.title,
+        msgs: conv.msgs.filter((m) => m.kind !== "thinking"), busy: busyConversation(conv),
+      }))));
+      if (edit?.branch) clean.unshift(edit.branch);
+      const r = await api().save_conversations(clean, !!edit?.remove);
       if (!r || r.ok !== true) throw new Error("Save not confirmed");
       state.saveError = false;
-      return { ok: true };
     } catch (e) {
+      if (edit) return { ok: false, error: "Could not save chat changes. Check your user-data folder permissions and try again." };
       if (!state.saveError) {
         state.saveError = true;
         sayIn(state.conv, "Could not save this conversation. Check your user-data folder permissions before closing Argus.", { error: true });
       }
       return { ok: false };
     }
+    if (edit) applyChatEdit(edit);
+    else renderRecents();
+    return { ok: true };
   });
   state.saveChain = save;
-  renderRecents();
   return save;
 }
 
@@ -1076,7 +1243,20 @@ async function flushConversationsForClose() {
     return result;
   } catch (e) { return { ok: false }; }
 }
+const composerDrafts = new WeakMap();
+let composerOwner = null;
+function resizeComposer() {
+  const input = $("input");
+  input.style.height = "auto";
+  input.style.height = Math.min(144, input.scrollHeight) + "px";
+}
 function renderAll() {
+  if (composerOwner !== state.conv) {
+    if (composerOwner) composerDrafts.set(composerOwner, $("input").value);
+    composerOwner = state.conv;
+    $("input").value = composerDrafts.get(composerOwner) || "";
+    resizeComposer();
+  }
   renderThread();
   renderFollowups();
   renderRecents();
@@ -1111,16 +1291,17 @@ function menuItem(label, hint, fn, extra) {
 
 function buildMenu(name) {
   const info = state.info || {};
-  const target = info.last_target;
   let items = [];
   if (name === "tools") {
     items = [
       menuItem("Run all tests", "/run", () => runChip("Run all tests", I("run", { tests: "all" }))),
       menuItem("Dry run", "/dry-run", () => runChip("Dry run all", I("dry_run", { tests: "all" }))),
       menuItem("Watch for changes", "/watch", () => runChip("Watch for changes", I("watch", { action: "start" }))),
-      menuItem("Free roam", "/roam", () => target ? runChip(`Roam ${target} for 5 minutes`, I("roam", { target, minutes: 5 })) : prefill("/roam ")),
-      menuItem("Write a test", "plain English", () => prefill("Write a test for ")),
-      menuItem("Knowledge graph", "/knowledge", () => runChip("Show knowledge", I("knowledge", { action: "show" }))),
+      menuItem("Explore a target", "", openRoamForm),
+      menuItem("New test", "", () => openTestEditor()),
+      menuItem("Draft a test", "", openDraftForm),
+      menuItem("Knowledge map", "", () => openKnowledgeTree()),
+      menuItem("Knowledge summary", "/knowledge", () => runChip("Show knowledge", I("knowledge", { action: "show" }))),
       menuItem("ATES evidence", "/evidence", () => runChip("Show ATES evidence", I("evidence"))),
       menuItem("Run history", "/report", () => runChip("Run history", I("report"))),
       menuItem("Token usage", "/tokens", () => runChip("Token usage", I("tokens"))),
@@ -1139,34 +1320,50 @@ function buildMenu(name) {
       const r = await api().set_environment(e, c);
       if (r.ok) { state.info = r; renderInfo(); } else sayIn(state.conv, r.error, { error: true });
     }, { desc, radio: true, current: env === e && (e === "local" || cap === c) }));
+    items.push(menuItem("Capsule setup", "", () => openSettings("capsules")));
   } else if (name === "model") {
     items = (info.providers || []).map((p) => menuItem(`${p.type} · ${p.model}`, "", () => {
       if (!p.current) return switchProvider(p.type);
     }, { desc: p.note, radio: true, current: p.current }));
-    if (!items.length) items = [h("div", { class: "side-empty", text: "No providers configured. Run /init first." })];
+    items.push(menuItem("Manage Ollama models", "", () => openOllamaLibrary()));
+    items.push(menuItem("Model settings", "", () => openSettings("model")));
   }
   $(name + "-menu").replaceChildren(...items);
 }
 
 /* ------------------------------------------------------------------ boot --- */
 function wire() {
+  $("input").addEventListener("input", resizeComposer);
+  $("input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $("composer").requestSubmit();
+    }
+  });
   $("composer").addEventListener("submit", (e) => {
     e.preventDefault();
     const input = $("input");
     const text = input.value;
+    if (state.conv.msgs.some(m => m.kind === "thinking")) return;
     input.value = "";
+    resizeComposer();
+    input.focus();
     sendText(text);
   });
   $("new-chat").addEventListener("click", newChat);
+  $("workspace-home").addEventListener("click", newChat);
   $("open-project").addEventListener("click", openProject);
+  $("settings-btn").addEventListener("click", () => openSettings());
+  $("workspace-close").addEventListener("click", closeWorkspace);
+  $("workspace-dialog").addEventListener("cancel", (event) => { event.preventDefault(); closeWorkspace(); });
   $("help-btn").addEventListener("click", () => runChip("What can Argus do?", I("help")));
   for (const b of document.querySelectorAll("[data-nav]")) {
     b.addEventListener("click", () => {
       const nav = b.dataset.nav;
-      const target = state.info && state.info.last_target;
-      if (nav === "tests") runChip("Dry run all", I("dry_run", { tests: "all" }));
-      else if (nav === "roam") target ? runChip(`Roam ${target} for 5 minutes`, I("roam", { target, minutes: 5 })) : prefill("/roam ");
-      else if (nav === "knowledge") runChip("Show knowledge", I("knowledge", { action: "show" }));
+      if (nav === "tests") openTestLibrary();
+      else if (nav === "roam") openRoamForm();
+      else if (nav === "history") openRunHistory();
+      else if (nav === "knowledge") openKnowledgeTree();
       else if (nav === "evidence") runChip("Show ATES evidence", I("evidence"));
     });
   }
@@ -1175,6 +1372,11 @@ function wire() {
   $("model-btn").addEventListener("click", () => toggleMenu("model"));
   $("scrim").addEventListener("click", closeMenu);
   document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+      e.preventDefault();
+      openSettings();
+      return;
+    }
     if (!state.menu) return;
     const name = state.menu;
     if (e.key === "Escape") { closeMenu(); $(name + "-btn").focus(); return; }
@@ -1188,6 +1390,7 @@ function wire() {
     items[(next + items.length) % items.length].focus();
   });
   $("memory-btn").addEventListener("click", async () => {
+    if (state.info?.memory_enabled === false) return openSettings("knowledge");
     try {
       const r = await api().set_memory(!(state.info && state.info.memory));
       state.info = r; renderInfo();
@@ -1207,6 +1410,9 @@ function wire() {
     poll();
   });
   window.addEventListener("argusclosesavefailed", resumeAfterCloseFailure);
+  window.addEventListener("arguscapsulebusy", () => {
+    sayIn(state.conv, "A Capsule operation is still running. Wait for it to finish before closing Argus.");
+  });
 }
 
 async function openProject() {
@@ -1216,9 +1422,15 @@ async function openProject() {
   button.disabled = true;
   try {
     const result = await api().open_project();
-    if (!result.ok) sayIn(state.conv, result.error, { error: true });
-  } catch (e) { sayIn(state.conv, "Could not open the folder chooser. Try reopening the desktop app.", { error: true }); }
+    if (!result.ok) showProjectError(result.error);
+  } catch (e) { showProjectError("Could not open the folder chooser. Try reopening the desktop app."); }
   finally { button.disabled = false; state.projectOpening = false; }
+}
+
+function showProjectError(text) {
+  const status = document.querySelector(".welcome [role=status]");
+  if (status) workspaceStatus(status, text, "error");
+  else sayIn(state.conv, text, { error: true });
 }
 
 function markUnconfirmed(m) {

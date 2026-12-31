@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
-from argus.engine.verdicts import UNPROVEN, count_verdicts, describe_verdicts, pass_warning
+from argus._path_safety import FILE_ATTRIBUTE_REPARSE_POINT, is_redirected_path, is_redirected_stat
 
 STATUSES = ("pass", "fail", "error", "running", "skipped")
 _storage_order_lock = threading.Lock()
@@ -36,7 +36,7 @@ _HISTORY_NAME = re.compile(r"(\d{8}-\d{6})-(\d{20})-[0-9a-f]{32}-(.*)\.json")
 
 
 _ORDER_FILE = ".storage-order"
-_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+_FILE_ATTRIBUTE_REPARSE_POINT = FILE_ATTRIBUTE_REPARSE_POINT
 
 
 _LOCK_WAIT_S = 30.0
@@ -100,8 +100,8 @@ def reserve_storage_order(project_dir: Path, keep: Optional[int] = None) -> int:
     """
     runs_root = _runs_root(project_dir)
     path = runs_root / _ORDER_FILE
-    if path.is_symlink():
-        raise OSError(f"run order counter cannot be a symlink: {path}")
+    if is_redirected_path(path):
+        raise OSError(f"run order counter cannot be a symlink or reparse point: {path}")
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with _storage_order_lock, open(os.open(path, flags, 0o600), "r+b") as stream:
         _require_private_counter(stream, path)
@@ -169,9 +169,11 @@ def _runs_root(project_dir: Path) -> Path:
     # symlink/junction redirects .argus outside the project, fail without first
     # creating a runs directory through that redirect.
     argus_dir = project_root / ".argus"
-    if argus_dir.is_symlink():
-        raise OSError(f".argus cannot be a symlink: {argus_dir}")
+    if is_redirected_path(argus_dir):
+        raise OSError(f".argus cannot be a symlink or reparse point: {argus_dir}")
     argus_dir.mkdir(exist_ok=True)
+    if is_redirected_stat(argus_dir.lstat()):
+        raise OSError(f".argus cannot be a symlink or reparse point: {argus_dir}")
     resolved_argus = argus_dir.resolve(strict=True)
     try:
         resolved_argus.relative_to(project_root)
@@ -179,9 +181,11 @@ def _runs_root(project_dir: Path) -> Path:
         raise OSError(f".argus escapes the project root: {argus_dir}") from exc
 
     runs_dir = resolved_argus / "runs"
-    if runs_dir.is_symlink():
-        raise OSError(f".argus/runs cannot be a symlink: {runs_dir}")
+    if is_redirected_path(runs_dir):
+        raise OSError(f".argus/runs cannot be a symlink or reparse point: {runs_dir}")
     runs_dir.mkdir(exist_ok=True)
+    if is_redirected_stat(runs_dir.lstat()):
+        raise OSError(f".argus/runs cannot be a symlink or reparse point: {runs_dir}")
     resolved = runs_dir.resolve(strict=True)
     try:
         resolved.relative_to(resolved_argus)
@@ -207,9 +211,6 @@ class StepResult:
     note: Optional[str] = None
     flaky: bool = False
     screenshot_path: Optional[str] = None
-    # How a sentence was confirmed (argus.engine.verdicts); None for checks and for
-    # sentences that never ran.
-    verdict: Optional[str] = None
 
 
 @dataclass
@@ -232,8 +233,6 @@ class RunResult:
     transfer_error: Optional[str] = None
     failure_capsule: Optional[dict] = None
     failure_capsule_error: Optional[dict] = None
-    verdict_policy: Optional[str] = None
-    verdict_policy_chosen: bool = False
 
     def __post_init__(self):
         # Storage identity is private: it is not an ATES/Capsule identifier or
@@ -277,19 +276,6 @@ class RunResult:
         return sum(1 for s in self.steps if s.status == "skipped")
 
     @property
-    def verdicts(self) -> dict:
-        return count_verdicts(vars(step) for step in self.steps)
-
-    @property
-    def unproven(self) -> int:
-        return self.verdicts.get(UNPROVEN, 0)
-
-    @property
-    def pass_warning(self) -> str:
-        """What to say beside a pass that rests partly on the model's word."""
-        return pass_warning(self.verdicts, self.verdict_policy_chosen) if self.status == "pass" else ""
-
-    @property
     def exit_code(self) -> int:
         if self.status == "pass":
             return 0
@@ -304,16 +290,7 @@ class RunResult:
         )
 
     def to_dict(self) -> dict:
-        data = asdict(self)
-        # Verdict fields appear only where there is something to say, so every other
-        # saved result keeps the shape it always had.
-        for item in (data, *data["steps"]):
-            for key in ("verdict", "verdict_policy"):
-                if item.get(key, "") is None:
-                    del item[key]
-        if not data["verdict_policy_chosen"]:
-            del data["verdict_policy_chosen"]
-        return data
+        return asdict(self)
 
     def run_dir(self, project_dir: Path) -> Path:
         with self._storage_lock:
@@ -321,8 +298,8 @@ class RunResult:
             owned = self._owned_run_dirs.get(runs_root)
             if owned is not None:
                 candidate, identity = owned
-                if candidate.is_symlink():
-                    raise OSError(f"run directory cannot be a symlink: {candidate}")
+                if is_redirected_path(candidate):
+                    raise OSError(f"run directory cannot be a symlink or reparse point: {candidate}")
                 st = candidate.stat()
                 if (st.st_dev, st.st_ino) != identity or not candidate.is_dir():
                     raise OSError("run directory ownership changed")
@@ -341,7 +318,7 @@ class RunResult:
             for _ in range(10):
                 candidate = runs_root / f"{stamp}-{self._storage_order:020d}-{self._storage_id}-{safe}"
                 flat = runs_root / f"{candidate.name}.json"
-                if flat.exists() or flat.is_symlink():
+                if flat.exists() or is_redirected_path(flat):
                     self._storage_id = uuid.uuid4().hex
                     continue
                 try:
@@ -349,8 +326,8 @@ class RunResult:
                 except FileExistsError:
                     self._storage_id = uuid.uuid4().hex
                     continue
-                if candidate.is_symlink():
-                    raise OSError(f"run directory cannot be a symlink: {candidate}")
+                if is_redirected_path(candidate):
+                    raise OSError(f"run directory cannot be a symlink or reparse point: {candidate}")
                 resolved = candidate.resolve(strict=True)
                 try:
                     resolved.relative_to(runs_root)
@@ -367,9 +344,13 @@ class RunResult:
                 raise UnreservedRunError(
                     f"Not added to run history: its place could not be reserved ({self._unreserved}).")
             run_dir = self.run_dir(project_dir)
-            data = json.dumps(self.to_dict(), indent=2)
-            (run_dir / "result.json").write_text(data, encoding="utf-8")
+            document = self.to_dict()
+            (run_dir / "result.json").write_text(json.dumps(document, indent=2), encoding="utf-8")
             write_report(self, run_dir)
+            # History can locate the canonical evidence after a restart without changing
+            # the public result document or treating the flat index as evidence.
+            if getattr(self, "ates_run_id", None):
+                document["ates_run_id"] = str(self.ates_run_id)
             flat = run_dir.parent / f"{run_dir.name}.json"
             identity = self._owned_history_files.get(flat)
             # Reserve history exclusively on the first save. Re-saving may
@@ -382,7 +363,7 @@ class RunResult:
                 self._owned_history_files[flat] = current
                 stream.seek(0)
                 stream.truncate()
-                stream.write(data)
+                stream.write(json.dumps(document, indent=2))
             return run_dir / "result.json"
 
 
@@ -404,8 +385,6 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
         f"- **Staged files:** {len(result.staged_files)}",
         f"- **Collected artifacts:** {len(result.artifacts)}",
     ]
-    if result.verdicts:
-        lines.append(f"- **Plain-language steps:** {describe_verdicts(result.verdicts)}")
     if result.failure_capsule:
         lines += [
             f"- **Failure Capsule:** `{result.failure_capsule.get('failure_id', 'retained')}`",
@@ -419,8 +398,6 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
             f"- **Recovery VM:** `{result.failure_capsule_error.get('vm_name', 'unknown')}`",
             f"- **Recovery storage:** `{result.failure_capsule_error.get('root_dir', 'unknown')}`",
         ]
-    if result.pass_warning:
-        lines += ["", f"> {result.pass_warning}"]
     lines += [
         "",
         "| # | Step | Kind | Status | Duration |",
@@ -430,8 +407,7 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
         status_icon = {"pass": "✅", "fail": "❌", "error": "💥", "skipped": "⏭"}.get(sr.status, sr.status)
         lines.append(
             f"| {sr.index + 1} | {sr.text[:60]} | {sr.kind} "
-            f"| {status_icon} {sr.status}{f' ({sr.verdict})' if sr.verdict else ''} "
-            f"| {sr.duration_s:.1f}s |"
+            f"| {status_icon} {sr.status} | {sr.duration_s:.1f}s |"
         )
     lines.append("")
 
@@ -491,8 +467,6 @@ def write_report(result: RunResult, run_dir: Path) -> Path:
         lines += [f"### Step {sr.index + 1}: {sr.text}", ""]
         lines.append(f"**Status:** {status_icon} `{sr.status}`  ")
         lines.append(f"**Kind:** {sr.kind}  ")
-        if sr.verdict:
-            lines.append(f"**Confirmed:** {sr.verdict}  ")
         lines.append(f"**Duration:** {sr.duration_s:.1f}s")
         if sr.expected:
             lines.append(f"  \n**Expected:** {sr.expected}")

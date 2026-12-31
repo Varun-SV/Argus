@@ -12,7 +12,7 @@ from typing import List, Optional
 
 import requests
 
-from argus.providers.base import LLMProvider, LLMResponse, ProviderError
+from argus.providers.base import LLMProvider, LLMResponse, ProviderError, ProviderHTTPError
 from argus.tokens import TokenTracker, Usage
 
 _API_URL = "https://api.anthropic.com/v1/messages"
@@ -79,7 +79,7 @@ class AnthropicProvider(LLMProvider):
         except requests.RequestException as exc:
             raise ProviderError(f"Anthropic request failed: {exc}") from exc
         if resp.status_code != 200:
-            raise ProviderError(f"Anthropic API error {resp.status_code}: {resp.text[:300]}")
+            raise ProviderHTTPError(resp.status_code)
 
         data = resp.json()
         usage_raw = data.get("usage") or {}

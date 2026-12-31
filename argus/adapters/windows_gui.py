@@ -19,6 +19,7 @@ install the extra on Windows:  ``pip install argus-app-testing[windows]``.
 from __future__ import annotations
 
 import shlex
+from pathlib import Path
 import subprocess
 import sys
 import time
@@ -28,6 +29,155 @@ from argus.adapters.base import Adapter, AdapterError, Observation, UIElement
 
 _MAX_ELEMENTS = 250
 _MAX_DEPTH = 12
+_SYSTEM_OVERLAY_CLASSES = frozenset(
+    {"UAC_InputIndicatorOverlayWnd", "UAC Input Indicator"}
+)
+
+
+def _extract_hwnd(window) -> Optional[int]:
+    try:
+        raw = getattr(window, "handle", None)
+    except Exception:
+        return None
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        hwnd = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return hwnd if hwnd > 0 else None
+
+
+def _win32_window_info(hwnd: Optional[int]) -> tuple[bool, str, str]:
+    """Read (win32_verified, class_name, title) via USER32 without UIA COM."""
+    if sys.platform != "win32" or not hwnd:
+        return False, "", ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        if getattr(user32.IsWindow, "argtypes", None) is None:
+            user32.IsWindow.argtypes = [wintypes.HWND]
+            user32.IsWindow.restype = wintypes.BOOL
+        if getattr(user32.GetClassNameW, "argtypes", None) is None:
+            user32.GetClassNameW.argtypes = [
+                wintypes.HWND,
+                wintypes.LPWSTR,
+                ctypes.c_int,
+            ]
+            user32.GetClassNameW.restype = ctypes.c_int
+        if getattr(user32.GetWindowTextW, "argtypes", None) is None:
+            user32.GetWindowTextW.argtypes = [
+                wintypes.HWND,
+                wintypes.LPWSTR,
+                ctypes.c_int,
+            ]
+            user32.GetWindowTextW.restype = ctypes.c_int
+
+        if not user32.IsWindow(hwnd):
+            return False, "", ""
+        cls_buf = ctypes.create_unicode_buffer(256)
+        cls_len = user32.GetClassNameW(hwnd, cls_buf, len(cls_buf))
+        class_name = cls_buf.value[:cls_len] if cls_len > 0 else ""
+
+        title_buf = ctypes.create_unicode_buffer(512)
+        title_len = user32.GetWindowTextW(hwnd, title_buf, len(title_buf))
+        title = title_buf.value[:title_len] if title_len > 0 else ""
+        return bool(class_name), class_name, title
+    except Exception:
+        return False, "", ""
+
+
+def _inspect_window(window) -> tuple[str, str, str, bool, bool, bool]:
+    """Return (class_name, control_type, title, is_overlay, uia_error, win32_verified)."""
+    win32_verified, win32_class, win32_title = _win32_window_info(_extract_hwnd(window))
+
+    uia_error = False
+    try:
+        info = getattr(window, "element_info", None)
+    except Exception:
+        info = None
+        uia_error = True
+    try:
+        uia_class = str(getattr(info, "class_name", "") or "")
+    except Exception:
+        uia_class = ""
+        uia_error = True
+    try:
+        control_type = str(getattr(info, "control_type", "") or "")
+    except Exception:
+        control_type = ""
+        uia_error = True
+    try:
+        uia_title = str(window.window_text() or "")
+    except Exception:
+        try:
+            uia_title = str(getattr(info, "name", "") or "")
+        except Exception:
+            uia_title = ""
+
+    class_name = uia_class or win32_class
+    title = uia_title or win32_title
+    is_overlay = _is_overlay_info(uia_class, control_type, uia_title) or (
+        win32_verified
+        and (
+            _is_overlay_info(win32_class, control_type or "Pane", win32_title)
+            if win32_class.startswith("UAC")
+            else _is_overlay_info(win32_class, control_type, win32_title)
+        )
+    )
+    return class_name, control_type, title, is_overlay, uia_error, win32_verified
+
+
+def _window_info(window) -> tuple[str, str, str]:
+    """Return (class_name, control_type, title) safely for a UIA wrapper/spec."""
+    class_name, control_type, title, _ov, _err, _w32 = _inspect_window(window)
+    return class_name, control_type, title
+
+
+def _is_overlay_info(class_name: str, control_type: str, title: str) -> bool:
+    if class_name in _SYSTEM_OVERLAY_CLASSES:
+        return True
+    if control_type == "Pane" and not title.strip() and class_name.startswith("UAC"):
+        return True
+    return False
+
+
+def _is_system_overlay_window(window) -> bool:
+    """Return whether *window* is a Windows-injected UAC overlay Pane."""
+    return _inspect_window(window)[3]
+
+
+def _classify_window(window) -> tuple[bool, tuple[int, int, int]]:
+    """Return (blocked, priority) from a single inspection pass.
+
+    Blocks confirmed overlays and unverified wrappers whose UIA properties
+    raised errors without a real Win32 HWND proving a non-overlay class.
+    """
+    _cls, control_type, title, is_overlay, uia_error, win32_verified = _inspect_window(
+        window
+    )
+    blocked = is_overlay or (uia_error and not win32_verified)
+    not_overlay = 0 if blocked else 1
+    is_window = 1 if control_type == "Window" else (0 if control_type == "Pane" else 1)
+    has_title = 1 if title.strip() else 0
+    return blocked, (not_overlay, is_window, has_title)
+
+
+def _is_blocked_window(window) -> bool:
+    return _classify_window(window)[0]
+
+
+def _window_priority(window) -> tuple[int, int, int]:
+    """Higher tuple is preferred when choosing a target top-level window."""
+    class_name, control_type, title, is_overlay, _err, _w32 = _inspect_window(window)
+    not_overlay = (
+        0 if (is_overlay or _is_overlay_info(class_name, control_type, title)) else 1
+    )
+    is_window = 1 if control_type == "Window" else (0 if control_type == "Pane" else 1)
+    has_title = 1 if title.strip() else 0
+    return (not_overlay, is_window, has_title)
 
 
 def _require_pywinauto():
@@ -46,6 +196,12 @@ def _windows_launch_args(target: str, *, literal: bool = False) -> List[str]:
     """Return Windows subprocess argv without reparsing a staged literal path."""
     if literal:
         return [str(target)]
+    # File pickers and pasted Explorer paths may contain spaces without quotes.
+    # Test the entire path before treating any whitespace as an argv separator.
+    if str(target).strip() and Path(str(target)).is_file():
+        return [str(target)]
+    if not str(target).strip():
+        raise AdapterError("Windows launch target cannot be empty")
     if sys.platform == "win32":
         # shlex in non-POSIX mode retains surrounding quotes. Passing those
         # tokens to Popen quotes them a second time, so a spaced executable
@@ -77,6 +233,7 @@ class WindowsGUIAdapter(Adapter):
         self._app = None  # pywinauto Application
         self._proc: Optional[subprocess.Popen] = None
         self._elements: List = []  # wrapper objects, index == element_id
+        self._attached_handle: Optional[int] = None
 
     def capabilities(self) -> dict:
         return {
@@ -175,7 +332,14 @@ class WindowsGUIAdapter(Adapter):
             try:
                 desktop = Desktop(backend="uia")
                 stem = exe_name.replace(".exe", "")
+                prioritized_windows = []
                 for win in desktop.windows():
+                    blocked, prio = _classify_window(win)
+                    if blocked or prio[0] == 0:
+                        continue
+                    prioritized_windows.append((prio, win))
+                prioritized_windows.sort(key=lambda item: item[0], reverse=True)
+                for _prio, win in prioritized_windows:
                     try:
                         pid = win.process_id()
                         if pid in ([self._proc.pid] if self._proc else []):
@@ -211,15 +375,57 @@ class WindowsGUIAdapter(Adapter):
         self._app = None
         self._proc = None
         self._elements = []
+        self._attached_handle = None
 
     # ---- observation ------------------------------------------------------
 
     def _top_window(self):
         if self._app is None:
             raise AdapterError("no application attached — call launch() first")
+
+        attached_handle = getattr(self, "_attached_handle", None)
+        if attached_handle is not None and hasattr(self._app, "window"):
+            win = self._app.window(handle=int(attached_handle))
+            wrapped = win.wait("exists", timeout=5)
+            selected = wrapped if wrapped is not None else win
+            if _is_blocked_window(selected):
+                raise AdapterError("refusing Windows system overlay window")
+            return selected
+
+        if hasattr(self._app, "windows"):
+            raw_windows = list(self._app.windows())
+            if raw_windows:
+                ranked = []
+                for w in raw_windows:
+                    blocked, prio = _classify_window(w)
+                    if blocked or prio[0] == 0:
+                        continue
+                    ranked.append((prio, w))
+                ranked.sort(key=lambda item: item[0], reverse=True)
+                for _prio, best in ranked:
+                    best_handle = getattr(best, "handle", None)
+                    if best_handle is not None and hasattr(self._app, "window"):
+                        win = self._app.window(handle=int(best_handle))
+                        wrapped = win.wait("exists", timeout=5)
+                        selected = wrapped if wrapped is not None else win
+                    elif hasattr(best, "wait"):
+                        wrapped = best.wait("exists", timeout=5)
+                        selected = wrapped if wrapped is not None else best
+                    else:
+                        selected = best
+                    if _is_blocked_window(selected) or _is_blocked_window(best):
+                        continue
+                    return selected
+                raise AdapterError(
+                    "target process only exposes Windows system overlay windows"
+                )
+
         win = self._app.top_window()
-        win.wait("exists", timeout=5)
-        return win
+        wrapped = win.wait("exists", timeout=5)
+        selected = wrapped if wrapped is not None else win
+        if _is_blocked_window(selected):
+            raise AdapterError("target process only exposes Windows system overlay windows")
+        return selected
 
     def observe(self, include_screenshot: bool = True) -> Observation:
         if self._proc is not None and self._proc.poll() is not None:
@@ -295,6 +501,8 @@ class WindowsGUIAdapter(Adapter):
         try:
             titles = []
             for w in self._app.windows():
+                if _is_blocked_window(w):
+                    continue
                 text = w.window_text()
                 if text and text != main_title:
                     titles.append(text)

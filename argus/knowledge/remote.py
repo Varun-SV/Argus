@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 from argus.adapters.base import Observation
 from argus.knowledge.base import KnowledgeContext, KnowledgeStore, PastBug, SimilarState
 from argus.knowledge.storage import KnowledgeFileError
-from argus.knowledge.embeddings import EmbeddingGenerator
+from argus.knowledge.embeddings import EmbeddingGenerator, target_collections, vector_collection
 from argus.knowledge.fingerprint import fingerprint, semantic_description, summarize_action, target_key
 
 
@@ -27,11 +27,12 @@ class RemoteKnowledgeStore(KnowledgeStore):
         persist_dir: Path,
         vector_url: str,
         embedding_model: str = "all-MiniLM-L6-v2",
+        embedder: Optional[EmbeddingGenerator] = None,
     ) -> None:
         self._dir = persist_dir
         self._dir.mkdir(parents=True, exist_ok=True)
         self._vector_url = vector_url
-        self._embedder = EmbeddingGenerator(embedding_model)
+        self._embedder = embedder or EmbeddingGenerator(embedding_model)
         self._qdrant = None
         self._qdrant_ok: Optional[bool] = None
         self._graphs: Dict[str, Any] = {}
@@ -137,7 +138,7 @@ class RemoteKnowledgeStore(KnowledgeStore):
 
         embed = self._embedder.embed(desc)
         if embed is not None:
-            col_name = f"{target_key(target)}_states"
+            col_name = vector_collection(self._embedder, target_key(target), "states", len(embed))
             if self._ensure_collection(col_name, len(embed)):
                 try:
                     from qdrant_client.models import PointStruct
@@ -201,7 +202,7 @@ class RemoteKnowledgeStore(KnowledgeStore):
 
         embed = self._embedder.embed(text)
         if embed is not None:
-            col_name = f"{target_key(target)}_bugs"
+            col_name = vector_collection(self._embedder, target_key(target), "bugs", len(embed))
             if self._ensure_collection(col_name, len(embed)):
                 try:
                     from qdrant_client.models import PointStruct
@@ -258,7 +259,7 @@ class RemoteKnowledgeStore(KnowledgeStore):
         client = self._client()
 
         if embed is not None and client is not None:
-            col_name = f"{target_key(target)}_states"
+            col_name = vector_collection(self._embedder, target_key(target), "states", len(embed))
             try:
                 results = client.search(
                     collection_name=col_name,
@@ -287,7 +288,7 @@ class RemoteKnowledgeStore(KnowledgeStore):
             except Exception:
                 pass
 
-            bug_col = f"{target_key(target)}_bugs"
+            bug_col = vector_collection(self._embedder, target_key(target), "bugs", len(embed))
             try:
                 results = client.search(
                     collection_name=bug_col,
@@ -359,7 +360,7 @@ class RemoteKnowledgeStore(KnowledgeStore):
             return False
         key = target_key(target)
         names = {c.name for c in client.get_collections().collections}
-        return any(f"{key}_{suffix}" in names for suffix in ("states", "bugs"))
+        return bool(target_collections(key, names))
 
     def clear_target(self, target: str) -> None:
         # Verify remote authority before mutating either local or remote state.
@@ -371,8 +372,10 @@ class RemoteKnowledgeStore(KnowledgeStore):
                                "Check the vector service and retry.")
         key = target_key(target)
         failures = {}
-        for suffix in ("states", "bugs"):
-            name = f"{key}_{suffix}"
+        names = {f"{key}_states", f"{key}_bugs"}
+        if hasattr(client, "get_collections"):
+            names.update(target_collections(key, (c.name for c in client.get_collections().collections)))
+        for name in sorted(names, reverse=True):
             try:
                 if client.delete_collection(name) is False:
                     failures[name] = "the server refused the deletion"

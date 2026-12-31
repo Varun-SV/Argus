@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import platform
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def main(argv=None) -> None:
@@ -27,6 +27,7 @@ def main(argv=None) -> None:
     if args.output.exists():
         parser.error("output already exists")
     from PyInstaller.utils.hooks import collect_submodules
+
     from argus.provisioning.runtime_bundle import create_guest_runtime_bundle
     target_os = "windows-11" if system == "windows" else "ubuntu"
 
@@ -39,6 +40,9 @@ def main(argv=None) -> None:
                    "--name", "argus-guest", "--distpath", str(root / "dist"),
                    "--workpath", str(root / "build"), "--specpath", str(root),
                    "--paths", str(Path(__file__).resolve().parents[2])]
+        for exclude in ("pytest", "_pytest", "adodbapi", "autocommand", "PyInstaller",
+                        "setuptools", "pkg_resources", "_distutils_hack"):
+            command += ["--exclude-module", exclude]
         modules = collect_submodules("argus.capsule") + collect_submodules("argus.adapters")
         if system == "windows":
             modules += ["servicemanager", "win32service", "win32serviceutil", "win32net",
@@ -48,9 +52,16 @@ def main(argv=None) -> None:
             command += ["--hidden-import", module]
         command.append(str(driver))
         subprocess.run(command, check=True)
+        # The freeze can copy installation locators containing build-machine
+        # paths. Drop them from this fresh staging tree before hashing.
+        payload = root / "dist" / "argus-guest"
+        for info in payload.rglob("*.dist-info"):
+            if info.is_dir() and not info.is_symlink() and info.resolve().is_relative_to(payload.resolve()):
+                for name in ("direct_url.json", "uv_cache.json", "uv_build.json", "RECORD"):
+                    (info / name).unlink(missing_ok=True)
         entrypoint = "argus-guest.exe" if system == "windows" else "argus-guest"
         result = create_guest_runtime_bundle(
-            root / "dist" / "argus-guest", args.output,
+            payload, args.output,
             runtime_version=args.runtime_version, target_os=target_os,
             target_architecture="x86_64", entrypoint=entrypoint,
         )

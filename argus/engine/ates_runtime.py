@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
 from argus import __version__
+from argus._path_safety import is_redirected_path
 from argus.adapters.base import Adapter, AdapterError, Observation
 from argus.ates import (
     ActionId,
@@ -120,13 +121,18 @@ def _identity_key(project_dir: Path) -> bytes:
     commitment silently.
     """
     project_root = Path(project_dir).resolve(strict=True)
-    key_dir = project_root / ".argus" / "runs"
+    argus_dir = project_root / ".argus"
+    if is_redirected_path(argus_dir):
+        raise AtesRuntimeError("ATES runtime .argus directory must not be a symlink or reparse point")
+    key_dir = argus_dir / "runs"
+    if is_redirected_path(key_dir):
+        raise AtesRuntimeError("ATES runtime identity-key directory must not be a symlink or reparse point")
     key_dir.mkdir(parents=True, exist_ok=True)
     if key_dir.resolve(strict=True).parents[1] != project_root:
         raise AtesRuntimeError("ATES runtime identity-key directory escapes project root")
     key_path = key_dir / _IDENTITY_KEY_FILENAME
-    if key_path.is_symlink():
-        raise AtesRuntimeError("ATES runtime identity key must not be a symlink")
+    if is_redirected_path(key_path):
+        raise AtesRuntimeError("ATES runtime identity key must not be a symlink or reparse point")
 
     try:
         key = key_path.read_bytes()
@@ -293,9 +299,6 @@ def _scripted_source_shape(spec: TestSpec) -> dict[str, object]:
                     "type": "assertion",
                     "assertion": _trusted_assertion_kind(step),
                     "expected": step.expected,
-                    # Present only when the test sets it, so that the commitment of
-                    # every test written without it stays the same.
-                    **({} if step.within is None else {"within": step.within}),
                 }
             )
         else:

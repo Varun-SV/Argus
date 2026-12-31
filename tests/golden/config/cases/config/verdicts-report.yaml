@@ -1,4 +1,0 @@
-# The project chose to keep passing, so it gets no warning about a later default.
-provider: ollama
-verdicts:
-  policy: report

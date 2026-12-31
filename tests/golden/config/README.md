@@ -51,9 +51,9 @@ conversion), because the input hashes in `expected/` are computed over raw bytes
 | `schema`, `case`, `category`, `loader` | Identity of the case and of the Python entry point that read it |
 | `input.files[]` | Case files with their sha256, so an edited input without regeneration shows up as drift |
 | `input.env`, `input.provider_argument`, `input.config_file` | Config cases only: the load parameters from the sidecar |
-| `implementation` | `name` plus `loader_sources_sha256`, a combined hash of `argus/config.py`, `argus/engine/spec.py`, `argus/engine/verdicts.py`, `argus/capsule/files.py`, `argus/secrets.py` and `argus/tokens.py`. A change to any of them shows up as drift in every file |
+| `implementation` | `name` plus `loader_sources_sha256`, a combined hash of `argus/config.py`, `argus/engine/spec.py`, `argus/capsule/files.py`, `argus/secrets.py` and `argus/tokens.py`. A change to any of them shows up as drift in every file |
 | `outcome` | `loaded` or `error` |
-| `value` | Normalized result (keys sorted). Config: `provider`, `budgets`, `knowledge`, `execution` (every `capsule.*` field), `raw` (the parsed YAML), `verdict_policy` (only when the project sets it), and `derived` (`make_budget()` limits, `knowledge_persist_dir()`, and every `secret://` string with the verdict of `validate_secret_ref`). Spec: `name`, `adapter`, `launch`, `retries`, `continue_on_failure`, `staging`, `collect`, `path`, `file_name`, and `steps` in execution order (class, kind, text or assertion, expected, `describe()`, and `within` only when the test sets it) |
+| `value` | Normalized result (keys sorted). Config: `provider`, `budgets`, `knowledge`, `execution` (every `capsule.*` field), `raw` (the parsed YAML), and `derived` (`make_budget()` limits, `knowledge_persist_dir()`, and every `secret://` string with the verdict of `validate_secret_ref`). Spec: `name`, `adapter`, `launch`, `retries`, `continue_on_failure`, `staging`, `collect`, `path`, `file_name`, and `steps` in execution order (class, kind, text or assertion, expected, `describe()`) |
 | `error` | `category` (`spec_error`, `yaml_error`, `value_error`, `type_error`, `attribute_error`, ...), Python `type` and `module`, `message`, and the chained `cause` when there is one. Never a traceback |
 | `diagnostics` | Warnings, log records, stdout and stderr emitted during the load. All are empty today: the loaders never warn |
 
@@ -69,8 +69,8 @@ compared.
 
 ## Case map
 
-Counts when this README was written (`expected/_manifest.json` has the current ones): config 78 (57 loaded, 21 errors), spec 52 (17 loaded, 35
-errors), programmatic 19 (7 accepted, 12 rejected). 149 cases in total.
+Counts when this README was written (`expected/_manifest.json` has the current ones): config 74 (55 loaded, 19 errors), spec 49 (16 loaded, 33
+errors), programmatic 19 (7 accepted, 12 rejected). 142 cases in total.
 
 | Area | Contract / parity row | Cases |
 |---|---|---|
@@ -85,8 +85,6 @@ errors), programmatic 19 (7 accepted, 12 rejected). 149 cases in total.
 | Wrong types | C-01 | `config/root-list`, `root-scalar`, `wrong-type-*`; `spec/scalar-coercions`, `setup-as-string`, `steps-as-mapping`, `retries-*`, `steps-not-iterable` |
 | YAML syntax and features | C-01 | `config/invalid-yaml-unclosed`, `invalid-yaml-tab-indent`, `duplicate-keys`, `yaml-anchors-merge`; `spec/invalid-yaml`, `duplicate-keys`, `cp1252-encoding` |
 | All ten assertions | parity §2 assertions row | `spec/assert-all-ten`, `desktop-notepad`, `cli-command`, `browser-page`, `assert-expected-unvalidated` |
-| How long a check waits (`within`) | C-01 | `spec/assert-within`, `assert-within-negative`, `assert-within-alone` |
-| What an unproven step does (`verdicts.policy`) | C-01 | `config/verdicts-strict`, `verdicts-report`, `verdicts-policy-unknown`, `verdicts-not-a-mapping` |
 | `setup` / `teardown` / `retries` / `staging` / `collect` | parity §2 `*.test.yaml` row | `spec/setup-teardown-retries`, `assert-in-setup-teardown`, `staging-collect`, `empty-optional-sections`, `name-and-adapter-defaults` |
 | Spec errors, one per distinct message | parity §2 `*.test.yaml` row | `spec/invalid-yaml`, `empty-file`, `not-a-mapping`, `missing-target`, `target-*`, `no-steps`, `assert-*`, `step-*`, `staging-*`, `collect-*` |
 | Programmatic step metadata (strict validation) | parity §2 ("including the strict validation of programmatic step metadata") | `programmatic/accepted-*`, `programmatic/rejected-*` |

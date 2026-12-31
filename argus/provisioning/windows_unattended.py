@@ -11,8 +11,8 @@ import base64
 import os
 import stat
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from argus.provisioning.build_payload import BuildPayload
 from argus.provisioning.model import EnvironmentDefinition, ProvisioningError
@@ -21,15 +21,18 @@ from argus.provisioning.runtime_bundle import (
     verify_guest_runtime_bundle,
 )
 
-
 _UNATTEND = "urn:schemas-microsoft-com:unattend"
 _WCM = "http://schemas.microsoft.com/WMIConfig/2002/State"
 _SECTOR = 2048
 _ANSWER_NAME = b"AUTOUNATTEND.XML;1"
-_EDITION_NAMES = {
+# Use EditionID throughout the definition and post-install checks. In
+# particular Windows reports Home as Core, separate from CoreN and CoreSingleLanguage.
+WINDOWS_EDITION_NAMES = {
+    "core": "Windows 11 Home",
     "professional": "Windows 11 Pro",
     "education": "Windows 11 Education",
     "enterprise": "Windows 11 Enterprise",
+    "enterpriseeval": "Windows 11 Enterprise Evaluation",
 }
 
 ET.register_namespace("", _UNATTEND)
@@ -81,7 +84,7 @@ def _validate(definition: EnvironmentDefinition) -> str:
         or machine.disk_size_gib < 64
     ):
         raise ProvisioningError("Windows 11 requires the supported Hyper-V UEFI/TPM machine contract")
-    if installation.edition not in _EDITION_NAMES:
+    if installation.edition not in WINDOWS_EDITION_NAMES:
         raise ProvisioningError("Windows 11 profile requires a supported explicit edition")
     if installation.credential_ref is not None:
         raise ProvisioningError("Windows 11 answer media cannot contain installer credentials")
@@ -91,7 +94,7 @@ def _validate(definition: EnvironmentDefinition) -> str:
         raise ProvisioningError("Windows 11 profile does not support automatic updates")
     if installation.locale != "en-US" or installation.timezone != "UTC":
         raise ProvisioningError("Windows 11 profile currently supports en-US and UTC")
-    return _EDITION_NAMES[installation.edition]
+    return WINDOWS_EDITION_NAMES[installation.edition]
 
 
 def _runtime_manifest(

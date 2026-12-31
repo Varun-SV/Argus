@@ -24,6 +24,10 @@ class AdapterError(RuntimeError):
     """Raised when the target cannot be launched / observed / driven."""
 
 
+class ProtectedDialogError(AdapterError):
+    """Observation or interaction would cross a private system dialog."""
+
+
 @dataclass
 class UIElement:
     """One node of the accessibility (UIA) tree, with a stable id the LLM
@@ -35,10 +39,13 @@ class UIElement:
     rect: tuple  # (left, top, right, bottom)
     enabled: bool = True
     depth: int = 0
+    supported_actions: Optional[tuple] = None
 
     def describe(self) -> str:
         name = self.name.strip() or "(unnamed)"
         flags = "" if self.enabled else " [disabled]"
+        if self.supported_actions is not None:
+            flags += " [actions: " + (", ".join(self.supported_actions) or "none") + "]"
         return (
             f"{'  ' * self.depth}[{self.element_id}] {self.control_type} "
             f'"{name}"{flags} @({self.rect[0]},{self.rect[1]},{self.rect[2]},{self.rect[3]})'

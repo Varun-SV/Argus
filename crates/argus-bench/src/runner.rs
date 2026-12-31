@@ -321,7 +321,7 @@ fn run_aux(mut command: Command, timeout: Duration, log: Option<&Path>) -> Resul
                 let _ = child.wait();
                 return Err(format!(
                     "timed out after {}",
-                    crate::duration::format_duration(timeout)
+                    humantime::format_duration(timeout)
                 ));
             }
             Ok(None) => {
@@ -517,7 +517,7 @@ fn run_once(
             false,
             Some(format!(
                 "timed out after {}",
-                crate::duration::format_duration(scenario.timeout)
+                humantime::format_duration(scenario.timeout)
             )),
         )
     } else if scenario.duration.is_some() {

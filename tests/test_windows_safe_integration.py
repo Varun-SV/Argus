@@ -40,9 +40,95 @@ def _require_foreground(window, *, timeout: float = 2.0) -> int:
     )
 
 
-def test_semantic_actions_do_not_move_cursor_or_steal_foreground():
-    from pywinauto import Application
+def _connect_unrelated_window(proc, title: str, *, timeout: float = 10.0):
+    """Connect to a fixture window launched via *proc* (handling venv launcher children)."""
+    import psutil
+    from pywinauto import Application, Desktop
 
+    from argus.adapters.windows_gui import _is_system_overlay_window
+    from argus.adapters.windows_safe import SafeWindowsGUIAdapter
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            parent = psutil.Process(proc.pid)
+            pids = {proc.pid, *(c.pid for c in parent.children(recursive=True))}
+        except psutil.NoSuchProcess:
+            pids = {proc.pid}
+        for hwnd in SafeWindowsGUIAdapter._visible_handles(pids):
+            try:
+                win = Desktop(backend="uia").windows(handle=hwnd)[0]
+                if int(win.process_id()) not in pids:
+                    continue
+                if _is_system_overlay_window(win):
+                    continue
+                if title in (win.window_text() or ""):
+                    app = Application(backend="uia").connect(handle=int(win.handle))
+                    return app.window(handle=int(win.handle)).wait("visible", timeout=5)
+            except Exception:
+                continue
+        time.sleep(0.1)
+    raise TimeoutError(f"fixture window {title!r} did not appear within {timeout}s")
+
+
+def _terminate_proc_tree(proc) -> None:
+    if proc is None:
+        return
+    try:
+        import psutil
+
+        parent = psutil.Process(proc.pid)
+        procs = [*parent.children(recursive=True), parent]
+    except Exception:
+        procs = []
+    for child in procs:
+        try:
+            child.terminate()
+        except Exception:
+            pass
+    if proc.poll() is None:
+        proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+
+
+def test_windows_file_dialog_stops_before_any_observation(tmp_path):
+    """A real empty Save As fixture, with no model connection or UIA text read."""
+    from argus.adapters.base import ProtectedDialogError
+    from argus.adapters.windows_safe import SafeWindowsGUIAdapter
+
+    pytest.importorskip("tkinter")
+    fixture = tmp_path / "picker.py"
+    fixture.write_text(
+        "import os\n"
+        "from tkinter import Tk, filedialog\n"
+        "root = Tk()\n"
+        "root.title('Argus isolated picker fixture')\n"
+        "root.after(800, lambda: filedialog.asksaveasfilename(parent=root, initialdir=os.path.dirname(__file__)))\n"
+        "root.mainloop()\n", encoding="utf-8")
+    target = SafeWindowsGUIAdapter()
+    try:
+        target.launch(subprocess.list2cmdline([sys.executable, str(fixture)]))
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            try:
+                target._check_file_dialog()
+            except ProtectedDialogError as exc:
+                assert "at a Windows file dialog" in str(exc)
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("standard Save As dialog not recognized")
+        with pytest.raises(ProtectedDialogError, match="at a Windows file dialog"):
+            target.observe()
+    finally:
+        target.close()
+
+
+def test_semantic_actions_do_not_move_cursor_or_steal_foreground():
     from argus.adapters.windows_safe import SafeWindowsGUIAdapter
 
     fixture = Path(__file__).parent / "fixtures" / "windows_uia_target.py"
@@ -64,11 +150,9 @@ def test_semantic_actions_do_not_move_cursor_or_steal_foreground():
         unrelated_proc = subprocess.Popen(
             [sys.executable, str(fixture), "Argus Unrelated Foreground"]
         )
-        unrelated = Application(backend="uia").connect(
-            process=unrelated_proc.pid, timeout=10
+        unrelated_window = _connect_unrelated_window(
+            unrelated_proc, "Argus Unrelated Foreground"
         )
-        unrelated_window = unrelated.top_window()
-        unrelated_window.wait("visible", timeout=10)
         foreground_before = _require_foreground(unrelated_window)
         cursor_before = _cursor_position()
 
@@ -88,18 +172,11 @@ def test_semantic_actions_do_not_move_cursor_or_steal_foreground():
             target.close()
         except Exception:
             pass
-        if unrelated_proc is not None and unrelated_proc.poll() is None:
-            unrelated_proc.terminate()
-            try:
-                unrelated_proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                unrelated_proc.kill()
+        _terminate_proc_tree(unrelated_proc)
 
 
 def test_spawned_target_child_focus_is_verified_and_user_foreground_restored(tmp_path):
     """A child spawned by a target action may steal focus, but only verified identity earns trust."""
-    from pywinauto import Application
-
     from argus.adapters.windows_safe import SafeWindowsGUIAdapter
 
     fixture = Path(__file__).parent / "fixtures" / "windows_uia_target.py"
@@ -122,11 +199,9 @@ def test_spawned_target_child_focus_is_verified_and_user_foreground_restored(tmp
         unrelated_proc = subprocess.Popen(
             [sys.executable, str(fixture), "Argus Child-Focus User Window"]
         )
-        unrelated = Application(backend="uia").connect(
-            process=unrelated_proc.pid, timeout=10
+        unrelated_window = _connect_unrelated_window(
+            unrelated_proc, "Argus Child-Focus User Window"
         )
-        unrelated_window = unrelated.top_window()
-        unrelated_window.wait("visible", timeout=10)
         foreground_before = _require_foreground(unrelated_window)
 
         target.execute({"action": "click", "element_id": spawn_id})
@@ -147,12 +222,7 @@ def test_spawned_target_child_focus_is_verified_and_user_foreground_restored(tmp
             target.close()
         except Exception:
             pass
-        if unrelated_proc is not None and unrelated_proc.poll() is None:
-            unrelated_proc.terminate()
-            try:
-                unrelated_proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                unrelated_proc.kill()
+        _terminate_proc_tree(unrelated_proc)
 
 
 def test_descendant_ui_outlives_launcher_and_close_cleans_verified_child():

@@ -15,16 +15,42 @@ bounded by time instead. Token usage is still counted (Ollama reports
 from __future__ import annotations
 
 import base64
-import json
-from typing import List, Optional
 
 import requests
 
-from argus.providers.base import LLMProvider, LLMResponse, ProviderError
+from argus.providers.base import LLMProvider, LLMResponse, ProviderError, ProviderHTTPError
 from argus.tokens import TokenTracker, Usage
 
 # Model families that imply a vision projector in older Ollama metadata.
 _VISION_FAMILIES = {"clip", "mllama", "llava", "qwen2vl", "gemma3", "minicpmv", "moondream"}
+_PICK_MODEL = "In Settings, choose Find local models, select a chat model and save."
+_MISSING_MODEL = "Ollama could not find the selected model. Install it in Ollama or choose another. " + _PICK_MODEL
+_NO_CHAT = "The selected Ollama model does not support chat. " + _PICK_MODEL
+_UNREACHABLE = "Could not reach Ollama. Check that it is running."
+
+
+class OllamaModelError(ProviderError):
+    """Actionable model selection error safe to show in the desktop app."""
+
+
+def _read_response(response: requests.Response, *, model_request: bool = False) -> dict:
+    """Keep endpoint credentials and server error bodies out of chat and reports."""
+    if model_request and response.status_code == 404:
+        raise OllamaModelError(_MISSING_MODEL)
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    error = data.get("error") if isinstance(data, dict) else None
+    if model_request and isinstance(error, str) and (
+        "does not support chat" in error.lower() or "does not support generate" in error.lower()
+    ):
+        raise OllamaModelError(_NO_CHAT)
+    if response.status_code >= 400:
+        raise ProviderHTTPError(response.status_code)
+    if not isinstance(data, dict) or not data or error:
+        raise ProviderError("Ollama returned an invalid response. Check the Ollama address in Settings.")
+    return data
 
 
 class OllamaProvider(LLMProvider):
@@ -34,12 +60,19 @@ class OllamaProvider(LLMProvider):
         self,
         model: str,
         host: str = "http://localhost:11434",
-        tracker: Optional[TokenTracker] = None,
+        tracker: TokenTracker | None = None,
         timeout: float = 300.0,
     ) -> None:
         super().__init__(model, tracker)
         self.host = host.rstrip("/")
         self.timeout = timeout
+
+    def _model_request(self, action: str, payload: dict, timeout: float) -> dict:
+        try:
+            response = requests.post(f"{self.host}/api/{action}", json=payload, timeout=timeout)
+        except requests.RequestException as exc:
+            raise ProviderError(_UNREACHABLE) from exc
+        return _read_response(response, model_request=True)
 
     # ---- chat -------------------------------------------------------------
 
@@ -47,7 +80,7 @@ class OllamaProvider(LLMProvider):
         self,
         system: str,
         user: str,
-        images: Optional[List[bytes]] = None,
+        images: list[bytes] | None = None,
     ) -> LLMResponse:
         message: dict = {"role": "user", "content": user}
         if images:
@@ -62,79 +95,78 @@ class OllamaProvider(LLMProvider):
             "messages": [{"role": "system", "content": system}, message],
             "stream": False,
         }
+        data = self._model_request("chat", payload, self.timeout)
+        reply = data.get("message")
+        text = reply.get("content") if isinstance(reply, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            raise ProviderError("Ollama returned no usable text. Try again or select a different chat model.")
         try:
-            resp = requests.post(
-                f"{self.host}/api/chat", json=payload, timeout=self.timeout
+            usage = Usage(
+                prompt_tokens=max(0, int(data.get("prompt_eval_count", 0) or 0)),
+                completion_tokens=max(0, int(data.get("eval_count", 0) or 0)),
             )
-            resp.raise_for_status()
-        except requests.RequestException as exc:
-            raise ProviderError(f"Ollama request failed: {exc}") from exc
-
-        data = resp.json()
-        usage = Usage(
-            prompt_tokens=int(data.get("prompt_eval_count", 0) or 0),
-            completion_tokens=int(data.get("eval_count", 0) or 0),
-        )
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ProviderError("Ollama returned invalid token counts.") from exc
         self._record(usage)
-        text = (data.get("message") or {}).get("content", "")
         return LLMResponse(text=text, usage=usage)
 
     # ---- capability detection ----------------------------------------------
 
     def _detect_vision(self) -> bool:
         """Ask Ollama once whether the model is multimodal."""
-        try:
-            resp = requests.post(
-                f"{self.host}/api/show", json={"model": self.model}, timeout=30
-            )
-            resp.raise_for_status()
-            info = resp.json()
-        except requests.RequestException as exc:
-            raise ProviderError(
-                f"could not query Ollama for model capabilities: {exc}"
-            ) from exc
+        info = self._model_request("show", {"model": self.model}, timeout=30)
 
         # Modern Ollama: explicit capabilities list.
         capabilities = info.get("capabilities") or []
-        if "vision" in capabilities:
-            return True
-        if capabilities:  # list present but no "vision"
-            return False
+        if not isinstance(capabilities, list) or not all(isinstance(c, str) for c in capabilities):
+            raise ProviderError("Ollama returned invalid model capabilities.")
+        if capabilities:
+            if "embedding" in capabilities and "completion" not in capabilities:
+                raise OllamaModelError(_NO_CHAT)
+            return "vision" in capabilities
 
         # Older Ollama: infer from family metadata / projector details.
         details = info.get("details") or {}
-        families = {f.lower() for f in (details.get("families") or [])}
-        if families & _VISION_FAMILIES:
-            return True
         model_info = info.get("model_info") or {}
+        if not isinstance(details, dict) or not isinstance(model_info, dict):
+            raise ProviderError("Ollama returned invalid model metadata.")
+        families = details.get("families") or []
+        if not isinstance(families, list) or not all(isinstance(f, str) for f in families):
+            raise ProviderError("Ollama returned invalid model families.")
+        if any(f.lower() in _VISION_FAMILIES for f in families):
+            return True
         if any("vision" in key.lower() for key in model_info):
             return True
-        if "projector_info" in info:
-            return True
-        return False
+        return "projector_info" in info
 
     # ---- health -------------------------------------------------------------
 
     def check_connection(self) -> dict:
         try:
             resp = requests.get(f"{self.host}/api/tags", timeout=10)
-            resp.raise_for_status()
-            models = [m.get("name", "") for m in resp.json().get("models", [])]
-        except requests.RequestException as exc:
-            return {"ok": False, "detail": f"cannot reach Ollama at {self.host}: {exc}"}
+            entries = _read_response(resp).get("models")
+        except requests.RequestException:
+            return {"ok": False, "detail": _UNREACHABLE}
+        except ProviderError as exc:
+            return {"ok": False, "detail": str(exc)}
+        if not isinstance(entries, list) or not all(
+            isinstance(m, dict) and isinstance(m.get("name"), str) and m["name"].strip()
+            for m in entries
+        ):
+            return {"ok": False, "detail": "Ollama returned an invalid list of models."}
+        if not entries:
+            return {
+                "ok": False,
+                "detail": "No models are installed. Install a chat model in Ollama. " + _PICK_MODEL,
+            }
+        models = [m["name"] for m in entries]
 
         # Tag-insensitive match: "gemma3:9b" should match installed "gemma3:9b",
         # and bare "gemma3" should match any "gemma3:*".
         wanted = self.model
         found = any(m == wanted or m.split(":")[0] == wanted for m in models)
         if not found:
-            return {
-                "ok": False,
-                "detail": (
-                    f"model '{wanted}' is not pulled "
-                    f"(available: {', '.join(models) or 'none'}) — run: ollama pull {wanted}"
-                ),
-            }
+            return {"ok": False, "detail": _MISSING_MODEL}
         try:
             vision = self.supports_vision()
         except ProviderError as exc:

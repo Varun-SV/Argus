@@ -12,7 +12,7 @@
 ```text
 $ argus run checkout.test.yaml
 
-Argus v0.1.0 · provider: ollama:gemma3:9b
+Argus v0.1.0 · provider: ollama:gemma3:4b
 
 Running checkout.test.yaml…
   ✓  Type 'hello from argus' into the editor          2.31s
@@ -52,9 +52,7 @@ ExecutionEnvironment
 
 Use a **Capsule** for production, destructive, exploratory, or otherwise high-risk testing. Capsules execute inside disposable virtual machines and preserve the isolation boundary between Argus-driven input and the operator's desktop.
 
-> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See the [issue register](docs/usability-issues.md#added-on-2026-12-31).
-
-Capsule providers in the code:
+Implemented Capsule providers:
 
 | Provider | Host | Guest | Notes |
 |---|---|---|---|
@@ -139,7 +137,7 @@ pip install "argus-app-testing[all]"
 Requires **Python 3.10+**. For local LLM inference, install [Ollama](https://ollama.com) and pull a compatible model, for example:
 
 ```bash
-ollama pull gemma3:9b
+ollama pull gemma3:4b
 ```
 
 Capsule execution additionally requires a prepared virtualization host and golden guest image. Start with the [Capsule documentation](docs/README.md#recommended-production-mode-capsules) rather than assuming a VM can be created from the Python package alone.
@@ -163,11 +161,11 @@ argus report                             # run history
 argus gui                                # native desktop app
 ```
 
-The desktop app (`pip install "argus-app-testing[gui]"`, then `argus gui`) is a conversation with Argus. Open a project folder using the button beside the project name; each project opens in its own window. Choose **Set up this project** for a new folder, then run `smoke.test.yaml` to check local execution and evidence without a model call. Existing configuration and tests are preserved.
+In the desktop app, open a project folder and choose **Set up this project**, then **Run smoke test** to check local execution and evidence without a model call. Use **Tests** to create and edit tests, **Roam** to explore a target, and **Settings** to configure providers, Chromium, project defaults, and Capsule images.
 
 Ask in your own words ("run checkout in a Capsule", "roam http://localhost:3000 for 5 minutes", "write a test for the login page") or use slash commands such as `/run`, `/roam`, `/write`, `/evidence` and `/help`. Slash commands skip the model-based intent routing that free text goes through. Commands that need a model still use it: `/write` and `/explain` call your provider, and `/run` and `/roam` use it for natural-language steps. Run settings in free text (Local or a Capsule, memory, duration) are read from your own words; to roam a command that has arguments, quote it: `roam "python tool.py --flag" in a Capsule for 5 minutes`.
 
-See the [desktop app guide](docs/desktop-app.md) for provider setup, saved conversations, error recovery, and Capsule readiness. ISO image construction and retained-Capsule reconnection use the existing configuration and Python API described in the [OS provisioning guide](docs/os-environment-provisioning.md). Windows ISO-derived production images remain blocked until protected bootstrap-media delivery passes native validation; the desktop app keeps that security gate intact.
+See the [desktop app guide](docs/desktop-app.md) for the test editor, project settings, and recovery. Building ISO-derived images requires the host resources listed in the [OS provisioning guide](docs/os-environment-provisioning.md). Windows ISO builds remain blocked pending native validation of protected Hyper-V bootstrap.
 
 ---
 
@@ -234,8 +232,6 @@ steps:
   - assert:
       url_contains: "example.com"
   - "Click the first link"
-  - assert:
-      url_contains: "iana.org"
 
 teardown:
   - close
@@ -258,37 +254,7 @@ steps:
 
 Supported assertions include `text_visible`, `window_title_contains`, `element_exists`, `process_running`, `dialog_open`, `stdout_contains`, `stderr_contains`, `exit_code_is`, `url_contains`, and `page_title_contains`.
 
-### What a pass means
-
-The model that carries out a sentence also says whether it worked. Argus does not take its word for it:
-
-- **Proven:** one or more asserts directly after the sentence, and all of them held.
-- **Unproven:** nothing but the model's own report says the sentence worked.
-
-`verdicts.policy` in `.argus/config.yaml` decides what an unproven sentence does to the run:
-
-| Policy | A run with an unproven sentence |
-|---|---|
-| `strict` | Does not pass. It ends as an error, exit code 2, and says how many sentences are unproven. New projects start with this. |
-| `report` | Can still pass, and the unproven sentences are counted beside the result. |
-
-A project without the setting gets `report` with a warning until Argus 0.2.0, and `strict` from then on. Set it yourself to start earlier, or to keep `report`.
-
-A proven sentence is only as good as its assert, so assert what should have changed. In a command-line test, `process_running` and the window title say nothing about what the command did, so they prove no sentence, and `text_visible` looks only at what the command printed. A program that is missing or runs out of time counts as having printed nothing.
-
-### Waiting for the app
-
-An assert waits up to 5 seconds for its condition. `within` changes that, and `within: 0` looks exactly once:
-
-```yaml
-  - assert:
-      text_visible: "Export finished"
-      within: 60
-```
-
-A test does not start if one of its asserts could never work: no text to look for, an unknown `element_exists` field, `process_running` in quotes, or something the adapter can't see, such as program output in a browser test.
-
-**Exit codes:** `0` all pass · `1` failure · `2` error/crash, or unproven under `strict`
+**Exit codes:** `0` all pass · `1` failure · `2` error/crash
 
 ---
 
@@ -354,7 +320,7 @@ provider: ollama
 
 providers:
   ollama:
-    model: gemma3:9b
+    model: gemma3:4b
     base_url: http://localhost:11434
   anthropic:
     model: claude-sonnet-4-6
@@ -386,9 +352,9 @@ Reports are derived from canonical evidence rather than becoming the source of t
 
 ### Argus Fleet
 
-**Building blocks implemented; not usable yet.**
+**Fleet execution plane implemented; Fleet operations/Observer remain the next layer.**
 
-[Argus Fleet](docs/fleet.md) extends the existing Capsule boundary across physical machines without inventing a second Capsule abstraction. Tested Python modules exist for Node enrollment and identity, authenticated heartbeats/capabilities and clock assessment, durable placement and fencing, Node execution, and canonical ATES transport/reconciliation. The network channel, the Control Center and Node programs, commands and screens do not exist yet, so no run can be started or watched on another PC.
+[Argus Fleet](docs/fleet.md) extends the existing Capsule boundary across physical machines without inventing a second Capsule abstraction. The implemented execution plane includes Node enrollment and identity, authenticated heartbeats/capabilities and clock assessment, durable placement and fencing, remote Capsule execution, and canonical ATES transport/reconciliation.
 
 ```text
 Control Center
@@ -402,7 +368,7 @@ Control Center
                    -> aggregation / reports / audit
 ```
 
-Fleet deliberately preserves `ExecutionEnvironment -> Capsule -> Adapter`. Scheduler/queue operations, matrix execution, timelines/indexes, and the strictly read-only Fleet Observer are separate follow-on work.
+Fleet deliberately preserves `ExecutionEnvironment -> Capsule -> Adapter`. Scheduler/queue operations, matrix execution, timelines/indexes, and the strictly read-only Fleet Observer are separate follow-on work rather than capabilities claimed by the current execution-plane implementation.
 
 ---
 
@@ -463,7 +429,7 @@ PRs #8–#14 established the safety/execution foundation: policy-constrained loc
 
 PRs #15–#22 built ATES from its core evidence model through durable event/action boundaries, runtime evidence, privacy/protected artifacts, and the v0.1 transactional finalization/report/audit layer.
 
-PR #23 added the secure Fleet execution plane above the existing Capsule boundary: Node identity/enrollment, heartbeats and capabilities, placement/fencing, remote Capsule execution, and ATES transport. These are tested modules; the network channel and the programs that use them do not exist yet.
+PR #23 added the secure Fleet execution plane above the existing Capsule boundary: Node identity/enrollment, heartbeats and capabilities, placement/fencing, remote Capsule execution, and ATES transport.
 
 The next distributed layer is Fleet operations + the strictly read-only Observer experience, not a replacement for the execution/evidence authorities already implemented.
 

@@ -136,23 +136,3 @@ class FakeAdapter(Adapter):
 @pytest.fixture
 def fake_app():
     return FakeApp()
-
-
-class CheckClock:
-    """Time as waiting checks see it: sleeping only moves the clock forward."""
-
-    def __init__(self):
-        self.now = 0.0
-
-    def sleep(self, seconds: float) -> None:
-        self.now += seconds
-
-
-@pytest.fixture(autouse=True)
-def check_clock(monkeypatch):
-    from argus.engine import checks
-
-    clock = CheckClock()
-    monkeypatch.setattr(checks, "_now", lambda: clock.now)
-    monkeypatch.setattr(checks, "_sleep", clock.sleep)
-    return clock

@@ -9,23 +9,30 @@ for the disposable Capsule; its installer state is not portable with the VHDX.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 import os
 import platform
 import shutil
 import stat
 import subprocess
+import tempfile
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Sequence
 from uuid import uuid4
 
 from argus.capsule.base import CapsuleSettings
 from argus.capsule.hyperv import _ps_quote
+from argus.capsule.permissions import ensure_private_directory
 from argus.provisioning.baseline import validate_secure_capsule_baseline
-from argus.provisioning.build import ProvisioningCleanupError, publish_derived_image
-from argus.provisioning.build_payload import BuildPayload
+from argus.provisioning.build import (
+    ProvisioningCleanupError,
+    _copy_verified_media,
+    _remove_private_dir,
+    publish_derived_image,
+)
+from argus.provisioning.build_payload import BuildPayload, create_build_payload
 from argus.provisioning.model import EnvironmentDefinition, ProvisioningError
 from argus.provisioning.planner import (
     EnvironmentProvisioner,
@@ -34,13 +41,15 @@ from argus.provisioning.planner import (
     ProvisioningResult,
     validate_provider_capabilities,
 )
+from argus.provisioning.ubuntu_unattended import (
+    UbuntuAutoinstallProfile,
+    temporary_nocloud_seed_iso,
+    validate_ubuntu_source_id,
+)
 from argus.provisioning.windows_unattended import (
     create_windows_11_answer_iso,
     create_windows_build_payload_iso,
     windows_11_answer_xml,
-)
-from argus.provisioning.ubuntu_unattended import (
-    UbuntuAutoinstallProfile, temporary_nocloud_seed_iso, validate_ubuntu_source_id,
 )
 from argus.secrets import ArgusSecretStore
 
@@ -82,6 +91,7 @@ class HyperVProvisioner(EnvironmentProvisioner):
         sleeper: Callable[[float], None] = time.sleep,
         baseline_settings: CapsuleSettings | None = None,
         baseline_validator: Callable[[Path], None] | None = None,
+        on_stage: Callable[[str], None] | None = None,
     ) -> None:
         self.switch_name = switch_name
         self.install_timeout_seconds = install_timeout_seconds
@@ -90,6 +100,7 @@ class HyperVProvisioner(EnvironmentProvisioner):
         self._sleep = sleeper
         self._baseline_settings = baseline_settings
         self._baseline_validator = baseline_validator
+        self._on_stage = on_stage
         self._powershell = None
 
     def capabilities(self) -> ProvisioningProviderCapabilities:
@@ -112,6 +123,49 @@ class HyperVProvisioner(EnvironmentProvisioner):
             self._powershell, "-NoProfile", "-NonInteractive", "-Command",
             "$ErrorActionPreference='Stop'; " + script,
         ], timeout)
+
+    def install_candidate(self, definition: EnvironmentDefinition, parent: Path, *,
+                          terms_accepted: bool) -> Path:
+        """Run only the installer. No control media, guest session, cache or publication.
+
+        Keep the result outside the image library with an unusable extension.
+        An installer shutdown says nothing about the guest's security or readiness.
+        """
+        if terms_accepted is not True:
+            raise ProvisioningError("Review and accept the guest license terms before installation.")
+        if self._runner is None and platform.system() != "Windows":
+            raise ProvisioningError("Windows guest installation requires a Windows host.")
+        validate_provider_capabilities(definition, self.capabilities(), output_format="vhdx")
+        _require_unattended(definition)
+        if not self.switch_name:
+            raise ProvisioningError("Select an Internal switch.")
+        windows_11_answer_xml(definition)
+        progress = self._on_stage or (lambda _: None)
+        folder = Path(tempfile.mkdtemp(prefix="Argus-install-", dir=parent))
+        try:
+            ensure_private_directory(folder)
+            scratch = folder / "installer"
+            scratch.mkdir()
+            progress("media_verified")
+            staged = scratch / "installation.iso"
+            _copy_verified_media(definition, staged)
+            payload = create_build_payload(definition, scratch / "runtime")
+            image = scratch / "guest.vhdx"
+            progress("installation")
+            self._install(definition, staged, image, payload)
+            progress("quarantine")
+            pending = folder / "guest.vhdx.pending"
+            image.rename(pending)
+            (folder / "profile.json").write_bytes(definition.canonical_bytes())
+            _remove_private_dir(scratch)
+            return pending
+        except ProvisioningCleanupError as exc:
+            raise ProvisioningCleanupError(
+                f"Installer cleanup is uncertain. Check Hyper-V before removing {folder}."
+            ) from exc
+        except BaseException:
+            _remove_private_dir(folder)
+            raise
 
     def _install(
         self,
@@ -325,6 +379,7 @@ class HyperVProvisioner(EnvironmentProvisioner):
                 definition, iso, image, build_payload
             ),
             validate_baseline=validate,
+            on_stage=self._on_stage,
         )
 
 
@@ -340,6 +395,7 @@ class LibvirtProvisioner(EnvironmentProvisioner):
         baseline_validator: Callable[[Path], None] | None = None,
         qemu_group: str = "",
         secret_store: ArgusSecretStore | None = None,
+        on_stage: Callable[[str], None] | None = None,
     ) -> None:
         self.network_name = network_name
         self.install_timeout_seconds = install_timeout_seconds
@@ -350,6 +406,7 @@ class LibvirtProvisioner(EnvironmentProvisioner):
         self._baseline_validator = baseline_validator
         self.qemu_group = qemu_group
         self._secret_store = secret_store
+        self._on_stage = on_stage
 
     def capabilities(self) -> ProvisioningProviderCapabilities:
         return ProvisioningProviderCapabilities(
@@ -694,4 +751,5 @@ class LibvirtProvisioner(EnvironmentProvisioner):
                 )
             ),
             validate_baseline=validate,
+            on_stage=self._on_stage,
         )

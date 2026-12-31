@@ -8,6 +8,7 @@ from functools import wraps
 from argus.ates import RunStatus, recover_revision_one
 from argus.engine import roam_ates_impl as _impl
 from argus.engine.ates_runtime import resolve_runtime_project_dir
+from argus.engine.roam_impl import _write_session_json
 _original_roam = _impl.roam
 _original_exit_code = _impl.roam_exit_code
 _ROAM_SIGNATURE = inspect.signature(_original_roam)
@@ -58,17 +59,16 @@ def _finalizing_roam(*args, **kwargs):
             )
         else:
             session.stopped_reason = finalization_reason
-        return session
+    else:
+        session.ates_effective_status = finalized.outcome.effective_status.value
+        session.ates_finalization_id = str(finalized.outcome.finalization_id)
+        session.execution_status = _public_status(finalized.outcome.effective_status)
 
-    session.ates_effective_status = finalized.outcome.effective_status.value
-    session.ates_finalization_id = str(finalized.outcome.finalization_id)
-    session.execution_status = _public_status(
-        finalized.outcome.effective_status
-    )
-
-    if original_status == "error" and "ATES evidence failure" in original_reason:
-        session.execution_status = "error"
-        session.stopped_reason = original_reason
+        if original_status == "error" and "ATES evidence failure" in original_reason:
+            session.execution_status = "error"
+            session.stopped_reason = original_reason
+    if session_dir is not None:
+        _write_session_json(session, session_dir)
     return session
 
 

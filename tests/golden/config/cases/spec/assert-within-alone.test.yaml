@@ -1,8 +1,0 @@
-# within is not a check of its own.
-name: within alone
-target:
-  adapter: cli
-  launch: tool
-steps:
-  - assert:
-      within: 5

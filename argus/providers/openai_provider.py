@@ -16,13 +16,14 @@ from typing import List, Optional
 
 import requests
 
-from argus.providers.base import LLMProvider, LLMResponse, ProviderError
+from argus.providers.base import LLMProvider, LLMResponse, ProviderError, ProviderHTTPError
 from argus.tokens import TokenTracker, Usage
 
-# A 1x1 transparent PNG used for the one-time vision capability probe.
+# Opaque 64x64 RGB sample for the one-time vision check. No workspace data.
 _PROBE_PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQAB"
-    "h6FO1AAAAABJRU5ErkJggg=="
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUUlEQVR42u3PMQ0AMAgAMJgc"
+    "NGISR1PBQdI6aFZPXPbiOAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"
+    "AQEBAQEBAYF9H+85AfcPca3aAAAAAElFTkSuQmCC"
 )
 
 
@@ -70,9 +71,7 @@ class OpenAICompatProvider(LLMProvider):
         except requests.RequestException as exc:
             raise ProviderError(f"{self.type_name} request failed: {exc}") from exc
         if resp.status_code != 200:
-            raise ProviderError(
-                f"{self.type_name} API error {resp.status_code}: {resp.text[:300]}"
-            )
+            raise ProviderHTTPError(resp.status_code)
         return resp.json()
 
     def chat(
@@ -109,13 +108,13 @@ class OpenAICompatProvider(LLMProvider):
         )
         self._record(usage)
         choices = data.get("choices") or []
-        text = (choices[0].get("message") or {}).get("content", "") if choices else ""
+        text = (((choices[0] or {}).get("message") or {}).get("content") or "") if choices else ""
         return LLMResponse(text=text, usage=usage)
 
     # ---- capability detection --------------------------------------------------
 
     def _detect_vision(self) -> bool:
-        """One-time probe: send a 1×1 PNG; rejection means text-only."""
+        """Probe image support with a fixed sample."""
         try:
             self.chat(
                 system="Reply with the single word: ok",
@@ -144,8 +143,10 @@ class OpenAICompatProvider(LLMProvider):
         ]
         try:
             data = self._post_chat(probe)
-        except ProviderError:
-            return False
+        except ProviderHTTPError as exc:
+            if exc.status in {400, 415, 422}:
+                return False
+            raise
         usage_raw = data.get("usage") or {}
         self._record(
             Usage(
@@ -165,7 +166,8 @@ class OpenAICompatProvider(LLMProvider):
         try:
             vision = self.supports_vision()
         except ProviderError:
-            vision = False
+            return {"ok": True, "detail": "Text connection succeeded. Vision could not be verified.",
+                    "vision": None}
         return {
             "ok": True,
             "detail": f"connected · model '{self.model}' "

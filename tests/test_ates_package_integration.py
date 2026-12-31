@@ -49,7 +49,7 @@ steps:
 """
     )
     provider = FakeProvider([json.dumps({"action": "done", "success": True})])
-    result = run_test(spec, provider, FakeAdapter(), project_dir=tmp_path, verdict_policy="report")
+    result = run_test(spec, provider, FakeAdapter(), project_dir=tmp_path)
     assert result.status == "pass"
     assert result.ates_effective_status == "passed"
     bindings = _run_json_dirs(tmp_path)
@@ -99,7 +99,6 @@ steps:
         None,
         None,
         tmp_path,
-        verdict_policy="report",
     )
     assert result.status == "pass"
     assert result.ates_effective_status == "passed"

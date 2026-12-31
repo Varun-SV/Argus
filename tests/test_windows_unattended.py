@@ -135,9 +135,11 @@ def test_answer_iso_has_root_autounattend_xml(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("edition,image_name", [
+    ("core", "Windows 11 Home"),
     ("professional", "Windows 11 Pro"),
     ("education", "Windows 11 Education"),
     ("enterprise", "Windows 11 Enterprise"),
+    ("enterpriseeval", "Windows 11 Enterprise Evaluation"),
 ])
 def test_answer_defers_activation_without_interactive_product_key_ui(
     tmp_path: Path, edition: str, image_name: str,

@@ -1,0 +1,77 @@
+Argus for Windows
+=================
+
+Extract the entire ZIP. Open Argus.exe and keep the _internal folder beside it.
+This portable development build uses the Microsoft Edge WebView2 runtime.
+
+First run
+---------
+
+1. Choose My workspace to open a local sample project.
+2. Choose Run smoke test to check local execution without a model.
+3. Open Run history and choose Evidence to verify the saved result.
+4. Click the Argus logo to return home.
+
+Use Open project folder to work with your own files. A project opens in a
+separate window. Choose Set up this project if it has no Argus settings yet.
+The project keeps its tests, settings and run history inside .argus.
+
+Chat and history
+----------------
+
+Ask a question, or try "Can you explore Notepad for a minute?" Follow up
+with "Make it 30 seconds instead." Review the details and click Start Roam
+or Never mind. Enter sends a message. Shift+Enter adds a line.
+
+Use Copy message or Use in new chat below a message to reuse its text.
+Branch from here keeps the conversation up to that point. Edit message
+sends a revised question in a new branch and keeps the original intact.
+
+Use Recents > Manage to search, rename and delete chats. Use Run history
+to delete results, reports and linked evidence. Review the selection first.
+Both actions keep your saved tests and project memory.
+
+Testing an application
+----------------------
+
+Choose New test, set Test type to Desktop app and browse to an executable.
+Put each launch argument on its own line. Add a check and choose Save & run.
+For browser tests, open Settings > Runtime and check or install Chromium.
+
+Local execution starts the software you specify on your computer. Run only
+trusted tests. Use a configured Capsule when you need isolation. If a Capsule
+is unavailable, the run stops.
+
+Using a model
+-------------
+
+Open Settings > Model. A model is optional for tests made only of checks.
+Roam, test drafts and instructions need a working model.
+
+* ChatGPT plan. Choose Use a ChatGPT plan, then Continue with ChatGPT.
+  Approve access in the browser, select an available model and save it.
+  Requests use your plan allowance or credits. Choose Manage usage for limits.
+* Ollama. Start your local service and choose Find local models. Select an
+  installed chat model. To download a model, open the model picker beside
+  the message box and select Manage Ollama models. Start Ollama if needed,
+  choose a model, click Download and then Use model. You can update and
+  remove models in the same window. Changes to the Ollama library affect
+  other apps using it. An embedding model is a separate Memory setting.
+* API providers. Select the provider, enter the model and credentials and save.
+  API billing is separate from a ChatGPT plan.
+
+Choose Check saved model to test a connection. Using a hosted model can send
+prompts and screenshots to its provider. Keep private content out of tests.
+
+Choose Knowledge in the sidebar to explore saved screens, actions and
+issues. Switch to Timeline to see when Argus first encountered each screen.
+
+Open Settings > Capsules > Readiness to check Hyper-V and guest settings.
+After a Hyper-V group change, sign out of Windows and sign in again.
+Build from ISO can detect Windows 11 editions and prepare offline support
+files without accepting license terms or installing Windows. Installation
+requires separate confirmation. Windows ISO-derived disks remain unverified
+until native security validation passes. For a live Capsule, use an existing
+prepared Windows VHDX with the Argus guest agent and choose Test guest boot.
+
+See Desktop guide.md for settings, memory, evidence and Capsule details.

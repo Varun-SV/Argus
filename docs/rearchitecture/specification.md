@@ -1,6 +1,6 @@
 # Argus re-architecture specification (Rust + Tauri 2)
 
-Version: **v0.2 / DRAFT for operator review** (Amendment B recorded in §18; Amendment C, Rust first, in §19). Date: 2026-10-07, last changed 2026-12-31.
+Version: **v0.2 / DRAFT for operator review** (Amendment B recorded in §18). Date: 2026-10-07.
 
 Decision record: [ADR-001](tech-stack-decision.md). Open design: [ADR-002, Hyper-V protected bootstrap delivery](adr-002-hyperv-protected-bootstrap.md). Reconciliation decisions: [Amendment B](#18-amendment-b--reconciliation-decisions). Functional checklist: [parity inventory](parity-inventory.md). Linux contract: [Linux platform specification](linux-platform.md). Stabilization requirements carried into this work: [stabilization specification](../stabilization-spec.md) and [issue register](../usability-issues.md).
 
@@ -19,7 +19,7 @@ Goals:
 
 Non-goals for this change:
 
-- New user-facing features beyond the parity inventory, the stabilization fixes and the list in [§19.4](#194-which-phase-each-gap-belongs-to). The Environment Matrix is built **after** the switch, on the new core. The first feature after the switch is Linux Capsules on Windows hosts (§17); P6 only prepares the Capsule code for it.
+- New user-facing features beyond the parity inventory and the stabilization fixes. The Environment Matrix is built **after** the switch, on the new core. The first feature after the switch is Linux Capsules on Windows hosts (§17); P6 only prepares the Capsule code for it.
 - Firefox or WebKit automation (operator decision).
 - Running Argus on Windows XP, Vista, 7, 8 or 8.1 (§16.1). Testing applications on those systems inside Capsules is a separate, later feature.
 - Changing the ATES evidence format for capabilities that exist today, the Fleet wire protocol, or the `.argus/` file formats. Compatibility with existing data is required (§5). Fields added by new features are additive, opt-in and version-gated (C-03).
@@ -94,7 +94,7 @@ C-02. Existing run history, token usage, saved conversations and knowledge files
 
 C-03. **ATES:** evidence written by the Python implementation MUST verify under the Rust implementation. Evidence and manifests that Rust writes for capabilities that exist in the last Python release MUST verify under that release. For that evidence, canonical encodings, hashes, signatures and version strings stay identical, and so do its bytes. This is checked with golden stores exported from Python (`tests/golden/ates/`).
 
-Fields introduced by Rust-only or post-switch features are **additive, opt-in and version-gated**: they appear only when the feature is used, and the last Python release rejecting such evidence is expected and acceptable. Today this covers the runtime kind field of the runtime bundle manifest (C-05), the `browser.sandbox: false` opt-out record ([Linux platform §4](linux-platform.md#4-cli-and-browser-on-linux)) and the Hyper-V/Ubuntu provisioning pairing (§17.5). The exact encoding of each new field is decided and tested in an ATES additive-fields amendment ([ates-additive-fields.md](ates-additive-fields.md); its part on verdicts was drafted on 2026-12-31, the rest is written during P2), part of gate G-ATES (P2, §12). No code may emit these fields before that amendment is accepted.
+Fields introduced by Rust-only or post-switch features are **additive, opt-in and version-gated**: they appear only when the feature is used, and the last Python release rejecting such evidence is expected and acceptable. Today this covers the runtime kind field of the runtime bundle manifest (C-05), the `browser.sandbox: false` opt-out record ([Linux platform §4](linux-platform.md#4-cli-and-browser-on-linux)) and the Hyper-V/Ubuntu provisioning pairing (§17.5). The exact encoding of each new field is decided and tested in an ATES additive-fields amendment (a new document, `docs/rearchitecture/ates-additive-fields.md`, written during P2), part of gate G-ATES (P2, §12). No code may emit these fields before that amendment is accepted.
 
 C-04. **Fleet:** all `argus-fleet-*-v1` identifiers and message formats stay identical, so a fleet can mix Python and Rust nodes during migration.
 
@@ -259,7 +259,7 @@ If a target proves impossible, the gate report MUST state the measured value and
 
 ## 12. Migration plan
 
-The Python release line stays the shipped product until G-SWITCH and receives only **critical** fixes until then. A fix is critical when the defect is a security vulnerability, or can produce a false pass or wrong verdict (evidence or UI says an effect happened when it did not). The fixes backported now, and the rule for everything else, are in §18 (R-7). Rust components are built in `crates/` alongside it and released as a **preview** binary (`argus-next`) for operator testing. Each phase ends with a gate report: implemented requirements, tests, measured results and remaining gaps (same rule as the stabilization specification). The features that Amendment C proposes for each phase are listed in [§19.4](#194-which-phase-each-gap-belongs-to).
+The Python release line stays the shipped product until G-SWITCH and receives only **critical** fixes until then. A fix is critical when the defect is a security vulnerability, or can produce a false pass or wrong verdict (evidence or UI says an effect happened when it did not). The fixes backported now, and the rule for everything else, are in §18 (R-7). Rust components are built in `crates/` alongside it and released as a **preview** binary (`argus-next`) for operator testing. Each phase ends with a gate report: implemented requirements, tests, measured results and remaining gaps (same rule as the stabilization specification).
 
 | Phase | Scope | Exit gate |
 |---|---|---|
@@ -269,9 +269,8 @@ The Python release line stays the shipped product until G-SWITCH and receives on
 | **P3 Adapters** | CLI command + interactive, browser CDP, Windows UIA, Linux | A05, A06, A07 local half (command prompt, Python REPL, EOF, prompt wait, timeout, cancellation, flood, owned-child cleanup), A08, A09, A16 from the stabilization spec; ARG-03, ARG-06, ARG-08, ARG-13 closed; local half of ARG-04 and the adapter-identity part of ARG-05 done |
 | **P4 Engine and knowledge** | runner, agent, roam, findings, regression drafts, watch, knowledge | A02, A10–A12; ARG-05 (remainder), ARG-07, ARG-09…11 closed, ARG-12 (engine and report side); knowledge migration cases from golden fixtures (§7.1); CLI-level parity for `run`, `roam`, `watch`, `report`, `tokens`, `knowledge`, `secrets`, `init`, `providers` |
 | **P5 UI** | `argus-assistant` (port of intents, grounding, slash parser, propose-then-confirm, with the phrasing sweep as data), `argus-api`, Tauri desktop, `argus serve` | G-UI: ARG-12 closed (the UI shows outcome, completed actions, assertions and termination reason separately); every bridge method and intent in parity §11; phrasing sweep and confirmation suites pass; serve security (§8, SEC-01…05 from §8.1); PR #28 visual comparison approved by the operator |
-| **P6 Capsules and provisioning** | `argus-execution`, `argus-capsule`, `argus-guest`, `argus-provisioning` | A03, A04 (native hosts); A07 in-Capsule half (interactive CLI through `argus-guest`); C-05 with both runtime kinds, using a native-agent **test** image built by the conformance suite (operator images are republished only as §16.3 says); ARG-02 and ARG-04 closed; CAP-01…07, and CAP-08…11 if accepted; ARG-19 to ARG-27 do not return. **Hyper-V protected bootstrap delivery:** [ADR-002](adr-002-hyperv-protected-bootstrap.md) decided before P6 starts, then implemented and natively accepted for this gate. **Guest-OS-neutral Capsule code (prepares §17):** the guest OS comes from the image manifest or the request, never from the provider name, and Windows-only settings are checked per guest. The gate review covers both Capsule runtime and the Hyper-V image provisioner (§17.2). It confirms that no provider-to-OS mapping remains and that existing pairings behave exactly as before |
-| **P7a Observed runs** (proposed split of P7; may start after P1 and the reading half of P2, [§19.5](#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet)) | `argus-fleet` identity, enrollment, heartbeats, clock; `argus-fleet-monitor-v1`; read-only Observer | G-WATCH (§19.5) |
-| **P7b Rest of Fleet** (all of P7 if the split is not accepted) | `argus-fleet` placement, execution, ATES transport; starting a run on another PC | C-04 mixed-fleet test (Python node + Rust node) |
+| **P6 Capsules and provisioning** | `argus-execution`, `argus-capsule`, `argus-guest`, `argus-provisioning` | A03, A04 (native hosts); A07 in-Capsule half (interactive CLI through `argus-guest`); C-05 with both runtime kinds, using a native-agent **test** image built by the conformance suite (operator images are republished only as §16.3 says); ARG-02 and ARG-04 closed; CAP-01…07. **Hyper-V protected bootstrap delivery:** [ADR-002](adr-002-hyperv-protected-bootstrap.md) decided before P6 starts, then implemented and natively accepted for this gate. **Guest-OS-neutral Capsule code (prepares §17):** the guest OS comes from the image manifest or the request, never from the provider name, and Windows-only settings are checked per guest. The gate review covers both Capsule runtime and the Hyper-V image provisioner (§17.2). It confirms that no provider-to-OS mapping remains and that existing pairings behave exactly as before |
+| **P7 Fleet** | `argus-fleet` | C-04 mixed-fleet test (Python node + Rust node) |
 | **P8 Python API and switch** | `argus-py`, packaging re-pointed at native binaries, docs | G-PARITY: every row in the parity inventory checked; G-PERF met or explained; **G-SWITCH**: operator approval, then `argus-app-testing` `0.2.0` releases the Rust implementation in place (§16.4) |
 | **P9 Retire** | Python implementation removed from the tree after one release of overlap | G-RETIRE: no open parity gaps and no regression reports from the overlap release |
 
@@ -294,11 +293,6 @@ The Environment Matrix ([environment-matrix.md](../environment-matrix.md)) is im
 | ARG-11 regression stubs | P4 | engine |
 | ARG-12 honest reporting | P4–P5 | engine + ATES reports + UI |
 | ARG-13 browser teardown | P3 | argus-adapters::browser |
-| ARG-14 confirmed pass, ARG-15 waiting checks | P4, reports in P2 | argus-engine, argus-ates |
-| ARG-16 impossible checks | P4 (refusal), P3 (Linux elements) | argus-engine, argus-adapters::linux |
-| ARG-17 test names in JUnit | P4 | argus-ates reports |
-| ARG-18 untrusted content, action scope | P1 (scope), P4 (marking) | argus-core policy, argus-engine |
-| ARG-19 to ARG-27 Capsule defects | P6 | argus-capsule, argus-execution, argus-provisioning |
 
 ## 13. Testing strategy
 
@@ -306,7 +300,7 @@ The Environment Matrix ([environment-matrix.md](../environment-matrix.md)) is im
 - **Golden fixtures** exported once from the Python implementation (P0), committed under `tests/golden/`, and used for C-01…C-05.
 - **Conformance suite** (`tests/conformance/`): black-box tests that drive the `argus` binary and the API over its public interfaces. They run against both implementations while both exist. A test that passes on Python and fails on Rust is a parity bug.
 - **Porting the existing 123 Python test modules** (the `tests/test_*.py` files at `8e7ebe5`; the six helper modules `conftest.py`, `__init__.py`, `ates_test_support.py` and `fixtures/windows_uia_*.py` are ported only where a ported test still needs them): each Python test is either ported to Rust, turned into a data-driven conformance case (the phrasing sweep, slash round-trips and intent grounding are already data-shaped), or listed as covered by an equivalent test. The mapping is a tracked checklist; no test is dropped silently.
-- **Native acceptance** (Hyper-V, libvirt, Windows UIA, ConPTY, installed Chrome/Edge) runs on real hosts as in the stabilization gates. Mocks never stand in for them. It is proposed that hosted runners count as real hosts for Hyper-V and libvirt, within the limits named in [gate A04](../stabilization-spec.md).
+- **Native acceptance** (Hyper-V, libvirt, Windows UIA, ConPTY, installed Chrome/Edge) runs on real hosts as in the stabilization gates. Mocks never stand in for them.
 
 ## 14. Security requirements specific to the rewrite
 
@@ -418,101 +412,3 @@ Date: 2026-10-07. The operator (the repository owner) approved all seven recomme
 | E-2 | Browser discovery order stated for Windows and macOS; the Linux order is defined in the Linux platform specification. | §6.2; [Linux platform §4](linux-platform.md#4-cli-and-browser-on-linux) |
 | E-3 | The desktop bridge has 36 public methods, not 34: `read_test` and `live_stats` are kept for API parity although the UI does not call them at `8e7ebe5`. | [Parity inventory §11](parity-inventory.md#11-desktop-app-pr-28-design) |
 | E-4 | The Windows 10 test host SHOULD be the oldest Windows 10 release still under Microsoft support at P0 start; LTSB/LTSC 2016 (1607) support is expected to end in October 2026 and MUST be re-checked then. The minimum supported OS is unchanged. | §11 |
-
-## 19. Amendment C — Rust first
-
-Date: 2026-12-31. **Status: decided by the operator on 2026-12-31: Rust first (option C-2).** New features are built in the Rust version, and the Python line keeps to critical fixes. **Only that choice is decided.** The rules in §19.3, the placement of features in §19.4, the split of P7 and the early start of P7a in §19.5, and the recommendation in §19.6 are **proposed** in line with it, and wait for the operator.
-
-### 19.1 Why a decision was needed
-
-- Amendment B froze the Python line to critical fixes and placed Capsules in P6, Fleet in P7, and the Environment Matrix after the switch.
-- The operator then asked for work that this plan puts last: monitoring several PCs and Capsules that work end to end. Two Python branches for it were started on 2026-12-31, before this question was put to the operator.
-- The [gap analysis](../gap-analysis.md) adds features that no plan contained: [trusted verdicts](../trusted-verdicts.md) and [recorded steps](../recorded-steps.md).
-
-### 19.2 Options that were put to the operator
-
-| | C-1. Python first, for a fixed list | **C-2. Rust first (chosen)** | C-3. Stay on Python, end the rewrite |
-|---|---|---|---|
-| New features | Built now, on the Python line | Built in the Rust phases | Built now |
-| Work done twice | Yes: every feature on the list is ported later | No | No |
-| Rust switch | Later than planned | As planned, with the additions in §19.4 | Cancelled |
-| Resource use | Unchanged until the switch | Improves at the switch | Unchanged for good. In the measured browser run Python was 57 MB and the Node driver 84 MB of 504 MB |
-| Main cost | Two moving targets | The features wait for the phases that they depend on | The memory, start-up and packaging goals of ADR-001 are given up |
-
-C-1 was the recommendation. The operator chose C-2.
-
-### 19.3 Rules (proposed)
-
-R-8. New features are built only in the Rust workspace. The Python line receives critical fixes under R-7 and what is needed to release them. Any other exception is an operator decision.
-
-R-9. The pull requests that were open on 2026-12-31 are treated like this. The operator also asked that day for pull requests to be merged once their reviews are clean. A merge made on that word stands, whatever this table recommends:
-
-| Pull request | Treatment |
-|---|---|
-| #44 | Critical: it corrects false and wrong verdicts (ARG-14, ARG-15). Merged on 2026-12-31 |
-| #46 | Critical: a security fix. A Capsule guest could redirect Argus and receive its session token (ARG-21). Merged on 2026-12-31 |
-| #39 | Critical: wrong verdicts on Windows consoles with an older encoding |
-| #48 | Needed: without it no macOS package could be built from `main`. It is the signed copy of #37, which contained #36, and also refreshes the Rust dependencies. Merged on 2026-12-31 |
-| #38 with #41 | Stay an exception. The operator asked for interactive commands on the Python line earlier |
-| #35 | Not critical. **Operator decision.** Recommendation: keep it as a reference for P5, because #43 proposes a new desktop design. Its macOS build fix is on `main` through #48. ARG-13 then stays open on the Python line |
-| #45 | A working model of the view of several PCs, and the reference for P7a. Not merged |
-| #47 | The Capsule repairs (ARG-19, ARG-20 and ARG-22 to ARG-26, without the command of CAP-10) with checks on real Hyper-V and KVM, and the reference for P6. Not merged, unless the operator decides to ship the repairs in the Python version |
-| #43 | A design for P5. It differs from E-1, so it needs an operator decision before P5. Merging the design files does not replace E-1 |
-
-R-10. ARG-18 appears to meet the security rule in R-7, but R-7 leaves every register item it does not name to the Rust line until the operator reclassifies it. Proposed: the operator reclassifies the limit on what the model may do (UNT-02 and UNT-04 of [trusted verdicts](../trusted-verdicts.md#6-untrusted-application-content)) as a critical fix for the Python line. Its other parts wait for P4.
-
-R-11. The Python branches for several PCs (#45) and for Capsules (#47) are references. They are not merged. The one exception is #46. What they found is a requirement for the Rust phases: ARG-19 to ARG-27 for P6, and [observed runs](../fleet.md#observed-runs) with the [monitoring contract](../fleet-monitoring.md) for P7a. No Capsule can start in the Python version until those repairs are shipped, on Linux or on Windows (checked on 0.1.8). Shipping the repairs in the Python version before P6 is an exception under R-8 and an operator decision.
-
-R-12. Existing contracts do not change: C-01 to C-07, all `argus-fleet-*-v1` messages, and the additive-field rule R-1. A new evidence field needs the [ATES additive-fields amendment](ates-additive-fields.md) to be accepted first.
-
-R-13. Every added feature needs the same as a ported one before its phase closes: a specification, fixtures or conformance cases that use the public interfaces, and a line in the gate report.
-
-### 19.4 Which phase each gap belongs to
-
-**Proposed.**
-Gap numbers are those of the [gap analysis](../gap-analysis.md#5-ranked-gaps). The phases keep their order and their gates, apart from P7a (§19.5).
-
-| Phase | Gains |
-|---|---|
-| **P1 Core** | GAP-08: the action scope in the policy. GAP-05: signing keys in the secret store |
-| **P2 Evidence** | The reading half is built first (§19.5). GAP-01: step counts in reports (`ates-report-v2`). GAP-05: signing and `argus verify` |
-| **P3 Adapters** | GAP-04: element state, value and count, where an adapter can read them. GAP-06: a description of a target that survives small changes. GAP-11: Linux desktop elements through AT-SPI, as already planned |
-| **P4 Engine** | GAP-01 and GAP-04: verdict rules, waiting checks, new kinds of checks. GAP-06: replay. GAP-07: fault proof for the browser and for changed expected values. GAP-08: marking of untrusted content. GAP-12: JUnit with test and suite names. GAP-14: exploration. GAP-16: settings from the command line. GAP-17: the first accuracy fixtures |
-| **P5 UI** | GAP-01: step results in every view. GAP-12: MCP server. GAP-15: visual record. GAP-16: settings in the desktop app |
-| **P6 Capsules** | GAP-02, with ARG-19 to ARG-27. GAP-07: faults inside Capsules. GAP-14: keeping the Capsule of a finding |
-| **P7a Observed runs** | GAP-03 (§19.5) |
-| **P7b Rest of Fleet** | GAP-09: starting a run on another PC |
-| **P8 Switch** | GAP-12: GitHub Action. GAP-17: published accuracy figure. GAP-19: signed installers, if the operator buys certificates |
-| **After the switch** | GAP-20 first (§17), then the queue of GAP-09, GAP-10, macOS desktop testing (GAP-11) and GAP-13 |
-
-GAP-18 is covered by R-9.
-
-### 19.5 P7a: the view of several PCs, earlier than the rest of Fleet
-
-**Proposed.**
-The operator named this first. It only reads runs, so it does not depend on the Rust engine, the adapters, Capsules or the desktop app. The current Python release already writes what the view needs. On 2026-12-31 a separate process on Linux followed the `evidence.jsonl` of a running test on `main`: the events of each step were complete on disk when the step ended. The Rust programs can therefore watch PCs that still run the Python release, without a change to it.
-
-P7a MAY start when P1 and the reading half of P2 are done, beside P3 and the writing half of P2. It does not wait for P4 to P6.
-
-| Needed | From |
-|---|---|
-| Finding projects, configuration, run history, Node key file | P1 |
-| Identifiers, event types, strict reading of `evidence.jsonl`, manifest verification | P2, reading half |
-| Identity, enrollment, heartbeats, clock assessment | `argus-fleet`, against the golden messages. Placement and execution stay in P7b |
-| `argus-fleet-monitor-v1`, join code, run feed, Control Center store, Node Agent, Observer page | New, from [Fleet monitoring](../fleet-monitoring.md); reference: draft PR #45 |
-| A read-only page on the local machine with its own access token | §8.1 rules, without Tauri |
-
-Limits while the watched PC runs the Python release:
-
-- That release announces no runs, so the project folders to watch are chosen on that PC (FMN-01).
-- Test names and the wording of steps are redacted in the evidence. During a run the view shows the PC, the adapter, step kinds, counts, statuses and times. The name comes from the run history after the run, matched by time, because the two share no identifier.
-- There are no live pictures. They come with the Rust engine.
-- A run whose process was ended from outside has no final event. It is shown as "lost contact", never as passed or failed.
-
-**G-WATCH (exit gate):** the [acceptance points for observed runs](../fleet.md#acceptance-for-this-slice) on two real PCs, at least one with Windows and at least one running the Python release; every golden Fleet message verifies; reading the evidence of a running test on Windows does not disturb the test (not checked yet).
-
-### 19.6 What has to happen first
-
-P1 is blocked by gate G-FOUND: the three Windows measurements in the [P0 gate report](p0-gate-report.md) are missing. That report allows P1 to start without them only if the operator accepts it explicitly. The choice of C-2 does not say so.
-
-Recommendation: accept it. The measurements are only compared at G-PERF, and the Python release stays installable, so they can be taken at any time before the switch.

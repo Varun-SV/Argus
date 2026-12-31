@@ -86,7 +86,9 @@ class _DirectoryFile:
             raise KnowledgeFileError(str(exc)) from exc
 
     @contextmanager
-    def open(self, mode="r", encoding=None):
+    def open(self, mode="r", encoding=None, errors=None):
+        if "b" not in mode and encoding is None:
+            encoding = "utf-8"
         flags = {"r": os.O_RDONLY, "w": os.O_WRONLY | os.O_CREAT,
                  "a": os.O_WRONLY | os.O_CREAT | os.O_APPEND}[mode[0]]
         self.exists()
@@ -118,7 +120,7 @@ class _DirectoryFile:
             self._assert_identity(fd)
             if mode == "w":
                 os.ftruncate(fd, 0)
-            stream = io.open(fd, mode=mode, encoding=encoding)
+            stream = io.open(fd, mode=mode, encoding=encoding, errors=errors)
             yield stream
             self._assert_identity(fd)
             stream.flush()
@@ -129,16 +131,16 @@ class _DirectoryFile:
             else:
                 stream.close()
 
-    def read_text(self, encoding=None):
-        with self.open(encoding=encoding) as stream:
+    def read_text(self, encoding="utf-8", errors=None):
+        with self.open(encoding=encoding, errors=errors) as stream:
             return stream.read()
 
     def read_bytes(self):
         with self.open("rb") as stream:
             return stream.read()
 
-    def write_text(self, value, encoding=None):
-        with self.open("w", encoding=encoding) as stream:
+    def write_text(self, value, encoding="utf-8", errors=None):
+        with self.open("w", encoding=encoding, errors=errors) as stream:
             return stream.write(value)
 
     def unlink(self):

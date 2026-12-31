@@ -64,9 +64,10 @@ def test_incomplete_run_renders_unverified_report_with_unknown_terminal_status(t
     assert verified.trust_state is FinalizationTrustState.UNVERIFIED_DERIVED
 
     suite = ET.parse(bundle.junit_path).getroot()
+    props = suite.find("properties")
     properties = {
         item.attrib["name"]: item.attrib["value"]
-        for item in suite.find("properties") or ()
+        for item in (props if props is not None else ())
     }
     assert properties["ates.run_status"] == ""
     assert properties["ates.run_terminal_status_known"] == "false"

@@ -29,6 +29,61 @@ def _action(**kw):
     return json.dumps(kw)
 
 
+def test_roam_skips_an_unavailable_control_and_finishes_verified(tmp_path):
+    from argus.gui.app import ArgusAPI
+
+    class EditOnly(FakeAdapter):
+        def observe(self, include_screenshot=True):
+            obs = super().observe(include_screenshot)
+            for el in obs.elements:
+                el.supported_actions = ("type",) if el.control_type == "Edit" else ()
+            return obs
+
+    provider = FakeProvider([
+        _action(action="click", element_id=1),
+        _action(action="type", element_id=1, text="sample"),
+    ])
+    target = EditOnly()
+    folder = tmp_path / ".argus/roam/20261223-121212-aabbccdd"
+    session = roam("editor.exe", provider, target, Budget(max_tokens=241, tracker=provider.tracker),
+                   folder, project_dir=tmp_path)
+    assert target._action_count == 1
+    assert target.app.text_content == "sample"
+    assert "actions: type" in provider.calls[0]["user"]
+    assert "skipped" in provider.calls[1]["user"].lower()
+    assert session.execution_status == "pass"
+    assert session.actions[0]["skipped"] is True
+    assert "**Actions taken:** 1" in (folder / "report.md").read_text(encoding="utf-8")
+    api = ArgusAPI(tmp_path)
+    assert api.evidence(session.ates_run_id)["verified"]
+    row = api.recent_runs()[0]
+    assert row["actions"] == 1 and row["skipped"] == 1
+    assert [s["status"] for s in api.run_details(row["id"])["steps"]] == ["skipped", "done"]
+
+
+def test_roam_stops_before_sharing_a_file_dialog(tmp_path):
+    from argus.adapters.base import ProtectedDialogError
+
+    class Picker(FakeAdapter):
+        def observe(self, include_screenshot=True):
+            raise ProtectedDialogError("stopped for privacy at a Windows file dialog")
+
+        def close(self):
+            self.closed = True
+
+    provider = FakeProvider([])
+    adapter = Picker()
+    folder = tmp_path / "session"
+    session = roam("app.exe", provider, adapter, Budget(max_seconds=1), folder)
+    assert adapter.closed
+    assert not provider.calls and not session.actions and not session.findings
+    assert session.execution_status == "cancelled"
+    saved = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+    assert saved["ates_run_id"] == session.ates_run_id
+    assert saved["execution_status"] == "cancelled"
+    assert "privacy" in saved["stopped_reason"]
+
+
 def test_roam_explores_and_reports_model_bug(tmp_path):
     provider = FakeProvider([
         _action(action="click", element_id=2, why="open File menu"),

@@ -5,13 +5,16 @@ suite without the optional browser dependency or a browser installation.
 """
 
 import json
+import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import yaml
 
+from argus.adapters.browser_adapter import BrowserAdapter, chromium_launch_options
 from argus.config import ArgusConfig
 from argus.gui.app import ArgusAPI, WEB_DIR
 from tests.conftest import FakeProvider
@@ -203,7 +206,7 @@ def desktop_browser(tmp_path, monkeypatch):
     try:
         with playwright.sync_playwright() as p:
             try:
-                browser = p.chromium.launch()
+                browser = p.chromium.launch(**chromium_launch_options(p.chromium))
             except playwright.Error as exc:
                 if "Executable doesn't exist" in str(exc):
                     pytest.skip("Run playwright install chromium to enable desktop browser checks")
@@ -241,6 +244,107 @@ def test_invalid_capsule_provider_shows_guidance_before_job_creation(desktop_bro
     page.wait_for_function("state.conv.msgs.some(m=>m.error && m.text.includes('Capsule provider'))")
     assert api._jobs == {}
     assert api.set_environment("local")["ok"]
+
+
+def test_browser_roam_chat_confirms_bare_domain_before_launch(desktop_browser, monkeypatch):
+    page, api, _ = desktop_browser
+    provider = FakeProvider([])
+    launches = []
+
+    def capture_roam(target, adapter, minutes, *args):
+        launches.append((target, adapter, minutes))
+        return {"ok": False, "error": "Roam intercepted by the test."}
+
+    monkeypatch.setattr(ArgusConfig, "make_provider", lambda *args, **kwargs: provider)
+    monkeypatch.setattr(api, "start_roam", capture_roam)
+    box = page.locator("#input")
+    box.fill("can you roam through cascadeai.in through a browser for 5 minutes?")
+    box.press("Enter")
+
+    page.get_by_text("Explore https://cascadeai.in", exact=True).wait_for()
+    review = page.locator("#followups.action-review")
+    review.get_by_text("Browser", exact=False).wait_for()
+    review.get_by_text("5 minutes", exact=False).wait_for()
+    start = review.get_by_role("button", name="Start Roam", exact=True)
+    start.wait_for()
+    assert not provider.calls and not launches and not api._jobs
+
+    start.click()
+    page.get_by_text("Roam intercepted by the test.", exact=True).wait_for()
+    assert launches == [("https://cascadeai.in", "browser", 5)]
+
+
+def test_roam_browser_form_accepts_a_domain_without_a_scheme(desktop_browser, monkeypatch):
+    page, api, _ = desktop_browser
+    page.set_default_timeout(8000)
+    launched = []
+
+    def capture(job, cfg):
+        launched.append((job["target"], job["adapter"], job["minutes"]))
+        job.update(running=False, status="done", stopped_reason="Test completed")
+
+    monkeypatch.setattr(api, "_roam_worker", capture)
+    page.get_by_role("button", name="Start Roam", exact=True).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Target type").select_option("browser")
+    dialog.get_by_label("Website URL").fill("cascadeai.in/Path?q=One")
+    dialog.get_by_label("Duration (minutes)").fill("5")
+    dialog.get_by_role("button", name="Start Roam", exact=True).click()
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='roam' && !m.snap.running)")
+    assert launched == [("https://cascadeai.in/Path?q=One", "browser", 5)]
+
+
+def test_browser_roam_chat_clicks_local_page_and_verifies_evidence(desktop_browser, monkeypatch):
+    from functools import partial
+
+    from argus.tokens import Budget
+
+    page, api, project = desktop_browser
+    site = project / "synthetic-site"
+    site.mkdir()
+    (site / "index.html").write_text(
+        """<title>Roam fixture</title>
+        <button onclick="this.textContent='Sample opened'">Open sample</button>"""
+    )
+    provider = FakeProvider(['{"action":"click","element_id":0}'])
+
+    def scripted_provider(self, tracker=None):
+        if tracker is not None:
+            provider.tracker = tracker
+        return provider
+
+    # Each scripted turn costs 120 tokens. Permit one click and observe its result.
+    monkeypatch.setattr(ArgusConfig, "make_provider", scripted_provider)
+    monkeypatch.setattr(ArgusConfig, "make_budget", lambda self, tracker, **kwargs:
+                        Budget(max_seconds=15, max_tokens=121, tracker=tracker))
+    handler = partial(SimpleHTTPRequestHandler, directory=site)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            host = f"127.0.0.1:{server.server_port}"
+            box = page.locator("#input")
+            box.fill(f"roam through {host} through a browser for 5 minutes?")
+            box.press("Enter")
+            page.get_by_text(f"Explore http://{host}", exact=True).wait_for()
+            assert not api._jobs and not provider.calls
+            page.locator("#followups").get_by_role("button", name="Start Roam", exact=True).click()
+            page.wait_for_function("state.conv.msgs.some(m=>m.kind==='roam' && !m.snap.running)",
+                                   timeout=30000)
+        finally:
+            server.shutdown()
+
+    snap = page.evaluate("state.conv.msgs.find(m=>m.kind==='roam').snap")
+    assert (snap["target"], snap["adapter"], snap["env"], snap["minutes"]) == (
+        f"http://{host}", "browser", "local", 5)
+    assert snap["status"] == "done", snap["stopped_reason"]
+    assert snap["actions_taken"] == 1
+    assert "Open sample" in provider.calls[0]["user"]
+    assert "Sample opened" in provider.calls[1]["user"]
+    card = page.locator(".card").filter(has_text=f"Roamed http://{host}")
+    card.get_by_text("Finished", exact=True).wait_for()
+    card.get_by_role("button", name="Evidence", exact=True).click()
+    page.get_by_text("Manifest verified", exact=False).wait_for()
+    assert api.evidence(snap["evidence_key"])["state"] == "bound_verified"
 
 
 def test_zero_duration_chat_shows_explanation_without_starting_roam(desktop_browser, monkeypatch):
@@ -329,9 +433,11 @@ def test_chat_run_draft_evidence_watch_and_keyboard(desktop_browser):
     assert not (project / ".argus" / draft["file"]).exists()
     page.evaluate("execute(I('dry_run', {tests:'draft',draft:state.conv.msgs.find(m=>m.kind==='spec').draft.id}))")
     page.wait_for_function("state.conv.msgs.some(m=>m.kind==='dry')")
-    page.locator(".card").get_by_role("button", name="Save to .argus", exact=True).click()
+    page.locator(".card").get_by_role("button", name="Review draft", exact=True).click()
+    page.get_by_role("button", name="Save test", exact=True).click()
     page.wait_for_function("state.conv.msgs.find(m=>m.kind==='spec').draft.saved")
     assert (project / ".argus" / draft["file"]).is_file()
+    page.locator("#workspace-close").click()
     page.evaluate("runChip('Watch', I('watch', {action:'start'}))")
     page.wait_for_function("state.watchOn")
     file = project / ".argus" / "smoke.test.yaml"
@@ -340,6 +446,293 @@ def test_chat_run_draft_evidence_watch_and_keyboard(desktop_browser):
     page.evaluate("execute(I('watch',{action:'stop'}))")
     page.wait_for_function("!state.watchOn")
     assert page.locator(".box-row").evaluate("e=>e.scrollWidth<=e.clientWidth")
+
+
+def test_workspace_creates_edits_runs_and_verifies_command_test(desktop_browser):
+    page, api, project = desktop_browser
+    page.locator('[data-nav="tests"]').click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="New test").click()
+    dialog.get_by_label("Test name").fill("Workspace execution")
+    dialog.get_by_label("Command", exact=True).fill(
+        "cmd.exe /d /c echo Workspace ready" if os.name == "nt" else "/bin/echo Workspace ready")
+    dialog.get_by_role("button", name="Add check").click()
+    dialog.get_by_label("Check 2", exact=True).select_option("stdout_contains")
+    dialog.get_by_label("Expected value for step 2").fill("Workspace ready")
+    dialog.get_by_role("button", name="Save & run", exact=True).click()
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='run' && m.snap.status==='pass')")
+    assert (project / ".argus" / "workspace-execution.test.yaml").is_file()
+    page.locator('[data-nav="history"]').click()
+    dialog.get_by_role("button", name="Evidence").click()
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='evidence' && m.e.verified)")
+    page.locator('[data-nav="tests"]').click()
+    dialog.get_by_role("button", name="Edit Workspace execution").click()
+    assert dialog.get_by_label("Expected value for step 2").input_value() == "Workspace ready"
+
+
+def test_workspace_configuration_and_capsule_preflight(desktop_browser):
+    page, api, _ = desktop_browser
+    page.locator("#settings-btn").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Provider", exact=True).select_option("gemini")
+    dialog.get_by_label("Model or deployment ID").fill("ui-test-model")
+    dialog.get_by_label("Use as the default provider").check()
+    dialog.get_by_role("button", name="Save model settings").click()
+    dialog.get_by_text("Model settings saved.").wait_for()
+    assert api.app_info()["model"] == "ui-test-model"
+    dialog.get_by_role("button", name="Capsules", exact=True).click()
+    dialog.get_by_role("button", name="Build from ISO", exact=True).click()
+    dialog.get_by_label("Operating system").select_option("windows-11")
+    dialog.get_by_text("Publishing Windows 11 ISO builds is blocked", exact=False).wait_for()
+    assert dialog.get_by_role("button", name="Build verified image").is_disabled()
+
+
+def test_desktop_controls_persist_and_show_effective_values(desktop_browser):
+    page, api, project = desktop_browser
+    page.set_default_timeout(4500)
+    page.get_by_role("button", name="New test", exact=True).first.wait_for()
+    page.locator("#settings-btn").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Memory", exact=True).click()
+    dialog.get_by_label("Memory backend").select_option("json")
+    dialog.get_by_label("Memory folder").fill("local-data")
+    dialog.get_by_label("Store observations").check()
+    dialog.get_by_role("button", name="Save memory").click()
+    dialog.get_by_text("Memory settings saved.").wait_for()
+    assert api.app_info()["memory"] is True
+    dialog.get_by_role("button", name="Machine", exact=True).click()
+    dialog.get_by_label("Virtual CPUs").fill("3")
+    dialog.get_by_label("Memory (MB)").fill("4096")
+    dialog.get_by_role("button", name="Save machine").click()
+    dialog.get_by_text("Machine settings saved.").wait_for()
+    assert api.desktop_settings()["capsule"]["cpu_count"] == 3
+    dialog.get_by_role("button", name="Project", exact=True).click()
+    dialog.get_by_label("Time budget").fill("12")
+    dialog.get_by_role("button", name="Save project defaults").click()
+    dialog.get_by_text("Project defaults saved.").wait_for()
+    page.keyboard.press("Escape")
+    page.keyboard.press("Control+,")
+    dialog.get_by_role("button", name="Memory", exact=True).click()
+    assert dialog.get_by_label("Memory folder").input_value() == "local-data"
+    assert page.evaluate("document.querySelector('.workspace-content').scrollWidth <= document.querySelector('.workspace-content').clientWidth")
+    assert api.app_info()["time_minutes"] == 12
+
+
+def test_roam_history_shows_actions_and_verified_evidence(desktop_browser):
+    from argus.engine.roam import roam
+    from argus.tokens import Budget
+    from tests.conftest import FakeAdapter, FakeProvider
+
+    page, api, project = desktop_browser
+    provider = FakeProvider(['{"action":"click","element_id":2}'])
+    roam("sample.exe", provider, FakeAdapter(), Budget(max_tokens=121, tracker=provider.tracker),
+         project / ".argus/roam/20261223-101010-11111111", project_dir=project)
+    page.locator('[data-nav="history"]').click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_text("Roam · sample.exe", exact=True).wait_for(timeout=5000)
+    dialog.get_by_role("button", name="Details").click()
+    dialog.get_by_text("Action 1 · click", exact=True).wait_for(timeout=5000)
+    assert "assertions evaluated" not in dialog.inner_text()
+    dialog.get_by_role("button", name="Evidence", exact=True).click()
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='evidence' && m.e.verified)")
+
+
+def test_home_smoke_to_history_and_review_without_chat(desktop_browser):
+    page, api, project = desktop_browser
+    page.set_default_timeout(5000)
+    page.get_by_role("button", name="Run smoke test", exact=True).click()
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='run' && m.snap.status==='pass')", timeout=20000)
+    page.get_by_text("No model needed", exact=False).first.wait_for()
+    page.locator('[data-nav="history"]').click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Details").click()
+    dialog.get_by_text("2 assertions", exact=False).wait_for()
+    dialog.get_by_role("button", name="Evidence", exact=True).click()
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='evidence' && m.e.verified)")
+
+
+@pytest.mark.parametrize("args", [[], ["--profile", "User one"]])
+def test_roam_form_forwards_all_values_through_the_native_bridge(desktop_browser, monkeypatch, args):
+    """Use pywebview's actual function generator, including its JavaScript parameter names."""
+    import inspect
+    from importlib.resources import files
+
+    pytest.importorskip("webview")
+    page, api, _ = desktop_browser
+    page.set_default_timeout(6000)
+    params = list(inspect.signature(api.start_roam).parameters)
+    native_js = files("webview").joinpath("js", "api.js").read_text(encoding="utf-8")
+    page.evaluate("() => { window.testBridge = window.pywebview.api; }")
+    page.add_script_tag(content=native_js % {"token": "local-test", "platform": "edgechromium"})
+    page.evaluate("""params => {
+      const bridge = window.pywebview;
+      const replies = new Map();
+      bridge._checkValue = (_, resolve, reject, id) => replies.set(id, {resolve, reject});
+      bridge._jsApiCallback = (name, values, id) => {
+        window.forwarded = values;
+        const {resolve, reject} = replies.get(id);
+        replies.delete(id);
+        window.testBridge[name](...values).then(resolve, reject);
+      };
+      bridge._createApi([{func: "start_roam", params}]);
+      const roam = bridge.api.start_roam;
+      bridge.api = new Proxy(window.testBridge, {get: (target, key) =>
+        key === "start_roam" ? roam : target[key]});
+    }""", params)
+    launched = []
+
+    def capture(job, cfg):
+        launched.append(job["target"])
+        job.update(running=False, status="done", stopped_reason="Test completed")
+
+    monkeypatch.setattr(api, "_roam_worker", capture)
+    page.get_by_role("button", name="Start Roam", exact=True).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Target type").select_option("desktop-gui")
+    dialog.get_by_label("Application to launch").fill("notepad.exe")
+    dialog.get_by_label("Duration (minutes)").fill("1")
+    if args:
+        dialog.get_by_text("Launch arguments", exact=True).click()
+        dialog.get_by_label("Arguments", exact=True).fill("\n".join(args))
+    dialog.get_by_role("button", name="Start Roam", exact=True).click()
+    page.wait_for_function("Array.isArray(window.forwarded)")
+    assert page.evaluate("window.forwarded") == ["notepad.exe", "desktop-gui", 1, False, {}, args]
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='roam')")
+    assert len(launched) == 1 and launched[0].startswith("notepad.exe")
+    assert not args or "User one" in launched[0]
+
+
+def test_chatgpt_plan_is_separate_from_api_keys(desktop_browser, monkeypatch):
+    page, api, project = desktop_browser
+    page.set_default_timeout(6500)
+    connected = []
+    monkeypatch.setattr(api, "chatgpt_profiles", lambda: {"ok": True, "accounts": connected, "selected": ""})
+
+    def login(account=""):
+        connected.append({"id": "sample", "label": "Sample account", "connected": True})
+        return {"ok": True, "account": "sample", "first": False}
+
+    monkeypatch.setattr(api, "chatgpt_login", login)
+    monkeypatch.setattr(api, "chatgpt_models", lambda account: {
+        "ok": True, "models": [{"id": "model-slug", "label": "Plan model"}]})
+    page.locator("#settings-btn").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Provider", exact=True).select_option("chatgpt")
+    assert not dialog.get_by_label("API key", exact=True).count()
+    dialog.get_by_role("button", name="Continue with ChatGPT").click()
+    dialog.get_by_label("ChatGPT model").select_option("model-slug")
+    assert dialog.get_by_label("ChatGPT account").input_value() == "sample"
+    assert dialog.get_by_role("button", name="Manage usage").is_visible()
+    assert dialog.get_by_role("button", name="Save model settings").is_enabled()
+
+
+def test_workspace_home_and_unsaved_changes(desktop_browser):
+    page, api, project = desktop_browser
+    page.set_default_timeout(5000)
+    page.get_by_role("button", name="New test", exact=True).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Test name").fill("Still editing")
+    page.once("dialog", lambda prompt: prompt.dismiss())
+    page.keyboard.press("Escape")
+    assert dialog.is_visible()
+    assert dialog.get_by_label("Test name").input_value() == "Still editing"
+    page.once("dialog", lambda prompt: prompt.accept())
+    dialog.get_by_role("button", name="Back to tests").click()
+    dialog.get_by_role("button", name="New test").wait_for()
+    page.keyboard.press("Escape")
+    page.locator("#settings-btn").click()
+    dialog.get_by_label("Model or deployment ID").fill("keep-my-draft")
+    page.once("dialog", lambda prompt: prompt.dismiss())
+    dialog.get_by_role("button", name="Project", exact=True).click()
+    assert dialog.get_by_label("Model or deployment ID").input_value() == "keep-my-draft"
+    page.once("dialog", lambda prompt: prompt.accept())
+    page.keyboard.press("Escape")
+    page.locator("#help-btn").click()
+    page.get_by_role("button", name="Workspace home").click()
+    page.get_by_role("button", name="Run smoke test").wait_for()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows UI Automation")
+def test_visual_editor_runs_owned_desktop_application(desktop_browser):
+    import sys
+    from pathlib import Path
+
+    pytest.importorskip("win32gui")
+    pytest.importorskip("pywinauto")
+    page, api, project = desktop_browser
+    fixture = Path(__file__).parent / "fixtures" / "windows_uia_target.py"
+    page.get_by_role("button", name="New test", exact=True).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Test type").select_option("desktop-gui")
+    dialog.get_by_label("Test name").fill("Desktop window")
+    dialog.get_by_label("Application to launch").fill(sys.executable)
+    dialog.get_by_text("Launch arguments", exact=True).click()
+    dialog.get_by_label("Arguments", exact=True).fill(str(fixture) + "\nArgus desktop fixture")
+    dialog.get_by_label("Check 1", exact=True).select_option("window_title_contains")
+    dialog.get_by_label("Expected value for step 1").fill("Argus desktop fixture")
+    dialog.get_by_role("button", name="Save & run", exact=True).click()
+    page.wait_for_function("""state.conv.msgs.some(m=>m.kind==='run'
+        && ['pass','fail','error','cancelled'].includes(m.snap.status))""", timeout=35000)
+    assert page.evaluate("state.conv.msgs.find(m=>m.kind==='run').snap.status") == "pass", (
+        page.locator("#thread").inner_text())
+
+
+def test_visual_editor_runs_a_local_website_without_a_model(desktop_browser, monkeypatch):
+    page, api, project = desktop_browser
+    fixture = project / "small page.html"
+    fixture.write_text("<title>Argus local fixture</title><h1>Ready to test</h1>")
+
+    def no_calls(*args, **kwargs):
+        raise AssertionError("Checking page title should not need a model")
+
+    monkeypatch.setattr(ArgusConfig, "make_provider", no_calls)
+    page.get_by_role("button", name="New test", exact=True).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Test type").select_option("browser")
+    dialog.get_by_label("Test name").fill("Local website")
+    dialog.get_by_label("Website URL").fill(fixture.as_uri())
+    dialog.get_by_label("Expected value for step 1").fill("Argus local fixture")
+    dialog.get_by_role("button", name="Save & run", exact=True).click()
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='run' && m.snap.status==='pass')", timeout=20000)
+    assert (project / ".argus" / "local-website.test.yaml").exists()
+    page.locator('[data-nav="history"]').click()
+    dialog.get_by_role("button", name="Evidence", exact=True).click()
+    page.wait_for_function("state.conv.msgs.some(m=>m.kind==='evidence' && m.e.verified)")
+
+
+def test_memory_service_check_never_saves_untested_values(desktop_browser, monkeypatch):
+    page, api, project = desktop_browser
+    before = api.desktop_settings()["revision"]
+    monkeypatch.setattr(api, "check_embeddings", lambda values: {
+        "ok": values.get("embedding_backend") == "ollama", "dimensions": 768})
+    page.locator("#settings-btn").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Memory", exact=True).click()
+    dialog.get_by_label("Memory backend").select_option("semantic")
+    dialog.get_by_label("Embedding model", exact=True).fill("test-embed")
+    dialog.get_by_role("button", name="Check embedding model").click()
+    dialog.get_by_text("Received a vector with 768 dimensions.").wait_for()
+    assert api.desktop_settings()["revision"] == before
+    dialog.get_by_role("button", name="Save memory settings").click()
+    dialog.get_by_text("Memory settings saved.").wait_for()
+    assert api.desktop_settings()["knowledge"]["embedding_model"] == "test-embed"
+
+
+def test_browser_adapter_can_launch_again_after_close(desktop_browser):
+    page, _, _ = desktop_browser
+    url = page.url
+
+    def launch_twice():
+        adapter = BrowserAdapter()
+        for _ in range(2):
+            adapter.launch(url)
+            try:
+                assert adapter.observe(include_screenshot=False).window_title == "Argus"
+            finally:
+                adapter.close()
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        worker.submit(launch_twice).result(timeout=30)
 
 
 def test_reload_restores_live_watch_and_handles_missing_jobs_and_corrupt_cards(desktop_browser):
@@ -406,7 +799,7 @@ def test_provider_environment_and_unavailable_knowledge_are_visible(desktop_brow
     page.locator("#model-btn").click()
     config.write_text("providers: [\napi_key: sentinel-secret\n")
     page.locator("#model-menu").get_by_role("menuitemradio", name=re.compile("^anthropic")).click()
-    page.get_by_text("Could not load .argus/config.yaml.", exact=False).wait_for()
+    page.get_by_text("Open Settings to recover this project.", exact=False).wait_for()
     assert "sentinel-secret" not in page.locator("body").inner_text()
 
 
@@ -567,7 +960,7 @@ def test_regression_draft_pending_owner_autosave_and_reload(desktop_browser, ent
     if outcome == "draft":
         draft = next(m["draft"] for m in saved["msgs"] if m["kind"] == "spec")
         assert draft["id"] == "round-five-draft" and not draft.get("saved")
-        assert any(f.get("intent", {}).get("intent") == "save_test" for f in saved["followups"])
+        assert any(f.get("intent", {}).get("intent") == "edit_draft" for f in saved["followups"])
         assert not (project / ".argus" / "regression.test.yaml").exists()
     else:
         assert any(m.get("error") and "Draft unavailable" in m["text"] for m in saved["msgs"])
@@ -781,10 +1174,10 @@ def test_a_proposal_runs_only_when_its_command_chip_is_clicked(desktop_browser):
                                                command: '/report', summary: 'Show recent runs'}});
     }""")
     assert page.evaluate("window.ranReport") == 0
-    assert page.evaluate("state.conv.followups.map(f => f.label)") == ["/report", "Never mind"]
-    page.locator("#followups").get_by_role("button", name="/report", exact=True).click()
+    assert page.evaluate("state.conv.followups.map(f => f.label)") == ["Show recent runs", "Never mind"]
+    page.locator("#followups").get_by_role("button", name="Show recent runs", exact=True).click()
     page.wait_for_function("window.ranReport === 1")
-    assert page.evaluate("state.conv.msgs.some(m => m.kind === 'user' && m.text === '/report')")
+    assert page.evaluate("state.conv.msgs.some(m => m.kind === 'user' && m.text === 'Show recent runs')")
 
 
 def test_a_chat_whose_job_finishes_late_is_ranked_new_and_kept(desktop_browser):

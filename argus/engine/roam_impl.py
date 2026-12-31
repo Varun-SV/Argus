@@ -31,7 +31,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional
 
-from argus.adapters.base import Adapter, AdapterError
+import yaml
+
+from argus.adapters.base import Adapter, AdapterError, ProtectedDialogError
 from argus.engine.agent import ACTION_SCHEMA, extract_actions, observation_prompt
 from argus.providers.base import LLMProvider, ProviderError
 from argus.tokens import Budget
@@ -42,7 +44,9 @@ desktop application, like a child poking at everything to see what breaks.
 Your mission: discover bugs, crashes, confusing UI and broken flows.
 
 Behaviour:
-- Explore broadly: open every menu, click every button, fill every field.
+- Explore reversible controls inside the test app. Use only synthetic inputs.
+- Do not open file pickers or recent files, save or delete data, change system
+  settings, interact with accounts, share data, or send anything externally.
 - Try edge cases: empty input, very long text, special characters, rapid
   repeated actions, cancel mid-operation.
 - Note what you expected vs what happened.
@@ -82,10 +86,19 @@ class RoamSession:
     tokens: dict = field(default_factory=dict)
     stopped_reason: str = ""
     duration_s: float = 0.0
+    adapter: str = "desktop-gui"
 
     def log(self, line: str) -> None:
         stamp = time.strftime("%H:%M:%S")
         self.journal.append(f"[{stamp}] {line}")
+
+    @property
+    def completed_actions(self) -> int:
+        return sum("error" not in event for event in self.actions)
+
+    @property
+    def skipped_actions(self) -> int:
+        return sum(bool(event.get("skipped")) for event in self.actions)
 
 
 def roam(
@@ -100,7 +113,8 @@ def roam(
     memory_dir: Optional[Path] = None,
     knowledge_store=None,  # Optional[KnowledgeStore]
 ) -> RoamSession:
-    session = RoamSession(target=target, provider=provider.describe())
+    session = RoamSession(target=target, provider=provider.describe(),
+                          adapter=getattr(adapter, "type_name", "desktop-gui"))
     session_dir.mkdir(parents=True, exist_ok=True)
     shots_dir = session_dir / "shots"
     shots_dir.mkdir(exist_ok=True)
@@ -310,6 +324,23 @@ def roam(
                     history.append("(model tried to stop — roaming continues)")
                     continue
 
+                # Check what is possible in this observation before asking the
+                # dispatcher to perform anything. A stale control is a planning
+                # miss. Policy errors and uncertain dispatches still go to ATES.
+                if kind in ("type", "click") and any(el.supported_actions is not None for el in obs.elements):
+                    element = next((el for el in obs.elements if el.element_id == action.get("element_id")), None)
+                    if element is None or (element.supported_actions is not None and kind not in element.supported_actions):
+                        reason = f"{kind} skipped: no matching control supports that action"
+                        session.actions.append({"action": action, "error": reason, "skipped": True})
+                        consecutive_action_failures += 1
+                        history.append(reason + ". Choose a different supported action.")
+                        emit(f"#{len(session.actions)} {reason}")
+                        if consecutive_action_failures >= _ACTION_FAIL_STOP_AT:
+                            session.stopped_reason = (
+                                f"stopped after {_ACTION_FAIL_STOP_AT} consecutive action failures"
+                            )
+                        break
+
                 try:
                     note = adapter.act(action)
                     session.actions.append({"action": action, "note": note})
@@ -331,6 +362,8 @@ def roam(
                         prev_state_id = current_state_id
                         if not obs.process_alive:
                             break  # exit batch, outer crash detector fires next iteration
+                except ProtectedDialogError:
+                    raise
                 except BaseException as exc:
                     unresolved_operation_id = getattr(adapter, "unresolved_operation_id", None)
                     if unresolved_operation_id is None and not isinstance(exc, AdapterError):
@@ -358,6 +391,9 @@ def roam(
             if tokens["calls"] % 10 == 0 and on_event:
                 on_event(f"tokens so far: {tokens['total_tokens']} ({tokens['calls']} calls)")
             time.sleep(0.4)
+    except ProtectedDialogError as exc:
+        session.stopped_reason = str(exc)
+        emit(session.stopped_reason)
     finally:
         try:
             adapter.close()
@@ -368,14 +404,14 @@ def roam(
     session.tokens = provider.tracker.snapshot()
     emit(
         f"roam finished: {session.stopped_reason or 'budget reached'} · "
-        f"{len(session.actions)} actions · {len(session.findings)} findings · "
+        f"{session.completed_actions} actions · {session.skipped_actions} skipped · "
+        f"{len(session.findings)} findings · "
         f"{session.tokens.get('total_tokens', 0)} tokens"
     )
 
     _write_report(session, session_dir)
     if generate_regressions and session.findings:
         _write_regressions(session, session_dir)
-    _write_session_json(session, session_dir)
     if memory_dir:
         _save_memory(memory_dir, target, session)
     if knowledge_store is not None:
@@ -421,7 +457,8 @@ def _write_report(session: RoamSession, session_dir: Path) -> Path:
         f"- **Provider:** `{session.provider}`",
         f"- **Started:** {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(session.started_at))}",
         f"- **Duration:** {session.duration_s:.0f}s",
-        f"- **Actions taken:** {len(session.actions)}",
+        f"- **Actions taken:** {session.completed_actions}",
+        f"- **Skipped requests:** {session.skipped_actions}",
         f"- **Findings:** {len(session.findings)}",
         f"- **Tokens used:** {session.tokens.get('total_tokens', 0)} "
         f"({session.tokens.get('calls', 0)} LLM calls)",
@@ -462,24 +499,18 @@ def _write_regressions(session: RoamSession, session_dir: Path) -> None:
     """Emit a regression-test stub per finding for the user to refine."""
     for i, f in enumerate(session.findings, 1):
         safe = re.sub(r"[^a-z0-9]+", "-", f.title.lower()).strip("-")[:40] or f"finding-{i}"
-        stub = f"""\
-# Auto-generated by argus roam — refine before relying on it.
-# Finding: {f.title}
-name: "regression: {f.title}"
-target:
-  adapter: desktop-gui
-  launch: "{session.target}"
-
-steps:
-  - "Reproduce: {f.detail or f.actual or f.title}"
-  - assert:
-      process_running: true
-  - assert:
-      dialog_open: "Error"   # adjust: this asserts the bug IS present; invert once fixed
-
-teardown:
-  - close
-"""
+        # A finding describes the failure, not the post-fix acceptance criterion.
+        # Require the operator to supply both the trigger and the desired result.
+        kind = "desktop-gui" if session.adapter == "linux-gui" else session.adapter
+        check = "stdout_contains" if kind == "cli" else "text_visible"
+        steps = ["[TODO: describe the steps that reproduce this finding]"]
+        if kind not in {"cli", "browser"}:
+            steps.append({"assert": {"process_running": True}})
+        steps.append({"assert": {check: "[EXPECTED result after the fix]"}})
+        stub = yaml.safe_dump({
+            "name": "Regression: " + f.title, "target": {"adapter": kind, "launch": session.target},
+            "steps": steps,
+        }, sort_keys=False, allow_unicode=True)
         (session_dir / f"regression-{i:02d}-{safe}.test.yaml").write_text(stub, encoding="utf-8")
 
 
@@ -522,6 +553,9 @@ def _target_key(target: str) -> str:
 
 def _write_session_json(session: RoamSession, session_dir: Path) -> None:
     data = {
+        "ates_run_id": session.ates_run_id,
+        "execution_status": session.execution_status,
+        "adapter": session.adapter,
         "target": session.target,
         "provider": session.provider,
         "started_at": session.started_at,
@@ -531,4 +565,9 @@ def _write_session_json(session: RoamSession, session_dir: Path) -> None:
         "tokens": session.tokens,
         "stopped_reason": session.stopped_reason,
     }
-    (session_dir / "session.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+    # Publish the summary only once finalization has assigned its evidence ID.
+    from tempfile import NamedTemporaryFile
+
+    with NamedTemporaryFile(dir=session_dir, mode="w", encoding="utf-8", delete=False) as tmp:
+        json.dump(data, tmp, indent=2)
+    Path(tmp.name).replace(session_dir / "session.json")

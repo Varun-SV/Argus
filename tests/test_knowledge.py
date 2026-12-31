@@ -338,3 +338,146 @@ def test_json_store_record_assertion_failure(jstore):
     jstore.record_assertion("text_visible", "hello", sid, passed=False, target="notepad", session_id="s1")
     bugs_path = jstore._dir / "notepad.bugs.ndjson"
     assert bugs_path.exists() and bugs_path.stat().st_size > 0
+
+
+def test_resolve_auto_handles_none_streams_in_windowed_exe(tmp_path, monkeypatch):
+    import argus.knowledge as knowledge_mod
+
+    monkeypatch.setattr(knowledge_mod, "_docker_available", lambda: False)
+    monkeypatch.setattr(knowledge_mod.sys, "stdin", None)
+    monkeypatch.setattr(knowledge_mod.sys, "stdout", None)
+
+    assert knowledge_mod._resolve_auto(tmp_path, interactive=True) == "json"
+
+
+def test_resolve_auto_handles_streams_without_or_failing_isatty(tmp_path, monkeypatch):
+    import io
+    import argus.knowledge as knowledge_mod
+
+    monkeypatch.setattr(knowledge_mod, "_docker_available", lambda: False)
+
+    no_isatty = type("NoIsattyStream", (), {})()
+    monkeypatch.setattr(knowledge_mod.sys, "stdin", no_isatty)
+    monkeypatch.setattr(knowledge_mod.sys, "stdout", no_isatty)
+    assert knowledge_mod._resolve_auto(tmp_path, interactive=True) == "json"
+
+    tty_stdin = type("TtyStdin", (), {"isatty": lambda self: True})()
+    monkeypatch.setattr(knowledge_mod.sys, "stdin", tty_stdin)
+    monkeypatch.setattr(knowledge_mod.sys, "stdout", no_isatty)
+    assert knowledge_mod._resolve_auto(tmp_path, interactive=True) == "json"
+
+    closed_stream = io.StringIO()
+    closed_stream.close()
+    monkeypatch.setattr(knowledge_mod.sys, "stdin", tty_stdin)
+    monkeypatch.setattr(knowledge_mod.sys, "stdout", closed_stream)
+    assert knowledge_mod._resolve_auto(tmp_path, interactive=True) == "json"
+
+
+def test_docker_command_decodes_utf8_with_0x81_without_pythonutf8(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    emitter = tmp_path / "emit_docker_utf8.py"
+    emitter.write_text(
+        "import sys\n"
+        "sys.stdout.buffer.write(b'Caf\\xc3\\xa9 \\xc3\\x81 \\xe2\\x9c\\x93 \\xff\\n')\n"
+        "sys.stderr.buffer.write(b'warn \\xc3\\x81\\n')\n",
+        encoding="utf-8",
+    )
+    runner = (
+        "import sys\n"
+        "from argus.knowledge.docker_manager import DockerManager\n"
+        f"res = DockerManager._docker_command({sys.executable!r}, {str(emitter)!r})\n"
+        "assert res.returncode == 0, res\n"
+        "assert 'Café Á ✓' in res.stdout, repr(res.stdout)\n"
+        "assert '\\ufffd' in res.stdout, repr(res.stdout)\n"
+        "assert 'warn Á' in res.stderr, repr(res.stderr)\n"
+    )
+    env = dict(os.environ)
+    env.pop("PYTHONUTF8", None)
+    env.pop("PYTHONIOENCODING", None)
+    proc = subprocess.run(
+        [sys.executable, "-c", runner],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_docker_manager_utf8_flags_and_none_streams(tmp_path, monkeypatch):
+    import subprocess
+    import argus.knowledge.docker_manager as dm_mod
+
+    seen = []
+
+    def fake_run(args, **kwargs):
+        seen.append((args, kwargs))
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout=None, stderr=None)
+
+    monkeypatch.setattr(dm_mod.shutil, "which", lambda _cmd: "docker")
+    monkeypatch.setattr(dm_mod.subprocess, "run", fake_run)
+
+    mgr = dm_mod.DockerManager(tmp_path)
+    res = mgr._docker_command("docker", "ps")
+    assert res.stdout is None
+    assert mgr._container_running("argus-neo4j") is False
+    assert mgr._container_exists("argus-neo4j") is False
+    assert mgr._inspect_qdrant("docker", "argus-qdrant-test") is None
+    assert len(seen) == 4
+    for _args, kwargs in seen:
+        assert kwargs.get("text") is True
+        assert kwargs.get("encoding") == "utf-8"
+        assert kwargs.get("errors") == "replace"
+
+    def fake_inspect_none(args, **kwargs):
+        if "inspect" in args:
+            return subprocess.CompletedProcess(args=args, returncode=0, stdout=None, stderr=None)
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout="0123456789ab\n", stderr="")
+
+    monkeypatch.setattr(dm_mod.subprocess, "run", fake_inspect_none)
+    with pytest.raises(dm_mod.DockerOwnershipError):
+        mgr._inspect_qdrant("docker", "argus-qdrant-test")
+
+
+def test_resolve_auto_and_pinned_knowledge_file_decode_utf8_without_pythonutf8(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    project = tmp_path / "proj"
+    argus_dir = project / ".argus"
+    argus_dir.mkdir(parents=True)
+    (argus_dir / ".knowledge_backend").write_bytes(b"json\x81\n")
+
+    runner = (
+        "from pathlib import Path\n"
+        "from argus.knowledge import _resolve_auto\n"
+        "from argus.knowledge.storage import _DirectoryFiles, _ProjectDirectories\n"
+        f"project = Path({str(project)!r})\n"
+        "assert _resolve_auto(project / '.argus', interactive=False) == 'json'\n"
+        "dirs = _ProjectDirectories(project, create=True)\n"
+        "try:\n"
+        "    f = _DirectoryFiles(dirs.knowledge) / 'utf8-check.txt'\n"
+        "    f.write_text('Café Á ✓')\n"
+        "    assert f.read_text() == 'Café Á ✓'\n"
+        "finally:\n"
+        "    dirs.close()\n"
+    )
+    env = dict(os.environ)
+    env.pop("PYTHONUTF8", None)
+    env.pop("PYTHONIOENCODING", None)
+    proc = subprocess.run(
+        [sys.executable, "-c", runner],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
