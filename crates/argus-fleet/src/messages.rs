@@ -406,6 +406,16 @@ impl Heartbeat {
         payload
     }
 
+    /// The message as it is sent.
+    pub(crate) fn on_the_wire(&self) -> Value {
+        let mut message = self.payload();
+        if let Some(message) = message.as_object_mut() {
+            let proof = self.proof_signature.clone();
+            message.insert("proof_signature".to_owned(), proof.into());
+        }
+        message
+    }
+
     /// Digest of what is signed. Two messages with the same name must have the same.
     #[must_use]
     pub fn request_digest(&self) -> String {

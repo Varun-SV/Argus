@@ -33,7 +33,7 @@ const OPEN: usize = 32;
 
 /// What a PC says about itself.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct Profile {
+pub(crate) struct Profile {
     /// Its name, as the person there gave it.
     pub name: String,
     /// Its system, such as `Windows 11`.
@@ -47,7 +47,7 @@ pub struct Profile {
 /// What a PC says about one of its runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Announcement {
+pub(crate) struct Announcement {
     /// The name of its test file.
     pub name: String,
     /// Texts of it, if the PC shares them.
@@ -61,7 +61,7 @@ pub struct Announcement {
 /// Texts of a run.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Details {
+pub(crate) struct Details {
     /// What is tested, such as an address.
     pub target: String,
     /// Why it couldn't be done.
@@ -77,7 +77,7 @@ pub struct Details {
 /// What a finding says.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct FindingText {
+pub(crate) struct FindingText {
     /// In a few words.
     pub title: String,
     /// In full.

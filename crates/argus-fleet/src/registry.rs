@@ -28,7 +28,7 @@ pub(crate) struct Credential {
 /// What a PC gets when it joins.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Enrollment {
+pub(crate) struct Enrollment {
     /// Its name from now on.
     pub node_id: String,
     /// The request that this answers.

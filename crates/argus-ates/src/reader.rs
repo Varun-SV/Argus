@@ -100,13 +100,22 @@ impl EvidenceReader {
     /// The file can't be read, or a line is not genuine. Nothing after such a line can be
     /// trusted, and each further call finds it again.
     pub fn read_new(&mut self) -> Result<Vec<Event>, EvidenceError> {
+        let lines = self.read_new_lines()?;
+        Ok(lines.into_iter().map(|(event, _)| event).collect())
+    }
+
+    /// As [`Self::read_new`], with the line of each event, without its end.
+    ///
+    /// # Errors
+    /// As there.
+    pub fn read_new_lines(&mut self) -> Result<Vec<(Event, Vec<u8>)>, EvidenceError> {
         let bytes = self
             .whole_lines()
             .map_err(|error| EvidenceError::unreadable(EVIDENCE, error))?;
         let mut events = Vec::new();
         for line in bytes.split_inclusive(|byte| *byte == b'\n') {
             match self.lines.read(line) {
-                Ok(event) => events.push(event),
+                Ok(event) => events.push((event, line[..line.len() - 1].to_vec())),
                 // What came before it is genuine. The next call finds it again.
                 Err(_) if !events.is_empty() => break,
                 Err(error) => return Err(error),

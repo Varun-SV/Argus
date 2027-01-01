@@ -3,6 +3,7 @@
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use aws_lc_rs::digest::{SHA256, digest};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -99,10 +100,12 @@ fn make() -> Result<(String, String), rcgen::Error> {
 }
 
 /// Settings for a client that talks to the owner of one certificate and to nobody else.
-pub(crate) fn client(digest: [u8; 32]) -> Result<ClientConfig, Error> {
+/// `saw_other` tells whether somebody else has answered.
+pub(crate) fn client(digest: [u8; 32], saw_other: Arc<AtomicBool>) -> Result<ClientConfig, Error> {
     let crypto = Arc::new(provider::default_provider());
     let only = Arc::new(Only {
         digest,
+        saw_other,
         crypto: Arc::clone(&crypto),
     });
     Ok(ClientConfig::builder_with_provider(crypto)
@@ -116,6 +119,7 @@ pub(crate) fn client(digest: [u8; 32]) -> Result<ClientConfig, Error> {
 #[derive(Debug)]
 struct Only {
     digest: [u8; 32],
+    saw_other: Arc<AtomicBool>,
     crypto: Arc<CryptoProvider>,
 }
 
@@ -131,6 +135,7 @@ impl ServerCertVerifier for Only {
         if digest_of(certificate) == self.digest {
             Ok(ServerCertVerified::assertion())
         } else {
+            self.saw_other.store(true, Ordering::Relaxed);
             let wrong = CertificateError::ApplicationVerificationFailure;
             Err(Error::InvalidCertificate(wrong))
         }
@@ -170,6 +175,7 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::path::Path;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use rustls::pki_types::ServerName;
     use rustls::{ClientConnection, ServerConnection, StreamOwned};
@@ -192,12 +198,15 @@ mod tests {
             let _ = stream.flush();
         });
         let name = ServerName::try_from("argus.invalid").unwrap();
-        let connection = ClientConnection::new(Arc::new(client(digest).unwrap()), name).unwrap();
+        let saw_other = Arc::new(AtomicBool::new(false));
+        let settings = Arc::new(client(digest, Arc::clone(&saw_other)).unwrap());
+        let connection = ClientConnection::new(settings, name).unwrap();
         let mut stream = StreamOwned::new(connection, TcpStream::connect(address).unwrap());
         let mut text = String::new();
         let answer = stream.read_to_string(&mut text);
         drop(stream);
         server.join().unwrap();
+        assert_eq!(saw_other.load(Ordering::Relaxed), answer.is_err());
         answer.map(|_| text).map_err(|error| error.to_string())
     }
 
