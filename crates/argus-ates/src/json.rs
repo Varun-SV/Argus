@@ -1,0 +1,204 @@
+//! JSON with only one way to write each value.
+//!
+//! Evidence is compared byte for byte, so names are sorted, nothing is spaced out, and text
+//! outside ASCII stays as it is. This is `json.dumps(value, ensure_ascii=False,
+//! sort_keys=True, separators=(",", ":"))` in Python.
+
+use std::fmt;
+
+use argus_core::python::repr_float;
+use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
+use serde_json::{Map, Number, Value};
+
+/// Read JSON. `None` if it is none, or if an object names something twice.
+#[must_use]
+pub fn read(bytes: &[u8]) -> Option<Value> {
+    serde_json::from_slice(bytes)
+        .ok()
+        .map(|Strict(value)| value)
+}
+
+/// Write a value in the one way that it has.
+#[must_use]
+pub fn canonical(value: &Value) -> Vec<u8> {
+    let mut out = String::new();
+    write(value, &mut out);
+    out.into_bytes()
+}
+
+fn write(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
+        Value::Number(number) => match number.as_f64() {
+            Some(float) if number.is_f64() => out.push_str(&repr_float(float)),
+            _ => out.push_str(&number.to_string()),
+        },
+        Value::String(text) => write_text(text, out),
+        Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(entries) => {
+            let mut entries: Vec<(&String, &Value)> = entries.iter().collect();
+            entries.sort_unstable_by_key(|(name, _)| *name);
+            out.push('{');
+            for (index, (name, value)) in entries.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_text(name, out);
+                out.push(':');
+                write(value, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+fn write_text(text: &str, out: &mut String) {
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\0'..='\u{1f}' => out.push_str(&format!("\\u{:04x}", u32::from(ch))),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+}
+
+/// A value without names that come twice.
+struct Strict(Value);
+
+impl<'de> Deserialize<'de> for Strict {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(StrictVisitor).map(Strict)
+    }
+}
+
+struct StrictVisitor;
+
+impl<'de> Visitor<'de> for StrictVisitor {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("JSON without names that come twice")
+    }
+
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<Value, E> {
+        Ok(Value::Bool(value))
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<Value, E> {
+        Ok(value.into())
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Value, E> {
+        Ok(value.into())
+    }
+
+    fn visit_f64<E: Error>(self, value: f64) -> Result<Value, E> {
+        let number = Number::from_f64(value).map(Value::Number);
+        number.ok_or_else(|| E::custom("a number is too large"))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Value, E> {
+        Ok(value.into())
+    }
+
+    fn visit_string<E>(self, value: String) -> Result<Value, E> {
+        Ok(value.into())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Value, A::Error> {
+        let mut list = Vec::new();
+        while let Some(Strict(item)) = items.next_element()? {
+            list.push(item);
+        }
+        Ok(Value::Array(list))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Value, A::Error> {
+        let mut map = Map::new();
+        while let Some((name, Strict(value))) = entries.next_entry::<String, Strict>()? {
+            if map.insert(name, value).is_some() {
+                return Err(A::Error::custom("a name comes twice"));
+            }
+        }
+        Ok(Value::Object(map))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{canonical, read};
+
+    #[test]
+    fn each_value_has_one_form() {
+        for (text, form) in [
+            (
+                r#"{ "b": 1, "a": [1.0, -0.5, null] }"#,
+                r#"{"a":[1.0,-0.5,null],"b":1}"#,
+            ),
+            (r#"{"é": "é\u00e9\/", "z": {}}"#, r#"{"z":{},"é":"éé/"}"#),
+            // U+FFFF is sorted before U+10000, as in Python.
+            (
+                "{\"\u{10000}\":1,\"\u{ffff}\":2}",
+                "{\"\u{ffff}\":2,\"\u{10000}\":1}",
+            ),
+            (
+                r#""\u0000\u001f\b\f\n\r\t\"\\\u007f""#,
+                "\"\\u0000\\u001f\\b\\f\\n\\r\\t\\\"\\\\\u{7f}\"",
+            ),
+            (
+                "[1e5, 1E-7, 1e16, 18446744073709551615]",
+                "[100000.0,1e-07,1e+16,18446744073709551615]",
+            ),
+            // The nearest of two numbers that are close to each other.
+            (
+                "[0.1, 2.2250738585072014e-308, 9007199254740993.0]",
+                "[0.1,2.2250738585072014e-308,9007199254740992.0]",
+            ),
+        ] {
+            let value = read(text.as_bytes()).unwrap();
+            assert_eq!(String::from_utf8(canonical(&value)).unwrap(), form);
+        }
+    }
+
+    #[test]
+    fn odd_json_is_none() {
+        let text = [
+            "",
+            "{",
+            "NaN",
+            "[Infinity]",
+            "[1e999]",
+            r#"{"a":1,"a":1}"#,
+            r#"[{"a":{"b":1,"b":2}}]"#,
+            r#""\ud800""#,
+            "1 2",
+            "\u{feff}1",
+        ];
+        for text in text {
+            assert_eq!(read(text.as_bytes()), None, "{text}");
+        }
+        assert_eq!(read(b"\"\xff\""), None);
+    }
+}

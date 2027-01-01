@@ -1,0 +1,27 @@
+//! The Argus Test Evidence Specification (ATES): what a run writes down while it happens,
+//! and whether a finished run is genuine.
+//!
+//! Each run has a folder in `.argus/runs`. `evidence.jsonl` gets one line for everything that
+//! happens, and can be followed while the run goes on ([`EvidenceReader`]). At the end,
+//! `run.json` and two manifests seal it ([`verify`]). Both versions of Argus write and accept
+//! the same bytes (specification C-03).
+//!
+//! So far this crate only reads.
+
+#![forbid(unsafe_code)]
+
+mod error;
+mod event;
+mod ids;
+pub mod json;
+mod reader;
+mod sealed;
+
+pub use error::EvidenceError;
+pub use event::{Event, EventKind};
+pub use ids::{EventId, FinalizationId, IdError, RunId};
+pub use reader::EvidenceReader;
+pub use sealed::{Outcome, RunStatus, Sealed, verify};
+
+/// Version of the evidence format that this crate reads.
+pub const ATES_VERSION: &str = "0.1";

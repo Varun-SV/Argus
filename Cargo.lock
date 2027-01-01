@@ -77,6 +77,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "argus-ates"
+version = "0.0.0"
+dependencies = [
+ "argus-core",
+ "aws-lc-rs",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "argus-bench"
 version = "0.0.0"
 dependencies = [
