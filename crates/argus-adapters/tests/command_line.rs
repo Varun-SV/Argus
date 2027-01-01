@@ -131,21 +131,28 @@ fn a_command_that_hangs_is_stopped_with_all_it_started() {
     assert_eq!((seen.end, seen.alive), (Some(End::TimedOut), false));
     assert!(file.exists() && !is_written(&file));
 
-    // The same when somebody stops the run.
-    fs::remove_file(&file).unwrap();
-    let command = format!("\"{PROGRAM}\" {hang}");
-    let command = action(&json!({"action": "run", "command": command}));
-    let (stop, began) = (Stop::default(), Instant::now());
-    let mut adapter = CommandLine::default();
-    thread::scope(|scope| {
-        let running = scope.spawn(|| adapter.act(&command, &stop));
-        wait_for(&file);
-        stop.stop();
-        assert_eq!(running.join().unwrap(), Err(AdapterError::Stopped));
-    });
-    assert!(began.elapsed() < Duration::from_secs(30));
-    assert_eq!(adapter.observe(false).unwrap().end, Some(End::Stopped));
-    assert!(!is_written(&file));
+    // The same when somebody stops the run. The command itself may have ended by then, and
+    // only what it started is still there.
+    for what in ["hang", "leave-a-loud-one"] {
+        fs::remove_file(&file).unwrap();
+        let command = format!("\"{PROGRAM}\" {what} \"{}\"", file.display());
+        let command = action(&json!({"action": "run", "command": command}));
+        let (stop, began) = (Stop::default(), Instant::now());
+        let mut adapter = CommandLine::default();
+        thread::scope(|scope| {
+            let running = scope.spawn(|| adapter.act(&command, &stop));
+            wait_for(&file);
+            stop.stop();
+            assert_eq!(
+                running.join().unwrap(),
+                Err(AdapterError::Stopped),
+                "{what}"
+            );
+        });
+        assert!(began.elapsed() < Duration::from_secs(30));
+        assert_eq!(adapter.observe(false).unwrap().end, Some(End::Stopped));
+        assert!(!is_written(&file), "{what}");
+    }
 }
 
 /// A server that a command starts can be tested with the next one.
