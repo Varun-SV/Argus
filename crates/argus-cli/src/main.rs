@@ -9,6 +9,7 @@ mod init;
 mod output;
 mod report;
 mod run;
+mod secrets;
 mod table;
 mod tokens;
 
@@ -51,6 +52,9 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Manage per-user Argus secrets without putting values in command arguments.
+    #[command(subcommand)]
+    Secrets(secrets::Command),
     /// Show cumulative token usage for this project.
     Tokens,
     /// Show recent run history.
@@ -71,6 +75,7 @@ fn main() -> ExitCode {
             max_tokens: _,
             dry_run,
         } => run::run(test.as_deref(), dry_run),
+        Command::Secrets(command) => secrets::run(command),
         Command::Tokens => tokens::run(),
         Command::Report { limit } => report::run(limit),
     }

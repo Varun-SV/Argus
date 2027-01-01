@@ -11,6 +11,7 @@
 resolver = "3"
 members = [
     "crates/argus-core",
+    "crates/argus-platform",
     "crates/argus-protocol",
     "crates/argus-cli",
     "crates/argus-py",
@@ -39,8 +40,6 @@ anyhow = "=1.0.104"
 clap = { version = "=4.6.7", features = ["derive"] }
 # Only UTC timestamps; no timezone database or local-time discovery.
 jiff = { version = "=1.0.3", default-features = false, features = ["std"] }
-# Only for the flag that keeps a file from being opened through a link.
-libc = "=0.2.190"
 # `extension-module` stops the cdylib from linking libpython; `abi3-py310` builds one wheel
 # for CPython 3.10+ (the Python line's minimum, pyproject.toml).
 pyo3 = { version = "=0.29.3", features = ["abi3-py310", "extension-module"] }
@@ -48,6 +47,15 @@ pyo3 = { version = "=0.29.3", features = ["abi3-py310", "extension-module"] }
 # Python extension needs when it is built by plain `cargo build` instead of maturin.
 pyo3-build-config = "=0.29.3"
 regex = "=1.13.1"
+# AES-GCM and random numbers for the secret store (spec §14).
+ring = "=0.17.14"
+# Asks for a value without showing it.
+rpassword = "=8.0.0"
+# The secret store is an SQLite file. SQLite itself comes along, so every system reads it
+# with the same version.
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
+# Safe calls to the system on Linux and macOS.
+rustix = "=1.1.6"
 serde = { version = "=1.0.230", features = ["derive"] }
 # With the order of the file kept, so that what Argus does not know stays where it was.
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
@@ -61,9 +69,12 @@ toml = "=1.1.6"
 unicode-width = "=0.2.3"
 # Identity and number of names of an open file on Windows.
 winapi-util = "=0.1.11"
+# Calls to Windows. Only argus-platform uses it, because they are unsafe.
+windows-sys = "=0.61.2"
 
 # Internal crates.
 argus-core = { path = "crates/argus-core", version = "0.0.0" }
+argus-platform = { path = "crates/argus-platform", version = "0.0.0" }
 argus-protocol = { path = "crates/argus-protocol", version = "0.0.0" }
 
 [workspace.lints.rust]
