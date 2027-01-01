@@ -282,7 +282,9 @@ impl Taken {
             Kind::Key(_) => self.keyboard = Keyboard::Unknown,
             Kind::Type { text, .. } | Kind::Run(text) | Kind::Navigate(text) => {
                 secrets = secret::given_in(text)?;
-                let is_choice = on.as_ref().is_some_and(|on| on.kind == "select");
+                let is_choice = on
+                    .as_ref()
+                    .is_some_and(|on| matches!(on.kind.as_str(), "select" | "ComboBox"));
                 if !is_choice && let Some(word) = copied(text, seen, &self.given) {
                     return Err(format!(
                         "it uses {}, which the application showed and could change",
@@ -310,9 +312,13 @@ impl Taken {
     }
 }
 
-/// Whether a field is for a secret. A page tells what its other fields hold.
+/// Whether a field is for a secret. A page or a window tells what its other fields hold.
 fn is_for_secret(element: &Element) -> bool {
-    let hides = matches!(element.kind.as_str(), "input" | "textarea") && element.value.is_none();
+    let is_field = matches!(
+        element.kind.as_str(),
+        "input" | "textarea" | "Edit" | "Document"
+    );
+    let hides = is_field && element.value.is_none();
     let is_ticked = element.checked.is_some();
     (hides && !is_ticked)
         || [&element.name, &element.hint]
@@ -502,6 +508,12 @@ mod tests {
         assert_eq!(secret(field("Word", None)), ["abc"]);
         assert_eq!(secret(field("Your PIN", Some(""))), ["abc"]);
         assert!(secret(field("Name", Some(""))).is_empty());
+        let of_a_window = |value| Element {
+            kind: "Edit".to_owned(),
+            ..field("Word", value)
+        };
+        assert_eq!(secret(of_a_window(None)), ["abc"]);
+        assert!(secret(of_a_window(Some(""))).is_empty());
 
         let mut program = Observation::new("cli");
         program.stderr = Some("Hello\nPassword: ".to_owned());

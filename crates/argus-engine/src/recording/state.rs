@@ -14,7 +14,8 @@ pub(crate) struct State {
     /// The page that was open, if the application has pages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) page: Option<String>,
-    /// A digest of its headings, or of the line where a program waited for an answer.
+    /// A digest of its headings, of the titles of its windows, or of the line where a program
+    /// waited for an answer.
     pub(crate) looks: String,
 }
 
@@ -34,6 +35,11 @@ impl State {
             matches!(kind, "h1" | "h2" | "h3")
         });
         looks.extend(headings.map(|heading| heading.name.clone()));
+        if seen.address.is_none() && !seen.elements.is_empty() {
+            // On the command line the title is the command, and here it is that of a window.
+            looks.push(seen.title.trim().to_owned());
+            looks.extend(seen.dialogs.iter().cloned());
+        }
         let looks = looks.join("\n");
         // A number of messages or a time changes without the rest.
         let looks = looks.replace(|ch: char| ch.is_ascii_digit(), "#");
@@ -79,7 +85,7 @@ fn steady(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use argus_adapters::Observation;
+    use argus_adapters::{Element, Observation};
 
     use super::*;
 
@@ -116,5 +122,32 @@ mod tests {
         };
         assert_eq!(looks("a\n3 left? [y/n] \n\n"), looks("b\n7 left? [y/n]"));
         assert_ne!(looks("Save? [y/n]"), looks("Delete? [y/n]"));
+    }
+
+    #[test]
+    fn a_window_is_known_by_its_title() {
+        let element = Element {
+            id: 0,
+            kind: "Window".to_owned(),
+            name: String::new(),
+            hint: String::new(),
+            state: String::new(),
+            edges: [0; 4],
+            enabled: true,
+            checked: None,
+            value: None,
+            near: None,
+            depth: 0,
+            actions: None,
+        };
+        let looks = |title: &str, dialogs: &[&str]| {
+            let mut seen = Observation::new(title);
+            seen.elements = vec![element.clone()];
+            seen.dialogs = dialogs.iter().map(|title| (*title).to_owned()).collect();
+            State::of(&seen).looks
+        };
+        assert_eq!(looks("Shop (3)", &[]), looks("Shop (4)", &[]));
+        assert_ne!(looks("Shop", &[]), looks("Basket", &[]));
+        assert_ne!(looks("Shop", &[]), looks("Shop", &["Delete all?"]));
     }
 }
