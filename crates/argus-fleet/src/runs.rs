@@ -689,7 +689,7 @@ fn shares_details(database: &Connection, node: &str) -> Result<bool, Refusal> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
 
     use argus_ates::json::canonical;
@@ -701,7 +701,7 @@ mod tests {
     use crate::registry::tests::{CENTER, NOW, node, store};
     use crate::store::Store;
 
-    const RUN: &str = "RUN-1";
+    pub(crate) const RUN: &str = "RUN-1";
     const JPEG: &[u8] = b"\xff\xd8\xff picture";
 
     fn event(sequence: u64, kind: &str, payload: Value) -> Value {
@@ -716,7 +716,7 @@ mod tests {
         })
     }
 
-    fn events() -> Vec<Value> {
+    pub(crate) fn events() -> Vec<Value> {
         let attempt =
             |status| json!({ "attempt": { "step_id": "S1", "attempt": 1, "status": status } });
         vec![
@@ -757,7 +757,7 @@ mod tests {
         ]
     }
 
-    fn told(ended: bool, outcome: &str) -> Announcement {
+    pub(crate) fn told(ended: bool, outcome: &str) -> Announcement {
         Announcement {
             name: " login\ntest ".to_owned(),
             details: Some(json!({ "target": "https://example.com", "steps": ["Sign in"] })),

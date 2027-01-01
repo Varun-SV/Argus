@@ -10,6 +10,15 @@ use crate::messages::Capacity;
 /// Less free space than this, in MB, is a problem for a test.
 const LITTLE: u64 = 2048;
 
+/// Until this PC could be looked at.
+pub(crate) const UNKNOWN: Capacity = Capacity {
+    max_sessions: 1,
+    active_sessions: 0,
+    memory_mb: 0,
+    available_memory_mb: 0,
+    disk_free_mb: 0,
+};
+
 /// The name of the system, such as `Windows 11 Pro` or `Ubuntu 24.04`.
 pub(crate) fn system() -> String {
     let parts = if cfg!(target_os = "linux") {
@@ -45,11 +54,10 @@ pub(crate) fn capacity(folder: &Path) -> (Capacity, Vec<String>) {
     };
     let memory_mb = memory.total_memory() / MB;
     let capacity = Capacity {
-        max_sessions: 1,
-        active_sessions: 0,
         memory_mb,
         available_memory_mb: memory_mb.min(memory.available_memory() / MB),
         disk_free_mb: disk_free_mb.unwrap_or_default(),
+        ..UNKNOWN
     };
     (capacity, conditions)
 }
