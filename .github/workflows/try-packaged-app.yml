@@ -35,4 +35,4 @@ jobs:
           Get-ChildItem got | Format-Table Name, Length
           Expand-Archive (Get-ChildItem got -Filter *portable.zip).FullName app
           Get-ChildItem app | Format-Table Name, Length
-          python packaging/check_desktop_app.py app/Argus/Argus.exe
+          python packaging/try_walk.py app/Argus/Argus.exe
