@@ -30,7 +30,7 @@ impl Model {
             .iter()
             .find(|event| event.kind == EventKind::RunStarted)
             .ok_or_else(|| EvidenceError::not_genuine("canonical evidence has no RUN_STARTED"))?;
-        let run = start.payload.get("run").and_then(Value::as_object);
+        let run = start.payload.get("run").and_then(form::object);
         let run = run.cloned().unwrap_or_default();
         let steps = start.payload.get("steps").and_then(Value::as_array);
         let steps = steps.cloned().unwrap_or_default();
@@ -199,7 +199,11 @@ impl Events {
     fn add(&mut self, event: &Event) {
         let sequence = event.sequence;
         let get = |name: &str| event.payload.get(name).unwrap_or(&Value::Null);
-        let record = |name: &str| Some(get(name)).filter(|record| record.is_object()).cloned();
+        let record = |name: &str| {
+            Some(get(name))
+                .filter(|record| form::object(record).is_some())
+                .cloned()
+        };
         match event.kind {
             EventKind::StepAttemptCompleted => {
                 if let Some(attempt) = record("attempt") {
@@ -314,7 +318,7 @@ impl Events {
             .map_or(&Value::Null, |source| &source["test_case_id"]);
         let about = self.checks.iter().filter_map(|check| {
             let requirement = &check["requirement"];
-            requirement.is_object().then(|| {
+            form::object(requirement).map(|_| {
                 json!({
                     "requirement_identity": requirement,
                     "requirement_identity_digest": sha256(&form::canonical(requirement)),
