@@ -411,8 +411,20 @@ impl Roam<'_> {
             }
             if let Some(reason) = self.limit.reason() {
                 found.stopped_because = reason;
-                return Ok(Ending::Passed);
+                // The last command may have used up the time and crashed.
+                let last = self.adapter.observe(false);
+                let has_crashed =
+                    |seen: &Observation| !seen.alive || matches!(seen.end, Some(End::Crashed(_)));
+                if !last.is_ok_and(|seen| has_crashed(&seen)) {
+                    return Ok(Ending::Passed);
+                }
+                let last = history.last().map_or("launch", String::as_str);
+                let seen = watch.look(self.adapter, sees)?;
+                let ending = self.look_for_crash(found, watch, began, &seen, last)?;
+                return Ok(ending.unwrap_or(Ending::Passed));
             }
+            // A picture for a bug is from before this look.
+            watch.newer = None;
             let seen = match watch.look(self.adapter, sees) {
                 Ok(seen) => Some(seen),
                 Err(Trouble::Adapter(AdapterError::Stopped)) => continue,
@@ -429,20 +441,9 @@ impl Roam<'_> {
                 continue;
             };
             let last = history.last().map_or("launch", String::as_str).to_owned();
-            if !seen.alive {
-                let crash = Finding {
-                    title: "Application crashed / exited unexpectedly".to_owned(),
-                    severity: "high".to_owned(),
-                    expected: "application keeps running during normal interaction".to_owned(),
-                    actual: seen.error.unwrap_or_else(|| "process exited".to_owned()),
-                    detail: format!("after action #{}: {last}", found.actions.len()),
-                    ..found.finding("crash")
-                };
-                self.add(found, watch, began, crash, None)?;
-                "target crashed".clone_into(&mut found.stopped_because);
-                return Ok(Ending::Failed);
+            if let Some(ending) = self.look_for_crash(found, watch, began, &seen, &last)? {
+                return Ok(ending);
             }
-            self.look_for_crash(found, watch, began, &seen, &last)?;
             self.look_for_dialogs(found, watch, began, &seen, &last)?;
             let problem = seen.error.as_deref().filter(|error| !error.is_empty());
             match problem {
@@ -609,7 +610,8 @@ impl Roam<'_> {
         goes_on
     }
 
-    /// A command that crashed. Others can still be tried after it.
+    /// The application is gone, which ends the roam, or a command crashed. Others can still be
+    /// tried after that.
     fn look_for_crash(
         &mut self,
         found: &mut Exploration,
@@ -617,23 +619,39 @@ impl Roam<'_> {
         began: Duration,
         seen: &Observation,
         last: &str,
-    ) -> Result<(), Trouble> {
+    ) -> Result<Option<Ending>, Trouble> {
+        let after = format!("after action #{}: {last}", found.actions.len());
+        if !seen.alive {
+            let problem = seen.error.as_deref().unwrap_or("process exited");
+            let crash = Finding {
+                title: "Application crashed / exited unexpectedly".to_owned(),
+                severity: "high".to_owned(),
+                expected: "application keeps running during normal interaction".to_owned(),
+                actual: problem.to_owned(),
+                detail: after,
+                ..found.finding("crash")
+            };
+            self.add(found, watch, began, crash, None)?;
+            "target crashed".clone_into(&mut found.stopped_because);
+            return Ok(Some(Ending::Failed));
+        }
         let Some(End::Crashed(code)) = seen.end else {
-            return Ok(());
+            return Ok(None);
         };
         let title = format!("Program crashed with exit code {code}");
         if found.knows(&title) {
-            return Ok(());
+            return Ok(None);
         }
         let finding = Finding {
             title,
             severity: "high".to_owned(),
             expected: "the program ends by itself, also when something is wrong".to_owned(),
             actual: format!("it ended with exit code {code}, as programs do that crash"),
-            detail: format!("after action #{}: {last}", found.actions.len()),
+            detail: after,
             ..found.finding("crash")
         };
-        self.add(found, watch, began, finding, seen.picture.as_deref())
+        self.add(found, watch, began, finding, seen.picture.as_deref())?;
+        Ok(None)
     }
 
     fn look_for_dialogs(
