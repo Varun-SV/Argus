@@ -63,14 +63,24 @@ fn act(desktop: &mut Desktop, what: &Value) -> Result<String, AdapterError> {
     done
 }
 
+/// Its number, once this can be done with it. A list that opens has its lines a moment before.
+fn usable(desktop: &mut Desktop, kind: &str, name: &str, action: &str) -> i64 {
+    let offers = |element: &Element| {
+        let actions = element.actions.as_deref().unwrap_or_default();
+        actions.contains(&action)
+    };
+    let seen = until(desktop, |seen| find(seen, kind, name).is_some_and(offers));
+    find(&seen, kind, name).unwrap().id
+}
+
 fn click(desktop: &mut Desktop, kind: &str, name: &str) -> String {
-    let id = look(desktop, kind, name).id;
+    let id = usable(desktop, kind, name, "click");
     let done = act(desktop, &json!({"action": "click", "element_id": id}));
     done.unwrap_or_else(|error| panic!("{kind} {name}: {error}"))
 }
 
 fn write(desktop: &mut Desktop, kind: &str, name: &str, text: &str) -> String {
-    let id = look(desktop, kind, name).id;
+    let id = usable(desktop, kind, name, "type");
     let action = json!({"action": "type", "element_id": id, "text": text});
     act(desktop, &action).unwrap_or_else(|error| panic!("{kind} {name}: {error}"))
 }
@@ -269,80 +279,112 @@ fn what_cannot_be_started_says_why() {
     }
 }
 
-/// Trial only: the ways to open a menu of an older program.
+/// Older programs have menus and buttons that Windows itself draws.
+#[test]
+fn an_older_menu_is_used() {
+    let mut desktop = open("older.ps1");
+    for (path, said) in [
+        (&["File", "Recent", "second.txt"][..], "Opened second.txt"),
+        (&["Tools", "Check"], "Checked"),
+        (&["File", "New"], "New"),
+    ] {
+        for name in path {
+            click(&mut desktop, "MenuItem", name);
+        }
+        says(&mut desktop, said);
+    }
+    let has = |seen: &Observation, name: &str| find(seen, "MenuItem", name).is_some();
+    click(&mut desktop, "MenuItem", "File");
+    let seen = until(&mut desktop, |seen| has(seen, "Exit"));
+    let paste = find(&seen, "MenuItem", "Paste").unwrap();
+    assert!(!paste.enabled, "{}", all(&seen));
+    // Another word of the bar closes the first one, and a second click the same one.
+    click(&mut desktop, "MenuItem", "Help");
+    until(&mut desktop, |seen| {
+        has(seen, "About") && !has(seen, "Exit")
+    });
+    click(&mut desktop, "MenuItem", "Help");
+    until(&mut desktop, |seen| !has(seen, "About"));
+
+    click(&mut desktop, "MenuItem", "Help");
+    click(&mut desktop, "MenuItem", "About");
+    until(&mut desktop, |seen| seen.dialogs == ["Who"]);
+    click(&mut desktop, "Button", "Cancel");
+    says(&mut desktop, "Answer: Cancel");
+    click(&mut desktop, "MenuItem", "File");
+    click(&mut desktop, "MenuItem", "Exit");
+    until(&mut desktop, |seen| !seen.alive);
+}
+
+/// Trial only: a dialog with tabs of Windows itself.
+#[test]
+fn probe_mouse() {
+    let mut desktop = Desktop::default();
+    let started = desktop.launch(
+        "rundll32.exe shell32.dll,Control_RunDLL main.cpl",
+        &Stop::default(),
+    );
+    println!("{started:?}");
+    std::thread::sleep(Duration::from_secs(2));
+    for (kind, name) in [
+        ("TabItem", "Pointer Options"),
+        ("CheckBox", "Display pointer trails"),
+        ("CheckBox", "Display pointer trails"),
+        ("TabItem", "Wheel"),
+        ("RadioButton", "One screen at a time"),
+        ("Button", "Cancel"),
+    ] {
+        let Ok(seen) = desktop.observe(false) else {
+            println!("no answer");
+            continue;
+        };
+        let Some(element) = find(&seen, kind, name) else {
+            println!("no {name}\n{}", all(&seen));
+            continue;
+        };
+        println!("{element}");
+        let action = json!({"action": "click", "element_id": element.id});
+        let _ = act(&mut desktop, &action);
+        std::thread::sleep(Duration::from_millis(300));
+        if let Ok(seen) = desktop.observe(false) {
+            println!(
+                "then {:?}",
+                find(&seen, kind, name).map(ToString::to_string)
+            );
+        }
+    }
+}
+
+/// Trial only: an older program of Windows.
 #[test]
 fn probe_notepad() {
-    use argus_platform::desktop::{hands, key_menu, leave_menu, read, windows_of};
-    use argus_platform::process::{Console, Program};
-    for way in ["expand", "msaa", "key", "click"] {
-        let started = Program::start(std::process::Command::new("notepad.exe"), Console::Hidden);
-        let mut program = started.unwrap();
-        let began = Instant::now();
-        while windows_of(&program.processes().unwrap())
-            .unwrap()
-            .is_empty()
-        {
-            assert!(began.elapsed() < Duration::from_secs(20));
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        std::thread::sleep(Duration::from_secs(1));
-        println!("== {way} {:?}", program.processes().unwrap());
-        for (name, inner) in [("Help", "About Notepad"), ("File", "Exit")] {
-            let all = || {
-                let processes = program.processes().unwrap();
-                let windows = windows_of(&processes).unwrap();
-                let controls = read(&windows, &processes);
-                (windows, controls)
-            };
-            let (windows, controls) = all();
-            let Ok(controls) = controls else {
-                println!("{controls:?}");
-                continue;
-            };
-            let place = |controls: &argus_platform::desktop::Controls, name: &str| {
-                let mut all = controls.all.iter();
-                all.position(|one| one.kind == "MenuItem" && one.name == name)
-            };
-            let Some(number) = place(&controls, name) else {
-                println!("no {name}");
-                continue;
-            };
-            println!("before {}", hands());
-            let done = match way {
-                "key" => {
-                    key_menu(
-                        windows[0].id,
-                        name.chars().next().unwrap().to_ascii_lowercase(),
-                    );
-                    String::new()
-                }
-                "click" => format!("{:?}", controls.press(number, || false)),
-                way => controls.probe(number, way),
-            };
-            println!("{name} {done}\nafter {}", hands());
-            std::thread::sleep(Duration::from_millis(400));
-            let (windows, controls) = all();
-            let controls = controls.unwrap();
-            println!("later {} windows {}", hands(), windows.len());
-            let Some(number) = place(&controls, inner) else {
-                println!("{inner} isn't there");
-                leave_menu(windows[0].id);
-                continue;
-            };
-            let done = match way {
-                "expand" => controls.probe(number, "invoke"),
-                _ => controls.probe(number, "msaa"),
-            };
-            println!("{inner} {done}\nafter {}", hands());
-            std::thread::sleep(Duration::from_millis(600));
-            let now = windows_of(&program.processes().unwrap()).unwrap();
-            let titles: Vec<_> = now.iter().map(|window| &window.title).collect();
-            println!("windows {titles:?}");
-            for window in &now[..now.len().saturating_sub(1)] {
-                argus_platform::desktop::close(window.id);
-            }
-            std::thread::sleep(Duration::from_millis(300));
-        }
-        program.stop(Duration::ZERO);
+    let mut desktop = Desktop::default();
+    println!("{:?}", desktop.launch("notepad.exe", &Stop::default()));
+    for (kind, name) in [
+        ("MenuItem", "Help"),
+        ("MenuItem", "About Notepad"),
+        ("Button", "OK"),
+        ("MenuItem", "Edit"),
+        ("MenuItem", "Time/Date"),
+        ("MenuItem", "File"),
+        ("MenuItem", "Exit"),
+        ("Button", "Don't Save"),
+    ] {
+        let Ok(seen) = desktop.observe(false) else {
+            println!("no answer");
+            continue;
+        };
+        let element = seen
+            .elements
+            .iter()
+            .find(|element| element.kind == kind && element.name.split('\t').next() == Some(name));
+        let Some(element) = element else {
+            println!("no {name}\n{}", all(&seen));
+            continue;
+        };
+        println!("{element}");
+        let action = json!({"action": "click", "element_id": element.id});
+        let _ = act(&mut desktop, &action);
     }
+    println!("{:?}", desktop.observe(false).map(|seen| all(&seen)));
 }

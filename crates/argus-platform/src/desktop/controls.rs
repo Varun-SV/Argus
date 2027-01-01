@@ -1,6 +1,8 @@
 //! What is in a window, over UI Automation: each control, what it says and what it can do.
 
+use std::ffi::c_void;
 use std::fmt;
+use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -12,19 +14,22 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
     IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
     IUIAutomationSelectionPattern, IUIAutomationTextPattern, IUIAutomationTogglePattern,
-    IUIAutomationTreeWalker, IUIAutomationValuePattern, ToggleState_Off, ToggleState_On,
-    UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
-    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId, UIA_InvokePatternId,
-    UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId,
-    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ProcessIdPropertyId,
-    UIA_SelectionItemIsSelectedPropertyId, UIA_SelectionItemPatternId, UIA_SelectionPatternId,
-    UIA_TextPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId,
-    UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
+    IUIAutomationTreeWalker, IUIAutomationValuePattern, ObjectFromLresult, ToggleState_Off,
+    ToggleState_On, UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId,
+    UIA_ControlTypePropertyId, UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT,
+    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_ExpandCollapsePatternId,
+    UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
+    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_PATTERN_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId,
+    UIA_SelectionItemPatternId, UIA_SelectionPatternId, UIA_TextPatternId, UIA_TogglePatternId,
+    UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
 };
 use windows::core::{BOOL, BSTR, Interface};
-use windows_sys::Win32::Foundation::RECT;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{OBJID_CLIENT, WM_GETOBJECT};
 
+use super::menu::Item;
+use super::windows::{press_button, press_in_title_bar, send};
 use super::{Window, WindowId, within};
 
 /// So many controls are read, and no deeper than this.
@@ -160,6 +165,9 @@ fn automation(patience: Duration) -> Answer<IUIAutomation2> {
     let patience = u32::try_from(patience.as_millis()).unwrap_or(u32::MAX);
     ask!(automation.SetConnectionTimeout(patience))?;
     ask!(automation.SetTransactionTimeout(patience))?;
+    // Otherwise each click would take the keyboard from whoever has it, with a key that Windows
+    // presses for that.
+    ask!(automation.SetAutoSetFocus(false))?;
     Ok(automation)
 }
 
@@ -279,6 +287,10 @@ impl Look<'_> {
             self.found.is_cut = true;
             return;
         }
+        // Each window has a menu of Windows itself, and nobody tests that.
+        if text(ask!(element.CachedAutomationId())) == "SystemMenuBar" {
+            return;
+        }
         // Something of another program can be inside, and that isn't under test.
         let process = ask!(element.CachedProcessId()).unwrap_or_default();
         if !self.processes.contains(&process.cast_unsigned()) {
@@ -383,6 +395,7 @@ impl Way {
         );
         if can_wait
             && !matches!(self, Self::Open(..))
+            && window_of(element).is_some_and(has_own_object)
             && let Some(done) = press_directly(element)
         {
             return done;
@@ -395,6 +408,83 @@ impl Way {
             Self::Toggle(pattern) => ask!(pattern.Toggle()),
         }
     }
+}
+
+/// Click on what Windows itself has made, in the way that it is made for. UI Automation would
+/// press keys for some of it. `None` means that nothing was done.
+fn press_natively(
+    element: &IUIAutomationElement,
+    kind: &str,
+    name: &str,
+) -> Option<Result<(), Problem>> {
+    let window = window_of(element)?;
+    let id = || text(ask!(element.CachedAutomationId()));
+    match kind {
+        "MenuItem" => {
+            let place = ask!(element.CachedBoundingRectangle()).ok()?;
+            let edges = [place.left, place.top, place.right, place.bottom];
+            let item = Item::find(window, edges, name)?;
+            let failed = |why: &str| Problem::Failed(why.to_owned());
+            Some(item.press().map_err(failed))
+        }
+        "Button" if is_in(element, "TitleBar") => {
+            press_in_title_bar(window, &id()).then_some(Ok(()))
+        }
+        "Button" | "CheckBox" | "RadioButton" => {
+            let own = ask!(element.CachedNativeWindowHandle()).ok()?.0;
+            let is_plain = !own.is_null() && !has_own_object(own);
+            (is_plain && press_button(own)).then_some(Ok(()))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a window speaks this older interface itself. Otherwise Windows does it for it, and
+/// uses the mouse for some of it.
+fn has_own_object(window: HWND) -> bool {
+    let all = OBJID_CLIENT as isize;
+    let Some(answer) = send(window, WM_GETOBJECT, 0, all).filter(|answer| *answer != 0) else {
+        return false;
+    };
+    // The answer stands for an object, and somebody has to take that.
+    let mut object: *mut c_void = null_mut();
+    let taken = ask!(ObjectFromLresult(
+        windows::Win32::Foundation::LRESULT(answer.cast_signed()),
+        &IAccessible::IID,
+        windows::Win32::Foundation::WPARAM(0),
+        &raw mut object
+    ));
+    if taken.is_err() || object.is_null() {
+        return false;
+    }
+    // SAFETY: Windows has just put an object of this kind there, and it is ours to release.
+    #[allow(unsafe_code)]
+    drop(unsafe { IAccessible::from_raw(object) });
+    true
+}
+
+/// The nearest window around an element.
+fn window_of(element: &IUIAutomationElement) -> Option<HWND> {
+    let walker = ask!(for_looks().ok()?.ControlViewWalker()).ok()?;
+    let mut element = element.clone();
+    for _ in 0..DEEPEST {
+        let window = ask!(element.CurrentNativeWindowHandle()).ok()?.0;
+        if !window.is_null() {
+            return Some(window);
+        }
+        element = ask!(walker.GetParentElement(&element)).ok()?;
+    }
+    None
+}
+
+/// Whether an element lies directly in one of this kind.
+fn is_in(element: &IUIAutomationElement, kind: &str) -> bool {
+    let parent = || {
+        let walker = ask!(for_looks()?.ControlViewWalker())?;
+        let parent = ask!(walker.GetParentElement(element))?;
+        ask!(parent.CurrentControlType())
+    };
+    parent().is_ok_and(|parent| kind_of(parent.0) == kind)
 }
 
 /// Click over the older interface of a control (MSAA), if it has that. A program has only one
@@ -570,26 +660,6 @@ fn chosen(element: &IUIAutomationElement) -> Option<String> {
 }
 
 impl Controls {
-    /// Trial only: click in this way.
-    pub fn probe(&self, number: usize, way: &'static str) -> String {
-        let began = Instant::now();
-        let done = self.act(
-            number,
-            || false,
-            move |element, _| {
-                let done = match way {
-                    "expand" => pattern::<IUIAutomationExpandCollapsePattern>(element)
-                        .map(|pattern| ask!(pattern.Expand())),
-                    "invoke" => pattern::<IUIAutomationInvokePattern>(element)
-                        .map(|pattern| ask!(pattern.Invoke())),
-                    _ => press_directly(element),
-                };
-                Ok(done)
-            },
-        );
-        format!("{way}: {done:?} after {:?}", began.elapsed())
-    }
-
     /// Click on a control. `is_enough` can say that nobody has to wait for the end of it, because
     /// it has opened a dialog, for example. Then the answer is [`Problem::Waits`].
     ///
@@ -598,6 +668,10 @@ impl Controls {
     pub fn press(&self, number: usize, is_enough: impl FnMut() -> bool) -> Result<(), Problem> {
         self.act(number, is_enough, |element, kind| {
             let way = Way::of(element, kind).ok_or(Problem::Impossible)?;
+            let name = text(ask!(element.CachedName()));
+            if let Some(done) = press_natively(element, kind, &name) {
+                return done;
+            }
             way.go(element, kind).map_err(|error| problem(&error))
         })
     }

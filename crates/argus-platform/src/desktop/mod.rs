@@ -6,6 +6,7 @@
 //! windows of the processes that it is told.
 
 mod controls;
+mod menu;
 mod picture;
 mod windows;
 
@@ -96,31 +97,4 @@ pub fn hands() -> String {
         "mouse {},{} last used {} front {class} of {process}",
         at.x, at.y, last.dwTime
     )
-}
-
-/// Trial only: open a menu of a window by its letter.
-#[cfg(windows)]
-#[allow(unsafe_code)]
-pub fn key_menu(window: WindowId, letter: char) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_KEYMENU, WM_SYSCOMMAND};
-    // SAFETY: a message without pointers.
-    unsafe {
-        PostMessageW(
-            window.handle(),
-            WM_SYSCOMMAND,
-            SC_KEYMENU as usize,
-            letter as isize,
-        );
-    }
-}
-
-/// Trial only: leave a menu.
-#[cfg(windows)]
-#[allow(unsafe_code)]
-pub fn leave_menu(window: WindowId) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CANCELMODE};
-    // SAFETY: a message without pointers.
-    unsafe {
-        PostMessageW(window.handle(), WM_CANCELMODE, 0, 0);
-    }
 }

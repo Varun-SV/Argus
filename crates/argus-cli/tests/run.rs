@@ -473,7 +473,7 @@ fn a_website_is_tested_again_without_a_model() {
 fn a_program_with_windows_is_tested_again_without_a_model() {
     let click = |element: &str| json!({"action": "click", "element_id": element});
     let done = json!({"action": "done", "success": true, "note": "done"});
-    let typed = json!({"action": "type", "element_id": "Edit \"customer\"", "text": "Maria"});
+    let typed = json!({"action": "type", "element_id": "Edit \"Name\"", "text": "Maria"});
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
         r"\..\argus-adapters\tests\windows\forms.ps1"

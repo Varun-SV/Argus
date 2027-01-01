@@ -6,16 +6,18 @@ use std::io;
 use std::mem::size_of;
 use std::ptr::{from_mut, null_mut};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumChildWindows, EnumWindows, GW_OWNER, GetClassNameW, GetForegroundWindow,
-    GetWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_CLOSE,
+    BM_CLICK, BringWindowToTop, EnumChildWindows, EnumWindows, GW_OWNER, GetClassNameW,
+    GetForegroundWindow, GetWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
+    RealGetWindowClassW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SMTO_ABORTIFHUNG,
+    SendMessageTimeoutW, SetForegroundWindow, WM_CLOSE, WM_SYSCOMMAND,
 };
 
 /// The number of a window. Windows can give it to another one after this one is gone.
@@ -100,11 +102,68 @@ pub fn classes_in(window: WindowId) -> Vec<String> {
 
 /// Ask a window to close, as its button for that does. It doesn't have to.
 pub fn close(window: WindowId) {
-    // SAFETY: this takes plain numbers, and Windows checks that of the window.
+    post(window.handle(), WM_CLOSE, 0, 0);
+}
+
+/// Click on a button in the title bar of a window. UI Automation calls it `id` in every language.
+pub(super) fn press_in_title_bar(window: HWND, id: &str) -> bool {
+    // SAFETY: Windows checks the number of the window.
+    #[allow(unsafe_code)]
+    let (is_small, is_large) = unsafe { (IsIconic(window) != 0, IsZoomed(window) != 0) };
+    let command = match id {
+        "Close" => SC_CLOSE,
+        "Minimize-Restore" if !is_small => SC_MINIMIZE,
+        "Maximize-Restore" if !is_large => SC_MAXIMIZE,
+        "Minimize-Restore" | "Maximize-Restore" => SC_RESTORE,
+        _ => return false,
+    };
+    post(window, WM_SYSCOMMAND, command as WPARAM, 0);
+    true
+}
+
+/// Click on a button that Windows itself has made.
+pub(super) fn press_button(window: HWND) -> bool {
+    let mut class = [0_u16; 32];
+    // SAFETY: the pointer and the length are those of the array.
+    #[allow(unsafe_code)]
+    let length = unsafe { RealGetWindowClassW(window, class.as_mut_ptr(), 32) };
+    let class = String::from_utf16_lossy(&class[..length as usize]);
+    if class != "Button" {
+        return false;
+    }
+    post(window, BM_CLICK, 0, 0);
+    true
+}
+
+/// Send a message to a window, and don't wait for what comes of it.
+pub(super) fn post(window: HWND, message: u32, first: WPARAM, second: LPARAM) {
+    // SAFETY: this takes plain numbers, and Windows checks that of the window. Nobody here sends
+    // a message that has a pointer in it.
     #[allow(unsafe_code)]
     unsafe {
-        PostMessageW(window.handle(), WM_CLOSE, 0, 0);
+        PostMessageW(window, message, first, second);
     }
+}
+
+/// Send a message to a window, and get its answer. `None` if there is none in time.
+pub(super) fn send(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> Option<usize> {
+    const PATIENCE: u32 = 2000;
+    let mut answer = 0;
+    // SAFETY: as in `post`, and the pointer is that of the value.
+    #[allow(unsafe_code)]
+    let has_come = unsafe {
+        let how = SMTO_ABORTIFHUNG;
+        SendMessageTimeoutW(
+            window,
+            message,
+            first,
+            second,
+            how,
+            PATIENCE,
+            &raw mut answer,
+        )
+    };
+    (has_come != 0).then_some(answer)
 }
 
 /// The window that the keyboard goes to.
@@ -223,7 +282,7 @@ fn process_of(handle: HWND) -> Option<u32> {
     (process != 0).then_some(process)
 }
 
-fn class_of(handle: HWND) -> String {
+pub(super) fn class_of(handle: HWND) -> String {
     // No name of a class is longer.
     let mut name = [0_u16; 257];
     // SAFETY: the pointer and the length are those of the array.
@@ -252,7 +311,7 @@ fn title_of(handle: HWND) -> String {
 }
 
 /// The list as the number that Windows gives to [`collect`].
-fn as_number(list: &mut Vec<HWND>) -> LPARAM {
+pub(super) fn as_number(list: &mut Vec<HWND>) -> LPARAM {
     from_mut(list).expose_provenance().cast_signed()
 }
 
@@ -261,7 +320,7 @@ fn as_number(list: &mut Vec<HWND>) -> LPARAM {
 /// # Safety
 /// `list` has to come from [`as_number`], and its list must be there and in no other hands.
 #[allow(unsafe_code)]
-unsafe extern "system" fn collect(handle: HWND, list: LPARAM) -> i32 {
+pub(super) unsafe extern "system" fn collect(handle: HWND, list: LPARAM) -> i32 {
     let list = std::ptr::with_exposed_provenance_mut::<Vec<HWND>>(list.cast_unsigned());
     // SAFETY: this is what the caller promises.
     if let Some(list) = unsafe { list.as_mut() } {
