@@ -143,7 +143,9 @@ async fn a_test_is_followed_from_another_pc() {
         pcs.into_iter().find(|pc| pc.clock.is_some())
     });
     let pc = pc.await;
-    assert_eq!((&*pc.name, pc.state), ("lab-1", Presence::Online));
+    // It needs a look if this computer itself has little room left on its disk.
+    let is_there = matches!(pc.state, Presence::Online | Presence::Attention);
+    assert!(pc.name == "lab-1" && is_there, "{pc:?}");
     assert!(pc.capacity.unwrap().memory_mb > 0 && !pc.os.is_empty());
     assert!(!pc.here && !pc.shares_details);
 
