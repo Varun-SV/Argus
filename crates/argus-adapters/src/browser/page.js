@@ -23,6 +23,7 @@
         const nodes = [];     // what can be used or finds the way
         const elements = [];  // what describes each of them
         let more = false;   // whether there is more than is read
+        let unread = 0;     // how many elements were left out because of that
         let last = null;    // where the text so far ends
         let apart = false;  // whether a box ended or began since then
 
@@ -176,8 +177,9 @@
 
         // Keep an element that is shown. ``start`` is where its text begins, and ``place`` is
         // where it stands in the list: before those inside of it. What can't be ``seen`` has no
-        // name, because a name is as good as a text that the page shows.
-        const note = (node, style, area, start, place, seen = true) => {
+        // name, because a name is as good as a text that the page shows. Nor does one have a name
+        // that wasn't read to its end.
+        const note = (node, style, area, start, place, {seen = true, whole = true} = {}) => {
             if (style.visibility !== 'visible') return;
             if (!node.matches(USABLE) && !(node.localName === 'label' && node.control)) return;
             if (![...node.getClientRects()].some(r => isShown(r, area))) return;
@@ -187,7 +189,7 @@
             }
             const box = node.getBoundingClientRect();
             const called = words(node.getAttribute('aria-label'));
-            const name = words(text.slice(start)) || (seen ? called : '');
+            const name = whole ? words(text.slice(start)) || (seen ? called : '') : '';
             // Where a label stands for a field that isn't shown, the field says what is chosen.
             const field = node.localName === 'label' && node.control || node;
             const label = (called !== name && called) || describe(node);
@@ -214,6 +216,7 @@
         const read = (node, area, placed) => {
             if (text.length >= limit) {
                 more = true;
+                unread += 1;
                 return;
             }
             const style = getComputedStyle(node);
@@ -223,7 +226,7 @@
             if (style.contentVisibility === 'hidden') return;
             if (style.position === 'fixed' || style.position === 'absolute') area = placed[style.position];
             const around = area;
-            if (!seen) return note(node, style, around, text.length, nodes.length, false);
+            if (!seen) return note(node, style, around, text.length, nodes.length, {seen: false});
             if (node !== document.body || !bodyScrollsWindow) area = inside(node, style, area);
             if (holdsFixed(style)) placed = {absolute: area, fixed: area};
             else if (style.position !== 'static') placed = {...placed, absolute: area};
@@ -238,14 +241,14 @@
                 if (/flex$/.test(style.display) && style.flexDirection.endsWith('reverse')) children.reverse();
             }
             apart = apart || ownBox;
-            const [start, place] = [text.length, nodes.length];
+            const [start, place, left] = [text.length, nodes.length, unread];
             for (const child of children) {
                 if (child.nodeType === Node.TEXT_NODE && !closed) readText(child, style, area);
                 if (child.nodeType === Node.ELEMENT_NODE && (!closed || child.localName === 'summary')) {
                     read(child, area, placed);
                 }
             }
-            note(node, style, around, start, place);
+            note(node, style, around, start, place, {whole: unread === left});
             apart = apart || ownBox;
         };
 
