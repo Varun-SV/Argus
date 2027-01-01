@@ -1,0 +1,123 @@
+//! The YAML reader against the recorded behaviour of PyYAML (`tests/golden/yaml`).
+
+#![allow(clippy::unwrap_used)] // a broken fixture should stop the test
+
+use argus_core::yaml::{Value, YamlErrorKind, from_str};
+use serde_json::{Value as Json, json};
+
+fn golden(name: &str) -> Vec<Json> {
+    let path = format!(
+        "{}/../../tests/golden/yaml/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+fn inputs() -> Vec<String> {
+    golden("inputs.json")
+        .iter()
+        .map(|text| text.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn texts_are_read_as_pyyaml_reads_them() {
+    let (inputs, expected) = (inputs(), golden("expected.json"));
+    assert_eq!(inputs.len(), expected.len());
+    let mut wrong = Vec::new();
+    for (text, expected) in inputs.iter().zip(&expected) {
+        let found = match from_str(text) {
+            Ok(value) => json!({ "value": value.repr() }),
+            Err(error) if error.is_yaml_error() => json!({ "error": error.to_string() }),
+            // PyYAML fails here with an internal error, whose type is all that is recorded.
+            Err(error) if error.kind() == YamlErrorKind::Value => {
+                json!({ "refused": expected["refused"] })
+            }
+            Err(error) => json!({ "limit": error.to_string() }),
+        };
+        if found != *expected {
+            wrong.push(format!("{text:?}\n  PyYAML: {expected}\n  here:   {found}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// A file that is cut off, as while an editor saves it, is an error or a shorter value, and
+/// never a crash. The place in the message exists in the text.
+#[test]
+fn every_cut_text_has_an_outcome() {
+    for text in inputs().iter().filter(|text| text.len() < 400) {
+        for (end, _) in text.char_indices() {
+            if let Err(error) = from_str(&text[..end]) {
+                let line = error.line().unwrap_or(1);
+                assert!(line <= end + 1, "{:?}: line {line}", &text[..end]);
+            }
+        }
+    }
+}
+
+fn limit(text: &str) -> String {
+    let error = from_str(text).unwrap_err();
+    assert_eq!(error.kind(), YamlErrorKind::Limit, "{text:?}: {error}");
+    error.to_string()
+}
+
+#[test]
+fn a_value_cannot_contain_itself() {
+    for text in [
+        "&a [*a]",
+        "&a {b: *a}",
+        "&a\nx:\n  - [1, *a]\n",
+        "!!omap &a [b: *a]",
+    ] {
+        assert!(
+            limit(text).starts_with("a value contains itself"),
+            "{text:?}"
+        );
+    }
+    // The same value twice is no circle.
+    assert_eq!(
+        from_str("[&a [1], *a, [*a]]").unwrap().repr(),
+        "[[1], [1], [[1]]]"
+    );
+}
+
+#[test]
+fn nesting_and_merging_have_limits() {
+    let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+    assert!(from_str(&nested(200)).is_ok());
+    assert!(limit(&nested(201)).contains("200 levels"));
+    assert!(limit(&"- ".repeat(50_000)).contains("200 levels"));
+
+    // Every line doubles the one before.
+    let doubling: String = (1..40)
+        .map(|level| {
+            let before = level - 1;
+            format!("m{level}: &m{level} {{<<: [*m{before}, *m{before}]}}\n")
+        })
+        .collect();
+    let text = format!("m0: &m0 {{k: 1}}\n{doubling}");
+    assert!(limit(&text).starts_with("merge keys add up"));
+}
+
+#[test]
+fn half_a_character_is_refused() {
+    let error = from_str(r#"name: "\ud83d\ude00""#).unwrap_err();
+    assert_eq!(error.kind(), YamlErrorKind::Value);
+    assert!(
+        error.to_string().contains("#xd83d is not a character"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_empty_file_is_null() {
+    for text in ["", "\n", "# only a comment\n", "---\n"] {
+        assert_eq!(from_str(text).unwrap(), Value::Null, "{text:?}");
+    }
+}

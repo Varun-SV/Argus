@@ -116,6 +116,7 @@ jobs:
           python -m pip install -e ".[dev]" "networkx>=3.2"
       - name: Golden fixtures have not drifted
         run: |
+          python scripts/golden/export_yaml.py --check
           python scripts/golden/export_config.py --check
           python scripts/golden/export_state.py --check
           python scripts/golden/export_ates.py --check
