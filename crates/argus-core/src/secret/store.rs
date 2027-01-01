@@ -391,7 +391,7 @@ impl SecretStore<'_> {
     /// `A`, a number that is used once, and the encrypted text with its seal. The name is
     /// part of the seal, so that a value can't be moved to another name.
     fn hide(&self, name: &SecretRef, value: &Secret) -> Result<Vec<u8>, SecretError> {
-        use ring::aead::{Aad, NONCE_LEN, Nonce};
+        use aws_lc_rs::aead::{Aad, NONCE_LEN, Nonce};
 
         let failed = |_| SecretError::new("cannot encrypt Argus secret");
         if self.private_file(KEY)?.is_none() {
@@ -411,7 +411,7 @@ impl SecretStore<'_> {
     }
 
     fn show(&self, name: &SecretRef, hidden: &[u8]) -> Result<Secret, SecretError> {
-        use ring::aead::{Aad, NONCE_LEN, Nonce};
+        use aws_lc_rs::aead::{Aad, NONCE_LEN, Nonce};
 
         let parts = hidden
             .strip_prefix(b"A")
@@ -431,8 +431,8 @@ impl SecretStore<'_> {
         text(opened.to_vec())
     }
 
-    fn key(&self) -> Result<Option<ring::aead::LessSafeKey>, SecretError> {
-        use ring::aead::{AES_256_GCM, LessSafeKey, UnboundKey};
+    fn key(&self) -> Result<Option<aws_lc_rs::aead::LessSafeKey>, SecretError> {
+        use aws_lc_rs::aead::{AES_256_GCM, LessSafeKey, UnboundKey};
 
         let Some(path) = self.private_file(KEY)? else {
             return Ok(None);
@@ -447,7 +447,7 @@ impl SecretStore<'_> {
 
 #[cfg(unix)]
 fn random<const N: usize>() -> Result<[u8; N], SecretError> {
-    use ring::rand::{SecureRandom as _, SystemRandom};
+    use aws_lc_rs::rand::{SecureRandom as _, SystemRandom};
     let mut bytes = [0; N];
     SystemRandom::new()
         .fill(&mut bytes)

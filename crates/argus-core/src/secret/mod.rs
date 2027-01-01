@@ -15,7 +15,7 @@ pub use store::{SecretError, SecretRef, SecretStore, default_dir};
 #[must_use]
 pub fn desktop_scope(project_dir: &Path) -> String {
     let identity = paths::compared(project_dir);
-    let digest = ring::digest::digest(&ring::digest::SHA256, identity.as_bytes());
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, identity.as_bytes());
     let digest: String = digest.as_ref()[..12]
         .iter()
         .map(|byte| format!("{byte:02x}"))
