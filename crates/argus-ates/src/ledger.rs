@@ -63,7 +63,7 @@ fn records(folder: &Path, name: &'static str) -> Result<Vec<Value>, EvidenceErro
         let line = &line[..line.len() - 1];
         let label = format!("{name} line {index}");
         let value = json::read(line).ok_or_else(|| wrong(format!("{label} is not strict JSON")))?;
-        if !value.is_object() {
+        if json::object(&value).is_none() {
             return Err(wrong(format!("{label} must be a JSON object")));
         }
         if json::canonical(&value) != line {
@@ -145,7 +145,7 @@ pub(crate) fn audit(folder: &Path) -> Result<Vec<Value>, EvidenceError> {
         if let Some(problem) = time_problem(record) {
             return wrong(problem);
         }
-        if !record["details"].is_object() {
+        if json::object(&record["details"]).is_none() {
             return wrong("has invalid details");
         }
         let key = &record["dedupe_key"];
@@ -224,8 +224,7 @@ fn name_problem(record: &Value) -> Option<&'static str> {
 /// classified.
 fn details_problem(record: &Value) -> Result<bool, String> {
     let details = &record["details"];
-    let names: HashSet<&str> = details
-        .as_object()
+    let names: HashSet<&str> = json::object(details)
         .into_iter()
         .flat_map(Map::keys)
         .map(String::as_str)
@@ -322,7 +321,7 @@ fn details_problem(record: &Value) -> Result<bool, String> {
         }
         _ => {
             let mut is_classified = true;
-            for (name, value) in details.as_object().into_iter().flatten() {
+            for (name, value) in json::object(details).into_iter().flatten() {
                 if !is_word(name, 64) {
                     return Err("audit details contain an unsafe structural key".to_owned());
                 }
@@ -360,6 +359,8 @@ fn is_classified_value(value: &Value, label: &str) -> Result<bool, String> {
             }
             Ok(is_classified)
         }
+        // A large integer looks like one.
+        Value::Object(_) if json::object(value).is_none() => Ok(true),
         Value::Object(parts) if parts.contains_key("disposition") => {
             if parts.keys().any(|name| !PARTS.contains(&name.as_str())) {
                 return Err(format!("{label} contains unexpected evidence fields"));
@@ -450,7 +451,7 @@ fn approval_problem(
         "request_generation_after_approval_id",
     ];
     let only = |value: &Value, known: &[&str]| {
-        let names = value.as_object().into_iter().flat_map(Map::keys);
+        let names = json::object(value).into_iter().flat_map(Map::keys);
         names.into_iter().all(|name| known.contains(&name.as_str()))
     };
     let get = |name: &str| record.get(name).filter(|value| !value.is_null());
@@ -469,7 +470,7 @@ fn approval_problem(
     if !only(record, &FIELDS) {
         return Some("approval record contains unexpected fields");
     }
-    let authentication = get("authentication").filter(|value| value.is_object());
+    let authentication = get("authentication").filter(|value| json::object(value).is_some());
     let Some(authentication) = authentication else {
         return Some("authentication metadata is malformed");
     };
@@ -477,7 +478,7 @@ fn approval_problem(
         return Some("authentication metadata contains unexpected fields");
     }
     if let Some(reason) = get("reason") {
-        let Some(parts) = reason.as_object() else {
+        let Some(parts) = json::object(reason) else {
             return Some("approval reason must be privacy-classified evidence");
         };
         if !only(reason, &Evidence::FIELDS) {

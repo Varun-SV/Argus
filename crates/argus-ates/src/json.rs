@@ -79,6 +79,13 @@ fn large_integers(value: &Value) -> usize {
     }
 }
 
+/// What is in an object. `None` for everything else, so also for a large integer.
+#[must_use]
+pub(crate) fn object(value: &Value) -> Option<&Map<String, Value>> {
+    let entries = value.as_object()?;
+    large_integer(entries).is_none().then_some(entries)
+}
+
 fn large_integer(entries: &Map<String, Value>) -> Option<&str> {
     let number = entries.get(LARGE).filter(|_| entries.len() == 1)?;
     number.as_str().filter(|number| is_large(number))

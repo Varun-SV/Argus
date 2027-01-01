@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
 
-use crate::{Event, EventKind};
+use crate::{Event, EventKind, json as form};
 
 /// The name of these rules.
 pub(crate) const RULES: &str = "argus-step-verdicts-v1";
@@ -175,7 +175,12 @@ impl<'a> Facts<'a> {
             output: HashMap::new(),
         };
         for event in events {
-            let part = |name: &str| event.payload.get(name).filter(|part| part.is_object());
+            let part = |name: &str| {
+                event
+                    .payload
+                    .get(name)
+                    .filter(|part| form::object(part).is_some())
+            };
             let text = |part: &'a Value, name: &str| part[name].as_str().unwrap_or_default();
             match event.kind {
                 EventKind::StepAttemptStarted | EventKind::StepAttemptCompleted => {
