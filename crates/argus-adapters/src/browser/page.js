@@ -388,6 +388,18 @@
         return active === node || active?.contains(node) ? {done: false} : {problem: 'no focus'};
     },
 
+    // Where the page is scrolled to.
+    scrolled() {
+        return [scrollX, scrollY];
+    },
+
+    // What has the keyboard, as far as the page says. It doesn't say what is behind a closed wall.
+    active() {
+        let active = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        return active || document;
+    },
+
     // Where the page is. One without an address of its own belongs to the page that made it.
     address() {
         const isMade = location.protocol === 'about:' || location.protocol === 'blob:';

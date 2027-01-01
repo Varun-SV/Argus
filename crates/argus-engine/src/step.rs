@@ -586,6 +586,13 @@ impl Actor<'_> {
                 _ => Done::Missed(error),
             });
         }
+        let allowed = allowed.and_then(|action| {
+            for address in adapter.frames(&action)? {
+                let checked = self.scope.check_on_page(&action, &address);
+                checked.map_err(&mut blocked)?;
+            }
+            Ok(action)
+        });
         let proposed = watch.recorder.proposed(answer)?;
         let action = match allowed {
             Ok(action) => action,
