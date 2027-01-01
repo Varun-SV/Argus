@@ -87,7 +87,8 @@ fn word_at(text: &str) -> Option<&str> {
         (word, rest.strip_prefix(['"', '\'']).unwrap_or(rest))
     };
     let goes_on = |ch: char| ch.is_alphanumeric() || "\"'\\$`".contains(ch);
-    (!word.contains('\\') && !rest.starts_with(goes_on)).then_some(word)
+    let is_plain = !["\\", "`", "$("].iter().any(|part| word.contains(part));
+    (is_plain && !rest.starts_with(goes_on)).then_some(word)
 }
 
 /// The recording of a step, with a name in place of each secret.
