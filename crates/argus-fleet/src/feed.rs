@@ -31,12 +31,17 @@ const ALIVE: &str = "alive.lock";
 const RUN: &str = "run.json";
 const OUTCOME: &str = "outcome.json";
 const DETAILS: &str = "details.json";
+/// In the folder of the PC: a no that the other PC hasn't heard yet.
+const TAKEN_BACK: &str = "taken-back.json";
 const PICTURE: &str = "frame.jpg";
 const PICTURE_NOTE: &str = "frame.json";
 /// So often there is a new picture.
 const PAUSE: Duration = Duration::from_secs(1);
 /// Runs that an Agent, if there is none, leaves behind at most.
 const KEPT: usize = 200;
+/// The texts of a run may take so many bytes in its file, which is less than
+/// [`files::read_json`] reads. Steps get at most two fifths, and with the findings at most four.
+const MOST_TEXT: usize = 1_000_000;
 const KEPT_FOR: Duration = Duration::from_secs(14 * 24 * 3600);
 
 /// A run that begins on this PC.
@@ -116,6 +121,10 @@ impl Feed {
                 .iter()
                 .take(MOST_STEPS)
                 .map(|step| clean(step, 500))
+                .scan(MOST_TEXT / 5 * 2, |left, step| {
+                    *left = left.checked_sub(size(&step))?;
+                    Some(step)
+                })
                 .collect(),
             ..Details::default()
         });
@@ -182,6 +191,10 @@ impl Feed {
                 description: clean(description, 1000),
             };
             details.findings.insert(name.to_owned(), text);
+            // Too many of them, and nobody could read any.
+            if size(details) > MOST_TEXT / 5 * 4 {
+                details.findings.remove(name);
+            }
             self.save_details();
         }
     }
@@ -199,6 +212,11 @@ impl Feed {
                     note: short(&note.note),
                 };
                 (step.to_string(), note)
+            });
+            let left = MOST_TEXT.saturating_sub(size(details));
+            let notes = notes.scan(left, |left, note| {
+                *left = left.checked_sub(size(&note))?;
+                Some(note)
             });
             details.notes = notes.collect();
             self.save_details();
@@ -225,6 +243,11 @@ impl Feed {
             forget_details(&self.folder);
         }
     }
+}
+
+/// How many bytes something takes in a file, and a few for what goes around it.
+fn size(part: &impl Serialize) -> usize {
+    serde_json::to_vec(part).map_or(MOST_TEXT, |bytes| bytes.len() + 4)
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -257,6 +280,9 @@ pub(crate) fn share_details(node: &Path, shares: bool) -> io::Result<()> {
     }
     let number = random::<16>().map_err(io::Error::other)?;
     let choice = serde_json::json!({ "details": shares, "number": encode(&number) });
+    if !shares {
+        files::write_json(&node.join(TAKEN_BACK), &choice)?;
+    }
     files::write_json(&sharing(node), &choice)?;
     if !shares {
         for folder in folders(&feeds(node)) {
@@ -266,9 +292,23 @@ pub(crate) fn share_details(node: &Path, shares: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Somebody took a yes back, and the other PC hasn't heard of it. It has to delete what it has,
+/// also if there is a new yes by now.
+pub(crate) fn taken_back(node: &Path) -> Option<Value> {
+    files::read_json(&node.join(TAKEN_BACK)).ok()?
+}
+
+/// The other PC has heard of this one.
+pub(crate) fn was_heard(node: &Path, no: &Value) {
+    if taken_back(node).as_ref() == Some(no) {
+        let _ = files::remove(&node.join(TAKEN_BACK));
+    }
+}
+
 /// This PC belongs to no Fleet any more.
 pub(crate) fn forget(node: &Path) -> io::Result<()> {
     files::remove(&sharing(node))?;
+    files::remove(&node.join(TAKEN_BACK))?;
     match fs::remove_dir_all(feeds(node)) {
         // A run that goes on may hold its lock. It writes nothing more.
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
@@ -392,6 +432,7 @@ mod tests {
 
     use super::{Feed, KEPT_FOR, NewRun, Told, share_details};
     use crate::files;
+    use crate::progress::{MOST_FINDINGS, MOST_STEPS};
     use crate::runs::Note;
 
     const JPEG: &[u8] = b"\xff\xd8\xff picture";
@@ -521,6 +562,42 @@ mod tests {
         let details = told(root.path()).details().unwrap();
         assert_eq!(details["notes"], json!({"3": {"actual": "exit code 1"}}));
         assert_eq!(details["error"], Value::from(""));
+    }
+
+    #[test]
+    fn a_long_story_can_still_be_read() {
+        let root = joined();
+        share_details(&root.path().join("node"), true).unwrap();
+        let long = "\u{9577}".repeat(1000);
+        let run = NewRun {
+            run: &"RUN-1".parse().unwrap(),
+            folder: Path::new("runs"),
+            kind: "scripted",
+            name: "long",
+            target: &long,
+            steps: &vec![long.clone(); MOST_STEPS],
+        };
+        let mut feed = Feed::begin(root.path(), &run).unwrap();
+        for number in 0..MOST_FINDINGS {
+            feed.finding(&format!("FINDING-{number}"), &long, &long);
+        }
+        let note = Note {
+            expected: long.clone(),
+            actual: long.clone(),
+            note: long.clone(),
+        };
+        feed.end(
+            "fail",
+            &long,
+            (0..MOST_STEPS).map(|step| (step, note.clone())).collect(),
+        );
+        let details = told(root.path()).details().unwrap();
+        for (part, least) in [("steps", 200), ("findings", 90), ("notes", 40)] {
+            let part = &details[part];
+            let count = part.as_array().map(Vec::len);
+            let count = count.or(part.as_object().map(serde_json::Map::len));
+            assert!(count.unwrap() > least, "{part:#}");
+        }
     }
 
     /// Nobody may ever report here.

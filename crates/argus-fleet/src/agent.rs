@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::error::{FleetError, Trouble};
-use crate::feed::Told;
+use crate::feed::{self, Told};
 use crate::files::Lease;
 use crate::identity::random;
 use crate::local::{End, LocalRun, LocalRuns};
@@ -230,7 +230,22 @@ impl Reporter {
                 run.committed = None;
             }
         }
+        let no = feed::taken_back(&self.member.folder);
         let profile = self.member.profile(self.system.clone());
+        if let Some(no) = no {
+            let silent = Profile {
+                shares_details: false,
+                ..profile.clone()
+            };
+            let _: Value = self.link.client.post("profile", &silent).await?;
+            feed::was_heard(&self.member.folder, &no);
+            self.profile = Some(silent);
+            // With a new yes, later runs may have said something already. That is gone too.
+            for run in self.runs.runs.values_mut() {
+                run.sent_details = None;
+                run.sent_picture.clear();
+            }
+        }
         if self.profile.as_ref() != Some(&profile) {
             let _: Value = self.link.client.post("profile", &profile).await?;
             self.profile = Some(profile);
