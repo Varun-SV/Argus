@@ -115,6 +115,8 @@ def test_nocloud_answers_are_subiquity_cloud_config() -> None:
     assert autoinstall["timezone"] == "Etc/UTC"
     assert autoinstall["source"] == {"id": "ubuntu-desktop"}
     assert autoinstall["storage"] == {"layout": {"name": "direct"}}
+    # A Capsule's card has another name than the one of the machine that was installed.
+    assert autoinstall["network"]["ethernets"] == {"wired": {"match": {"name": "en*"}, "dhcp4": True}}
     assert autoinstall["refresh-installer"] == {"update": False}
     assert autoinstall["apt"] == {
         "geoip": False,
