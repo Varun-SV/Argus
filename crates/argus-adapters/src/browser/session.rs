@@ -85,6 +85,8 @@ pub(super) struct Session {
     tools: Option<String>,
     /// The page is being replaced by another one.
     loads: bool,
+    /// The documents that took the place of the one before, since an address was opened.
+    opened: Vec<String>,
     /// The document that has been read to its end.
     loaded: String,
     /// The page has crashed.
@@ -132,6 +134,7 @@ impl Session {
             target: String::new(),
             tools: None,
             loads: false,
+            opened: Vec::new(),
             loaded: String::new(),
             crashed: false,
             dialogs: Vec::new(),
@@ -259,6 +262,9 @@ impl Session {
             }
             "Page.frameNavigated" if about["frame"]["id"] == *self.target => {
                 self.tools = None;
+                if let Some(document) = about["frame"]["loaderId"].as_str() {
+                    self.opened.push(document.to_owned());
+                }
             }
             "Inspector.targetCrashed" => self.crashed = true,
             // While a dialog is open, nothing else in the page goes on.
@@ -288,6 +294,7 @@ impl Session {
     /// Open an address, and wait until its text is there. Pictures may come later.
     pub(super) fn open(&mut self, address: &str) -> Result<(), String> {
         let until = Instant::now() + STARTS;
+        self.opened.clear();
         let opened = self.of_page("Page.navigate", json!({"url": address}), until);
         let opened = opened.map_err(|trouble| self.why(trouble))?;
         if let Some(why) = opened["errorText"].as_str().filter(|why| !why.is_empty()) {
@@ -297,7 +304,7 @@ impl Session {
         let Some(document) = opened["loaderId"].as_str() else {
             return Ok(());
         };
-        while self.loaded != document {
+        while !self.has_loaded(document) {
             let stop = self.stop.clone();
             let heard = self.line.next(until, &stop);
             let heard = heard.and_then(|event| self.hear(&event));
@@ -307,6 +314,12 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Whether the text of a document is there, or that of one which took its place since.
+    fn has_loaded(&self, document: &str) -> bool {
+        let since = self.opened.iter().skip_while(|opened| *opened != document);
+        self.loaded == document || since.into_iter().any(|opened| *opened == self.loaded)
     }
 
     /// Wait until no other page is on its way, but not for long.
