@@ -11,6 +11,10 @@ CI is in place. The Windows baselines (desktop app and guest runtime) need the o
 host and are **blocked here**. P1 should not start until they are recorded, or until the
 operator explicitly accepts starting with them open.
 
+**Accepted on 2027-01-01:** the operator lets P1 start with the Windows baselines open. They stay
+due, and have to be recorded before the switch to the Rust version
+([§19.6](specification.md#196-what-has-to-happen-first)).
+
 ## Deliverables
 
 | P0 item | State | Evidence |

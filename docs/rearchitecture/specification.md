@@ -422,7 +422,7 @@ Date: 2026-10-07. The operator (the repository owner) approved all seven recomme
 
 ## 19. Amendment C — Rust first
 
-Date: 2026-12-31. **Status: decided by the operator on 2026-12-31: Rust first (option C-2).** New features are built in the Rust version, and the Python line keeps to critical fixes. **Only that choice is decided.** The rules in §19.3, the placement of features in §19.4, the split of P7 and the early start of P7a in §19.5, and the recommendation in §19.6 are **proposed** in line with it, and wait for the operator.
+Date: 2026-12-31. **Status: decided by the operator on 2026-12-31: Rust first (option C-2).** New features are built in the Rust version, and the Python line keeps to critical fixes. **Besides that choice, only the start of P1 is decided** (on 2027-01-01, §19.6). The rules in §19.3, the placement of features in §19.4, and the split of P7 and the early start of P7a in §19.5 are **proposed** in line with it, and wait for the operator.
 
 ### 19.1 Why a decision was needed
 
@@ -514,9 +514,9 @@ Limits while the watched PC runs the Python release:
 
 ### 19.6 What has to happen first
 
-P1 is blocked by gate G-FOUND: the three Windows measurements in the [P0 gate report](p0-gate-report.md) are missing. That report allows P1 to start without them only if the operator accepts it explicitly. The choice of C-2 does not say so.
+**Decided by the operator on 2027-01-01: P1 starts now, with the Windows measurements open.** The three measurements in the [P0 gate report](p0-gate-report.md) are missing, so gate G-FOUND is not passed. That report allows P1 to start without them if the operator accepts it explicitly, and the operator did.
 
-Recommendation: accept it. The measurements are only compared at G-PERF, and the Python release stays installable, so they can be taken at any time before the switch.
+The measurements stay due. They are compared at G-PERF and have to be taken before the switch to the Rust version. The Python release stays installable, so that is possible at any time before then.
 
 ## 20. Amendment D — the December 25 desktop app
 
@@ -568,4 +568,4 @@ They are additions under C-01, C-02 and C-06. Files without them keep their mean
 | Secret store | A second store in the folder `ChatGPT`, with the same format | C-06 |
 | Per-user app data | `windows-guest.json`, `legacy-roams.json` | Beside the saved chats |
 
-The Windows measurements that gate G-FOUND still lacks (§19.6) SHOULD be taken with the app on `main`, because it is the one the Rust version is compared with under D-1a.
+The Windows measurements that are still due (§19.6) SHOULD be taken with the app on `main`, because it is the one the Rust version is compared with under D-1a.
