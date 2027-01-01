@@ -115,6 +115,8 @@ def test_nocloud_answers_are_subiquity_cloud_config() -> None:
     assert autoinstall["timezone"] == "Etc/UTC"
     assert autoinstall["source"] == {"id": "ubuntu-desktop"}
     assert autoinstall["storage"] == {"layout": {"name": "direct"}}
+    # A Capsule's card has another name than the one of the machine that was installed.
+    assert autoinstall["network"]["ethernets"] == {"wired": {"match": {"name": "en*"}, "dhcp4": True}}
     assert autoinstall["refresh-installer"] == {"update": False}
     assert autoinstall["apt"] == {
         "geoip": False,
@@ -198,6 +200,7 @@ def test_libvirt_builder_uses_verified_source_and_private_seed(
     assert result.manifest.evidence_run_id is not None
     assert domain_xml and "<kernel>" in domain_xml[0] and "<initrd>" in domain_xml[0]
     assert "<cmdline>autoinstall</cmdline>" in domain_xml[0]
+    assert "<features><acpi />" in domain_xml[0], "the installer ends by powering the machine off"
     assert "seed.iso" in domain_xml[0]
     assert "argus-build-payload.iso" in domain_xml[0]
     assert user_data_seen

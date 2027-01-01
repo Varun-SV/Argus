@@ -1,9 +1,11 @@
-"""Open the packaged desktop app on Windows and use it as a new user would.
+"""Open the portable desktop app on Windows and use it as a new user would.
 
-Everything runs in a temporary user folder. The first start opens "My workspace", runs
-the sample test, verifies its evidence and closes the window. The second start reaches
-the same user folder through a junction, as on a computer whose user folder was moved
-to another drive, and has to find the same workspace and result again.
+The zip is unpacked the way Explorer unpacks a download: every file carries Windows'
+mark for files from the internet. Everything else runs in a temporary user folder. The
+first start opens "My workspace", runs the sample test, verifies its evidence and closes
+the window. The second start reaches the same user folder through a junction, as on a
+computer whose user folder was moved to another drive, and has to find the same
+workspace and result again.
 
 Made for a build machine: it needs administrator rights, because WebView2 takes the
 address for tests from an elevated process only out of the machine's registry.
@@ -22,6 +24,7 @@ from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, sync_playwright
@@ -37,6 +40,15 @@ def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+def _unpack_download(archive: Path, folder: Path) -> Path:
+    with ZipFile(archive) as packed:
+        packed.extractall(folder)
+    for path in folder.rglob("*"):
+        if path.is_file():
+            Path(f"{path}:Zone.Identifier").write_text("[ZoneTransfer]\nZoneId=3\n", encoding="ascii")
+    return folder / "Argus" / "Argus.exe"
 
 
 @contextmanager
@@ -170,7 +182,8 @@ def _next_use(page: Page) -> None:
     print("Packaged desktop app: reopened through a junction, earlier result found")
 
 
-def check(executable: Path, root: Path) -> None:
+def check(archive: Path, root: Path) -> None:
+    executable = _unpack_download(archive, root / "Downloads")
     folder = root / "start here"
     folder.mkdir()
     home = root / "other drive" / "user"
