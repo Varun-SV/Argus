@@ -397,5 +397,7 @@ true,
 {"action": "report_bug", "keys": null, "why": -1.9, "url": null},
 {"action": "execute", "text": "1_0", "seconds": "", "why": ""},
 {"action": "right_click", "url": -3, "text": "1.5", "direction": null},
-{"action": "type", "path": 0, "text": "7", "command": 1, "x": 1000.0, "seconds": ""}
+{"action": "type", "path": 0, "text": "7", "command": 1, "x": 1000.0, "seconds": ""},
+{"action": "type", "text": 18446744073709551615},
+{"action": "type", "text": [9223372036854775808, {"n": 18446744073709551615}]}
 ]

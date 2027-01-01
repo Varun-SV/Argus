@@ -78,12 +78,16 @@ fn saved_for(project: &str, env: Environment<'_>) -> Option<Vec<Value>> {
 }
 
 /// The chats in a file. `None` if there is no such file, and none if it or a folder on the
-/// way is a link, or if it holds something else.
+/// way is a link or something else, or if it holds something else.
 fn read(file: &Path, folders: &[&Path]) -> Option<Vec<Value>> {
-    for path in folders.iter().copied().chain([file]) {
+    let folders = folders.iter().map(|folder| (*folder, true));
+    for (path, is_folder) in folders.chain([(file, false)]) {
         match paths::look_at(path) {
             Ok(None) => return None,
-            Ok(Some(found)) if !paths::is_link(&found) => {}
+            Ok(Some(found)) if paths::is_link(&found) => return Some(Vec::new()),
+            Ok(Some(found)) if is_folder && found.is_dir() => {}
+            // Nothing else, because reading a pipe could take forever.
+            Ok(Some(found)) if !is_folder && found.is_file() => {}
             _ => return Some(Vec::new()),
         }
     }

@@ -5,6 +5,8 @@
 //! for similar states, comes with the engine.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::OpenOptions;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -81,23 +83,36 @@ pub struct Stats {
     pub sessions: usize,
 }
 
-/// The knowledge files in a folder.
+/// The knowledge files of a project.
 #[derive(Debug, Clone)]
 pub struct KnowledgeFiles {
-    folder: PathBuf,
+    project: PathBuf,
 }
 
 impl KnowledgeFiles {
-    /// The files in this folder, which doesn't have to exist.
+    /// The files of the project in this folder. It doesn't have to have any.
     #[must_use]
-    pub fn in_folder(folder: PathBuf) -> Self {
-        Self { folder }
+    pub fn of_project(project_dir: &Path) -> Self {
+        Self {
+            project: project_dir.to_owned(),
+        }
+    }
+
+    /// A project can come from someone else, so no link leads out of it.
+    fn folder(&self) -> io::Result<PathBuf> {
+        let mut folder = self.project.clone();
+        for name in [".argus", "knowledge"] {
+            folder.push(name);
+            paths::refuse_link(&folder)?;
+        }
+        Ok(folder)
     }
 
     /// The keys of all apps with a graph, sorted.
     #[must_use]
     pub fn targets(&self) -> Vec<String> {
-        let entries = std::fs::read_dir(&self.folder).into_iter().flatten();
+        let entries = self.folder().and_then(std::fs::read_dir);
+        let entries = entries.into_iter().flatten();
         let names: BTreeSet<String> = entries
             .filter_map(|entry| {
                 let name = entry.ok()?.file_name().into_string().ok()?;
@@ -165,17 +180,13 @@ impl KnowledgeFiles {
             .collect()
     }
 
-    /// A project can come from someone else, so a file that is a link isn't followed.
+    /// `None` if there is no such file, or if it is anything but a file of its own.
     fn read(&self, target: &str, ending: &str) -> Option<String> {
-        let file = self.folder.join(target_key(target) + ending);
-        let is_own = |path: &Path| {
-            let found = paths::look_at(path);
-            matches!(found, Ok(Some(found)) if !paths::is_link(&found))
-        };
-        if !is_own(&self.folder) || !is_own(&file) {
-            return None;
-        }
-        String::from_utf8(std::fs::read(file).ok()?).ok()
+        let file = self.folder().ok()?.join(target_key(target) + ending);
+        let mut file = paths::open_own_file(&file, OpenOptions::new().read(true)).ok()?;
+        let mut text = String::new();
+        file.read_to_string(&mut text).ok()?;
+        Some(text)
     }
 }
 

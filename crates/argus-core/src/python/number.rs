@@ -161,14 +161,22 @@ fn low_limb(value: u64) -> u32 {
 
 impl From<i64> for Integer {
     fn from(value: i64) -> Self {
-        let mut rest = value.unsigned_abs();
+        Self {
+            negative: value < 0,
+            ..value.unsigned_abs().into()
+        }
+    }
+}
+
+impl From<u64> for Integer {
+    fn from(mut rest: u64) -> Self {
         let mut limbs = Vec::new();
         while rest > 0 {
             limbs.push(low_limb(rest));
             rest /= LIMB;
         }
         Self {
-            negative: value < 0,
+            negative: false,
             limbs,
         }
     }
