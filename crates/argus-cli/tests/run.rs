@@ -6,9 +6,8 @@ use std::fs;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -251,6 +250,9 @@ fn what_this_preview_cannot_do_is_refused() {
 #[cfg(unix)]
 #[test]
 fn an_interrupted_test_is_kept() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
     let test = json!({
         "target": {"adapter": "cli", "launch": "sh -c 'echo started; echo $$ > id; exec sleep 600'"},
         "steps": ["Wait for it"],
