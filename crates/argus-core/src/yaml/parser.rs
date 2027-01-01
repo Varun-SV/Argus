@@ -386,7 +386,8 @@ impl Parser {
         let mut anchor = None;
         let mut tag: Option<(RawTag, Mark)> = None;
         let mut start = None;
-        loop {
+        // Once both are found, nothing more is read: the next mistake comes after theirs.
+        while anchor.is_none() || tag.is_none() {
             match &self.scanner.peek()?.kind {
                 TokenKind::Anchor(_) if anchor.is_none() => {}
                 TokenKind::Tag(_) if tag.is_none() => {}

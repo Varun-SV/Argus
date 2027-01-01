@@ -371,6 +371,8 @@
 {"error": "while scanning a block scalar\n  in \"<unicode string>\", line 1, column 1:\n    |-0\n    ^\nexpected indentation indicator in the range 1-9, but found 0\n  in \"<unicode string>\", line 1, column 3:\n    |-0\n      ^"},
 {"value": "' a\\n\\n'"},
 {"error": "while scanning a directive\n  in \"<unicode string>\", line 1, column 1:\n    %TAG !e! a^b\n    ^\nexpected ' ', but found '^'\n  in \"<unicode string>\", line 1, column 11:\n    %TAG !e! a^b\n              ^"},
+{"error": "while parsing a node\nfound undefined tag handle '!e!'\n  in \"<unicode string>\", line 1, column 4:\n    a: !e!x &b - c\n       ^"},
+{"error": "while parsing a node\n  in \"<unicode string>\", line 1, column 4:\n    a: &b !e!x - c\n       ^\nfound undefined tag handle '!e!'\n  in \"<unicode string>\", line 1, column 7:\n    a: &b !e!x - c\n          ^"},
 {"error": "unacceptable character #x0007: special characters are not allowed\n  in \"<unicode string>\", position 0"},
 {"error": "while scanning for the next token\nfound character '\\t' that cannot start any token\n  in \"<unicode string>\", line 1, column 1:\n    \t\n    ^"},
 {"value": "None"},
