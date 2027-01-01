@@ -773,9 +773,9 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
         "<p>Order placed</p><table><tr><td>Total</td><td>5&nbsp;items</td></tr></table>"
         "<div>Thank <b>you</b><br>very much</div><pre>left    right</pre>"
         + "<button>More</button>" * 200 + "<p>Last line</p>"
-        "<p style='display:none'>Not displayed</p>"
+        "<p style='display:none'>Not displayed</p><div style='opacity:0'><p>See-through</p></div>"
         "<div style='visibility:hidden'>Invisible<p style='visibility:visible'>Shown again</p></div>"
-        "<details><summary>Closed part</summary>Folded text<p>Folded paragraph</p></details>"
+        "<details><summary>Closed part</summary>Tucked away<p>Folded paragraph</p></details>"
         "<details open><summary>Open part</summary>Unfolded text</details>"
         "<textarea>Typed in</textarea><script>var written = 'In a script'</script>"
         "<div>Price: <span id='host'><i>slotted</i><i slot='none'>Nowhere</i></span></div>"
@@ -786,12 +786,12 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
         "<p>In the shadow</p><p hidden>Unused</p><div id='inner'></div>"
     )
     shown = [
-        "Order placed", "5 items", "Thank you", "very much", "left right", "left    right", "Last line",
+        "Order placed", "Total 5 items", "Thank you", "very much", "left right", "left    right", "Last line",
         "Shown again", "Closed part", "Open part", "Unfolded text",
         "Price: Shipped today, slotted in place", "Fallback", "In the shadow", "Deeper",
     ]
     hidden = [
-        "you very", "Not displayed", "Invisible", "Folded text", "Folded paragraph", "Typed in",
+        "you very", "Not displayed", "See-through", "Invisible", "Tucked away", "Folded paragraph", "Typed in",
         "In a script", "color: red", "Nowhere", "Unused", "margin",
     ]
     add_shadow_roots = f"""() => {{

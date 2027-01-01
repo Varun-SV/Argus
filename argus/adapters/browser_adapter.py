@@ -14,8 +14,8 @@ _OBSERVED_SELECTOR = "a, button, input, select, textarea, h1, h2, h3, [aria-labe
 _MAX_ELEMENTS = 150
 _MAX_PAGE_TEXT = 1_000_000
 # The text a page shows, in reading order, with a new line around every block. Like innerText,
-# but it goes on into open shadow roots, where the selector above goes too, and what is put
-# in a slot stands where the slot is.
+# but it leaves out what is fully transparent and goes on into open shadow roots, where the
+# selector above goes too. What is put in a slot stands where the slot is.
 _PAGE_TEXT_JS = """limit => {
     let text = '';
     const read = (node, parent) => {
@@ -29,16 +29,17 @@ _PAGE_TEXT_JS = """limit => {
         }
         if (node.nodeType !== Node.ELEMENT_NODE) return;
         const style = getComputedStyle(node);
-        if (style.display !== 'contents' && !node.checkVisibility()) return;
+        if (style.display !== 'contents' && !node.checkVisibility({opacityProperty: true})) return;
         if (style.contentVisibility === 'hidden') return;
-        const ownLine = node.localName === 'br' || !/^(inline|contents)/.test(style.display);
+        const gap = node.localName === 'br' ? '\\n' : /^(inline|contents)/.test(style.display) ? ''
+            : style.display === 'table-cell' ? ' ' : '\\n';
         const slotted = node.localName === 'slot' ? node.assignedNodes() : [];
         const closed = node.localName === 'details' && !node.open;
-        if (ownLine) text += '\\n';
+        text += gap;
         for (const child of slotted.length ? slotted : (node.shadowRoot || node).childNodes) {
             if (!closed || child.localName === 'summary') read(child, node);
         }
-        if (ownLine) text += '\\n';
+        text += gap;
     };
     if (document.body) read(document.body, document.body);
     return text.slice(0, limit);
