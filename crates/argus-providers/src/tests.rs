@@ -321,7 +321,23 @@ async fn ollama_says_whether_a_model_sees() {
             json!({ "model_info": { "x.vision.block_count": 1 } }),
             Ok(true),
         ),
-        (json!({ "projector_info": {} }), Ok(true)),
+        (
+            json!({ "projector_info": { "x.block_count": 1 } }),
+            Ok(true),
+        ),
+        // Nothing is known about a model that isn't described.
+        (json!({}), Err(Problem::OddAnswer)),
+        (json!({ "license": "MIT" }), Err(Problem::OddAnswer)),
+        (json!({ "capabilities": [] }), Err(Problem::OddAnswer)),
+        (
+            json!({ "details": {}, "model_info": null, "projector_info": {} }),
+            Err(Problem::OddAnswer),
+        ),
+        (json!({ "details": "llama" }), Err(Problem::OddAnswer)),
+        (
+            json!({ "details": { "families": ["llama"] }, "model_info": [] }),
+            Err(Problem::OddAnswer),
+        ),
         (json!({ "capabilities": "vision" }), Err(Problem::OddAnswer)),
         (json!({ "capabilities": [1] }), Err(Problem::OddAnswer)),
     ] {
@@ -463,6 +479,7 @@ fn ollama_with(
             let models: Vec<Value> = models.iter().map(|name| json!({ "name": name })).collect();
             (200, json!({ "models": models }))
         }
+        _ if model == "nothing" => (status, json!({})),
         _ => (status, json!({ "capabilities": [model] })),
     }
 }
@@ -500,6 +517,14 @@ async fn readiness_of_ollama() {
             "",
             (Yes, No, Pictures::NotKnown),
             Some(Problem::NoSuchModel),
+        ),
+        // An answer that says nothing doesn't show that the model is there.
+        (
+            &["other"],
+            200,
+            "nothing",
+            (Yes, NotChecked, Pictures::NotKnown),
+            Some(Problem::OddAnswer),
         ),
         (
             &["other"],
