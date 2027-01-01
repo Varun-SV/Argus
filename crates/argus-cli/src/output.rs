@@ -12,6 +12,7 @@ pub(crate) const OK: Style = AnsiColor::Green.on_default();
 pub(crate) const PATH: Style = AnsiColor::Cyan.on_default();
 pub(crate) const STRONG: Style = Style::new().bold();
 pub(crate) const QUIET: Style = Style::new().dimmed();
+pub(crate) const WARNING: Style = AnsiColor::Yellow.on_default();
 pub(crate) const FAILED: Style = AnsiColor::Red.on_default();
 pub(crate) const ERROR: Style = Ansi256Color(172).on_default(); // orange
 

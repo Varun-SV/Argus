@@ -7,6 +7,7 @@
 
 mod init;
 mod output;
+mod providers;
 mod report;
 mod run;
 mod secrets;
@@ -55,6 +56,9 @@ enum Command {
     /// Manage per-user Argus secrets without putting values in command arguments.
     #[command(subcommand)]
     Secrets(secrets::Command),
+    /// Show the configured provider, and check the connection, the model and whether it sees
+    /// pictures.
+    Providers,
     /// Show cumulative token usage for this project.
     Tokens,
     /// Show recent run history.
@@ -76,6 +80,7 @@ fn main() -> ExitCode {
             dry_run,
         } => run::run(test.as_deref(), dry_run),
         Command::Secrets(command) => secrets::run(command),
+        Command::Providers => providers::run(),
         Command::Tokens => tokens::run(),
         Command::Report { limit } => report::run(limit),
     }

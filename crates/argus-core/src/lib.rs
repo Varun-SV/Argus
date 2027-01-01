@@ -1,9 +1,9 @@
 //! Argus core library.
 //!
 //! Phase P1 of the Rust re-architecture (docs/rearchitecture/specification.md §12, gate
-//! G-CORE). This crate will hold configuration, test-spec parsing, actions and policy,
-//! secrets, budgets, tokens and run history. They arrive one by one; so far it has the
-//! project settings, the YAML reader for them and for test files, earlier runs and tokens.
+//! G-CORE): project settings, test files, actions and their rules, secrets, tokens and
+//! budgets, and what earlier runs left behind. Everything reads the files of the Python
+//! version as that version does.
 
 #![forbid(unsafe_code)]
 
