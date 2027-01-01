@@ -61,6 +61,12 @@ impl Site {
         }
         let page = self.pages.lock().unwrap().get(&path).cloned();
         let mut stream = reader.into_inner();
+        if path == "/endless" {
+            let head = "HTTP/1.1 200 \r\ncontent-type: text/html; charset=utf-8\r\n\r\n";
+            let _ = stream.write_all((head.to_owned() + &page.unwrap()).as_bytes());
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
         let (status, page) = page.map_or((404, "<title>Nothing</title>".to_owned()), |page| {
             (200, page)
         });
@@ -634,6 +640,49 @@ fn another_page_is_waited_for() {
     for _ in 0..2 {
         act(&mut browser, &same).unwrap();
         assert_eq!(look(&mut browser).title, "first");
+    }
+}
+
+/// A page can lead elsewhere before it has come to its end.
+#[test]
+fn a_page_that_leads_elsewhere_is_followed() {
+    let site = Site::new();
+    site.page("/last", "<title>last</title>");
+    site.page(
+        "/slow",
+        "<title>slow</title><script>location = '/last'</script>",
+    );
+    let page = "<title>first</title><script>location = '/slow'</script><p>There is more";
+    let Some(mut browser) = open(&site.page("/endless", page)) else {
+        return;
+    };
+    assert_eq!(look(&mut browser).title, "last");
+}
+
+/// A page that another one made has its address, as far as the limits of a test go.
+#[test]
+fn a_page_without_an_address_belongs_to_who_made_it() {
+    let site = Site::new();
+    let page = "<title>first</title><button onclick='make()'>Empty</button>\
+                <button onclick='file()'>File</button><script>\
+                function make() { location = 'about:blank'; }\
+                function file() { location = URL.createObjectURL(new Blob(['made'],\
+                {type: 'text/html'})); }</script>";
+    let first = site.page("/", page);
+    let Some(mut browser) = open(&first) else {
+        return;
+    };
+    for (button, seen) in [("button:Empty", "about:blank"), ("button:File", "blob:")] {
+        act(&mut browser, &json!({"action": "navigate", "url": first})).unwrap();
+        let element = id(&look(&mut browser), button);
+        act(
+            &mut browser,
+            &json!({"action": "click", "element_id": element}),
+        )
+        .unwrap();
+        let address = look(&mut browser).address.unwrap();
+        assert!(address.starts_with(seen), "{address}");
+        assert_eq!(browser.address().unwrap(), Some(first.clone()));
     }
 }
 
