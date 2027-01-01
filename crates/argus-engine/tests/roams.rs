@@ -257,6 +257,31 @@ fn a_crash_of_a_command_is_found() {
     );
 }
 
+/// The time can be up before anybody has seen what the last command did.
+#[test]
+fn a_crash_at_the_end_is_found() {
+    let run = json!({"action": "run", "command": "my-tool --all"}).to_string();
+    for (after, count) in [(3, 1), (4, 0)] {
+        let case = json!({
+            "name": "a tool", "adapter": "cli", "target": "my-tool", "limit_s": 7,
+            "answers": vec![run.clone(); 3], "acts": vec!["exit 139"; 3],
+            "commands": ["my-tool *"],
+            "sights": [
+                {"window_title": "cli: my-tool", "exit_code": 0},
+                {"window_title": "cli: my-tool", "crashed": 139, "after": after},
+            ],
+        });
+        let case: Case = serde_json::from_value(case).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let (found, asked) = explore(&case, folder.path(), &Stop::default());
+        assert_eq!(asked["questions"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            (found.ending, found.findings.len()),
+            (Ending::Passed, count)
+        );
+    }
+}
+
 /// To keep a picture of a finding, the application is looked at again. A number that the model
 /// answers with has to be one of that look.
 #[test]
@@ -276,6 +301,27 @@ fn the_model_hears_of_the_newest_look() {
     assert_eq!(found.findings.len(), 1);
     let question = asked["questions"][0]["text"].as_str().unwrap();
     assert!(question.contains("[1] button \"New\""), "{question}");
+}
+
+/// The picture of a bug is from before the next question, and the page may have changed since.
+#[test]
+fn an_older_look_is_not_used_again() {
+    let bug = json!({"action": "report_bug", "title": "Broken"}).to_string();
+    let case = json!({
+        "name": "a page", "adapter": "browser", "target": "http://127.0.0.1:8000/", "limit_s": 3,
+        "answers": [bug, "?"], "acts": [],
+        "sights": [
+            {"window_title": "Notes", "elements": [[0, "button", "New"]]},
+            {"window_title": "Notes", "looks": 1, "elements": [[0, "button", "Open"]]},
+            {"window_title": "Notes", "looks": 2, "elements": [[0, "button", "Delete"]]},
+        ],
+    });
+    let case: Case = serde_json::from_value(case).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let (found, asked) = explore(&case, folder.path(), &Stop::default());
+    assert_eq!(found.findings.len(), 1);
+    let question = asked["questions"][1]["text"].as_str().unwrap();
+    assert!(question.contains("[0] button \"Delete\""), "{question}");
 }
 
 #[test]
