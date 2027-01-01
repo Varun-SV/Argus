@@ -114,8 +114,18 @@
         const USABLE = 'a, button, input, select, textarea, summary, h1, h2, h3, [aria-label], [role], '
             + '[contenteditable=""], [contenteditable="true"]';
         const FIELDS = 'input, select, textarea';
-        // Longer ones are what a large part of the page says.
-        const words = text => (text || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+        const words = text => (text || '').replace(/\s+/g, ' ').trim();
+        // What the list can still hold. An element that others are inside of says again what
+        // they say, so a page could otherwise fill the memory.
+        let room = 5 * limit;
+        const fit = text => {
+            if (text.length > room) {
+                more = true;
+                return null;
+            }
+            room -= text.length;
+            return text;
+        };
 
         // What describes an element that shows nothing itself. It is for a model, and no proof
         // that the page shows it.
@@ -156,11 +166,11 @@
             if (node.localName === 'select') return [...node.selectedOptions].map(o => words(o.text)).join(', ');
             if (node.matches('input, textarea')) {
                 const isSecret = other.test(node.type) || /password|one-time-code/.test(node.autocomplete);
-                return isSecret ? null : node.value.slice(0, 20000);
+                return isSecret ? null : node.value;
             }
             if (!node.matches('[contenteditable=""], [contenteditable="true"]')) return null;
             // An editor shows its text with spaces of its own, and without the last line break.
-            return node.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, '').slice(0, 20000);
+            return node.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, '');
         };
 
         // Keep an element that is shown. ``start`` is where its text begins, and ``place`` is
@@ -178,13 +188,15 @@
             const called = words(node.getAttribute('aria-label'));
             const name = words(text.slice(start)) || (seen ? called : '');
             // Where a label stands for a field that isn't shown, the field says what is chosen.
-            const field = node.localName === 'label' ? node.control : node;
+            const field = node.localName === 'label' && node.control || node;
+            const label = (called !== name && called) || describe(node);
+            const value = heldBy(field);
             nodes.splice(place, 0, node);
             elements.splice(place, 0, {
-                kind: node.localName, name,
-                label: (called !== name && called) || describe(node), state: stateOf(field),
+                kind: node.localName, name: fit(name) ?? name.slice(0, 2000),
+                label: fit(label) ?? label.slice(0, 2000), state: stateOf(field),
                 enabled: !field.matches(':disabled') && !this.above(field, '[aria-disabled=true]'),
-                checked: isChecked(field), value: heldBy(field),
+                checked: isChecked(field), value: value && fit(value),
                 edges: [box.left, box.top, box.right, box.bottom].map(Math.trunc),
             });
         };

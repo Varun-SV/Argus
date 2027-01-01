@@ -295,6 +295,7 @@ fn a_check_that_could_never_decide_anything_is_named() {
             Some("no pattern that Argus understands: unclosed group"),
         ),
         ("cli", "stdout_matches: 'a*'", Some("fits any text")),
+        ("cli", "stdout_matches: '^.{0,10}$'", None),
         ("cli", "stdout_matches: ''", Some("no text to look for")),
         ("web", "stderr_matches: a", Some("reads no program output")),
         ("web", "text_matches: a", None),
@@ -510,5 +511,58 @@ fn a_test_can_allow_more_than_its_target() {
             problem,
             "{allow}"
         );
+    }
+}
+
+/// A pattern that is found in any text proves nothing. One that isn't is never refused.
+#[test]
+fn a_pattern_says_something() {
+    let fits_any = |pattern: &str| {
+        let check = format!("stdout_matches: '{pattern}'");
+        let spec = parse(&format!("{RUNS}steps: [{{assert: {{{check}}}}}]"));
+        let found = unusable_checks(&spec.steps, "cli");
+        assert!(found.len() < 2, "{found:?}");
+        found
+            .iter()
+            .any(|problem| problem.contains("fits any text"))
+    };
+    for pattern in [
+        "a*",
+        "a?b*",
+        "(a*)",
+        "a|b*",
+        "^",
+        "$",
+        "^a*",
+        "a*$",
+        "(^.*)",
+        "(?s)^.*$",
+        r"^[\s\S]*$",
+        r"^(.|\n)*$",
+        r"^\s*(?s:.*)$",
+        "(?m)^.*$",
+        "x|(?m)^(.*)$",
+    ] {
+        assert!(fits_any(pattern), "{pattern}");
+    }
+    for pattern in [
+        "a",
+        "a+",
+        "^$",
+        "^a*$",
+        ".",
+        "^.*$",
+        "^.{0,10}$",
+        "(?s)^.{0,10}$",
+        "^[^a-z]*$",
+        "^([^E]|E[^R])*$",
+        r"\b",
+        "(?m)^a*$",
+        "(?m)^$",
+        r"^\s*$",
+        "^.*x",
+        "(?s)^.+$",
+    ] {
+        assert!(!fits_any(pattern), "{pattern}");
     }
 }

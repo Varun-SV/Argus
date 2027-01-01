@@ -156,6 +156,7 @@ dependencies = [
  "aws-lc-rs",
  "jiff",
  "regex",
+ "regex-syntax",
  "rusqlite",
  "rustix",
  "serde_json",

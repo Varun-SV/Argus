@@ -440,6 +440,40 @@ fn a_page_with_too_much_says_so() {
     let long = site.page("/long", &"<p>Ten chars.</p>".repeat(100_000));
     act(&mut browser, &json!({"action": "navigate", "url": long})).unwrap();
     assert!(look(&mut browser).is_cut);
+    // What others are inside of says it all again.
+    let deep = format!(
+        "{}{}",
+        "<div role=main>".repeat(8),
+        "Ten chars. ".repeat(80_000)
+    );
+    let deep = site.page("/deep", &deep);
+    act(&mut browser, &json!({"action": "navigate", "url": deep})).unwrap();
+    let seen = look(&mut browser);
+    assert!(seen.elements.len() == 8 && seen.is_cut);
+    let names = seen.elements.iter().map(|element| element.name.len());
+    assert!(names.sum::<usize>() < 5_020_000);
+}
+
+/// A check for what isn't there must see all of a name, and all that a field holds.
+#[test]
+fn long_ones_are_complete() {
+    let site = Site::new();
+    let (name, value) = ("word ".repeat(600), "x".repeat(30_000));
+    let page = format!(
+        "<button aria-label='{name}Delete'><svg></svg></button><textarea>{value}!</textarea>\
+         <label role='note'>Description</label>"
+    );
+    let Some(mut browser) = open(&site.page("/", &page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    assert!(!seen.is_cut);
+    let [button, field, label] = seen.elements.as_slice() else {
+        panic!("{:#?}", seen.elements);
+    };
+    assert!(button.name.ends_with(" Delete"));
+    assert_eq!(field.value, Some(format!("{value}!")));
+    assert_eq!(label.name, "Description");
 }
 
 /// Checks ask for the state of a field. A model never sees what one holds.

@@ -208,10 +208,17 @@ fn elements(which: &Which, wanted: &Wanted, seen: &Observation) -> (Answer, Stri
             let bad = worst(&states);
             let (answer, what) = &states[bad.unwrap_or(0)];
             let mut actual = format!("{} {what}", called(found[bad.unwrap_or(0)]));
-            if bad.is_none() && found.len() > 1 {
+            if bad.is_some() {
+                return (*answer, actual);
+            }
+            if found.len() > 1 {
                 actual += &format!(", and {} more as they should be", found.len() - 1);
             }
-            (*answer, actual)
+            // Another one could be among those that aren't in the list.
+            if seen.is_cut {
+                return (Answer::CannotTell, format!("{actual}, but {MORE}"));
+            }
+            (Answer::Holds, actual)
         }
     }
 }

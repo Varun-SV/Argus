@@ -436,6 +436,16 @@ fn elements_have_a_state() {
         let check = format!("{{element_state: {check}, within: 0}}");
         expect(answer("browser", &check, form()), status, actual);
     }
+
+    // One that isn't in the list could be different.
+    let mut long = form();
+    long[0].1.is_cut = true;
+    let answer = |check| answer("browser", check, long.clone());
+    let check = "{element_state: {name: again, value: ''}, within: 0}";
+    let why = "input \"Email again\" holds '', but the application shows more than Argus reads";
+    expect(answer(check), "error", why);
+    let check = "{element_state: {name: again, value: a}, within: 0}";
+    expect(answer(check), "fail", "input \"Email again\" holds ''");
 }
 
 #[test]

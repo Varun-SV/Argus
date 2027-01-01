@@ -4,6 +4,7 @@
 //! anything starts, so that one that could never decide anything is refused.
 
 use regex::Regex;
+use regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, Hir, HirKind, Look};
 
 use super::{Assertion, Check, GuestPath};
 use crate::python::strip;
@@ -268,11 +269,78 @@ fn pattern(text: &str) -> Result<Regex, String> {
         let last = last.strip_prefix("error: ").unwrap_or(last);
         format!("it is no pattern that Argus understands: {last}")
     })?;
-    // `^$` is fine, because it says that there is no text.
-    if pattern.is_match("") && pattern.is_match("\u{1}") {
+    if regex_syntax::parse(text).is_ok_and(|parsed| fits_any_text(&parsed)) {
         return Err("the pattern fits any text, so it says nothing about the app".to_owned());
     }
     Ok(pattern)
+}
+
+/// Whether a pattern is found in every text there could be. It is only said of those where that
+/// is certain: `^$` and `^.{0,9}$` may be found in no text, but do say something.
+fn fits_any_text(pattern: &Hir) -> bool {
+    let parts = match pattern.kind() {
+        HirKind::Capture(inner) => return fits_any_text(&inner.sub),
+        HirKind::Alternation(ways) => return ways.iter().any(fits_any_text),
+        HirKind::Concat(parts) => parts.as_slice(),
+        _ => std::slice::from_ref(pattern),
+    };
+    let edge = |part: &Hir| match part.kind() {
+        HirKind::Look(look) => Some(*look),
+        _ => None,
+    };
+    let begins = |part: &&Hir| matches!(edge(part), Some(Look::Start | Look::StartLF));
+    let ends = |part: &&Hir| matches!(edge(part), Some(Look::End | Look::EndLF));
+    let before = parts.iter().take_while(begins).count();
+    let after = parts[before..].iter().rev().take_while(ends).count();
+    let (before, rest) = parts.split_at(before);
+    let (middle, after) = rest.split_at(rest.len() - after);
+    let can_be_nothing = |part: &Hir| {
+        let about = part.properties();
+        about.minimum_len() == Some(0) && about.look_set().is_empty()
+    };
+    // Nothing is found where a text begins, and where it ends. From one to the other it takes
+    // something that goes on over the whole text, or over its first line.
+    let is_line = |part: &Hir| matches!(edge(part), Some(Look::StartLF | Look::EndLF));
+    let is_one_line = before.iter().chain(after).all(is_line);
+    middle.iter().all(can_be_nothing)
+        && (before.is_empty()
+            || after.is_empty()
+            || middle.iter().any(|part| goes_on(part, is_one_line)))
+}
+
+/// Whether this fits whatever comes, for as long as it comes. In one line there is no end of a
+/// line.
+fn goes_on(part: &Hir, is_one_line: bool) -> bool {
+    let often = match part.kind() {
+        HirKind::Capture(inner) => return goes_on(&inner.sub, is_one_line),
+        HirKind::Repetition(often) if often.min == 0 && often.max.is_none() => often,
+        _ => return false,
+    };
+    let mut missing = letters(&often.sub);
+    missing.negate();
+    let is_end_of_line = |range: &ClassUnicodeRange| (range.start(), range.end()) == ('\n', '\n');
+    missing
+        .iter()
+        .all(|range| is_one_line && is_end_of_line(range))
+}
+
+/// The letters that this fits one by one.
+fn letters(part: &Hir) -> ClassUnicode {
+    let mut all = ClassUnicode::empty();
+    match part.kind() {
+        HirKind::Capture(inner) => all = letters(&inner.sub),
+        HirKind::Class(Class::Unicode(class)) => all = class.clone(),
+        HirKind::Alternation(ways) => ways.iter().for_each(|way| all.union(&letters(way))),
+        HirKind::Literal(literal) => {
+            let text = std::str::from_utf8(&literal.0).unwrap_or_default();
+            let mut text = text.chars();
+            if let (Some(letter), None) = (text.next(), text.next()) {
+                all.push(ClassUnicodeRange::new(letter, letter));
+            }
+        }
+        _ => (),
+    }
+    all
 }
 
 fn path(value: &Value) -> Result<GuestPath, String> {
