@@ -62,7 +62,8 @@ fn digest_of_secret(center: &str, secret: &str) -> String {
     digest.trim_start_matches("sha256:").to_owned()
 }
 
-fn active(database: &Connection, id: &str) -> Result<Node, Refusal> {
+/// A Node that belongs to the Fleet.
+pub(crate) fn active(database: &Connection, id: &str) -> Result<Node, Refusal> {
     let node = node(database, id)?;
     node.filter(|node| node.state == "active")
         .ok_or_else(Refusal::removed)

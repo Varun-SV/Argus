@@ -164,10 +164,15 @@ impl Reporter {
     async fn round(&mut self) -> Result<Duration, Over> {
         // Another program may have left this Fleet, or joined another one.
         let current = Membership::load(&self.root);
-        if current.is_none_or(|current| current.record.node_id != self.member.record.node_id) {
-            return Err(Over::Left);
-        }
-        let Err(error) = self.report().await else {
+        let current = current.filter(|now| now.record.node_id == self.member.record.node_id);
+        let current = current.ok_or(Over::Left)?;
+        let reported = if current.record == self.member.record {
+            self.report().await
+        } else {
+            // This PC has joined again with a newer code, because the other one has moved.
+            self.move_to(current).await
+        };
+        let Err(error) = reported else {
             self.pause = LOOK;
             self.tell("connected", "");
             return Ok(LOOK);
@@ -189,6 +194,15 @@ impl Reporter {
         Ok(pause)
     }
 
+    /// Go on at the addresses that the membership has now.
+    async fn move_to(&mut self, member: Membership) -> Result<(), FleetError> {
+        self.link.client = member.client()?;
+        self.member = member;
+        self.is_open = false;
+        self.pause = LOOK;
+        self.report().await
+    }
+
     fn tell(&mut self, state: &str, detail: &str) {
         let news = (state.to_owned(), detail.to_owned());
         if self.told.as_ref() != Some(&news) {
@@ -208,12 +222,7 @@ impl Reporter {
                 run.committed = None;
             }
         }
-        let profile = Profile {
-            name: self.member.name().to_owned(),
-            os: self.system.clone(),
-            argus_version: env!("CARGO_PKG_VERSION").to_owned(),
-            shares_details: false,
-        };
+        let profile = self.member.profile(self.system.clone());
         if self.profile.as_ref() != Some(&profile) {
             let _: Value = self.link.client.post("profile", &profile).await?;
             self.profile = Some(profile);
