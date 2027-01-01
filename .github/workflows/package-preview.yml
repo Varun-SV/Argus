@@ -3,8 +3,6 @@ name: Package preview
 on:
   pull_request:
     branches: [main]
-  # Builds the chosen branch as it stands, for someone to try by hand. Publishes nothing.
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,11 +22,10 @@ jobs:
       - id: version
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          RUN_NUMBER: ${{ github.run_number }}
-        run: echo "value=0.0.${PR_NUMBER:-$RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+        run: echo "value=0.0.$PR_NUMBER" >> "$GITHUB_OUTPUT"
       - id: ref
         env:
-          BUILD_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+          BUILD_REF: ${{ github.event.pull_request.head.sha }}
         run: echo "value=$BUILD_REF" >> "$GITHUB_OUTPUT"
 
   build:
@@ -37,5 +34,3 @@ jobs:
     with:
       ref: ${{ needs.metadata.outputs.ref }}
       version: ${{ needs.metadata.outputs.version }}
-      # A build made for someone to try may have to wait until they are back at their PC.
-      retention_days: ${{ github.event_name == 'workflow_dispatch' && 60 || 14 }}

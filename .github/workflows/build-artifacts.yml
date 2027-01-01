@@ -11,10 +11,6 @@ on:
         description: Release version without the leading v
         required: true
         type: string
-      retention_days:
-        description: How long GitHub keeps the packages for download
-        default: 14
-        type: number
 
 permissions:
   contents: read
@@ -59,7 +55,7 @@ jobs:
           name: release-python
           path: dist/*
           if-no-files-found: error
-          retention-days: ${{ inputs.retention_days }}
+          retention-days: 14
 
   windows:
     name: Windows ${{ matrix.label }}
@@ -183,7 +179,7 @@ jobs:
             release/Argus-${{ inputs.version }}-windows-${{ matrix.label }}.msi
             release/Argus-${{ inputs.version }}-windows-${{ matrix.label }}-setup.exe
           if-no-files-found: error
-          retention-days: ${{ inputs.retention_days }}
+          retention-days: 14
 
   macos:
     name: macOS universal2
@@ -281,7 +277,7 @@ jobs:
             release/Argus-${{ inputs.version }}-macos-universal2.zip
             release/Argus-${{ inputs.version }}-macos-universal2.dmg
           if-no-files-found: error
-          retention-days: ${{ inputs.retention_days }}
+          retention-days: 14
 
   linux:
     name: Linux ${{ matrix.label }}
@@ -385,4 +381,4 @@ jobs:
             release/Argus-${{ inputs.version }}-linux-${{ matrix.label }}.AppImage
             release/packages/*
           if-no-files-found: error
-          retention-days: ${{ inputs.retention_days }}
+          retention-days: 14
