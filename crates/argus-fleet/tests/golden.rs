@@ -150,6 +150,20 @@ fn clocks_are_compared_as_in_python() {
             .assess(&probe, probe.control_sent_at + 0.001)
             .is_err()
     );
+    // Clocks that say nothing, and an answer to another question.
+    for odd in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(recorded.assess(&probe, odd).is_err(), "{odd}");
+        let probe = ClockProbe {
+            control_sent_at: odd,
+            ..probe.clone()
+        };
+        assert!(recorded.assess(&probe, received_at).is_err(), "{odd}");
+    }
+    let other = ClockProbe {
+        probe_id: format!("{}0", probe.probe_id),
+        ..probe
+    };
+    assert!(recorded.assess(&other, received_at).is_err());
 }
 
 #[test]
