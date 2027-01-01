@@ -62,8 +62,14 @@ impl Text<'_> {
             for after in beside(self.is_cut_after) {
                 let whole = [before, self.text, after].concat();
                 let found = pattern.find_at(&whole, before.len())?;
-                let place = |at: usize| (at - before.len()).min(self.text.len());
-                all = Some(place(found.start())..place(found.end()));
+                let (start, end) = (found.start() - before.len(), found.end() - before.len());
+                let end = end.min(self.text.len());
+                // It may go on into what is missing, but must not need it.
+                let own = pattern.find_at(self.text, start)?.range();
+                if own != (start..end) {
+                    return None;
+                }
+                all = Some(own);
             }
         }
         all
