@@ -12,6 +12,28 @@ from argus.adapters.base import Adapter, AdapterError, Observation, UIElement
 
 _OBSERVED_SELECTOR = "a, button, input, select, textarea, h1, h2, h3, [aria-label], [role]"
 _MAX_ELEMENTS = 150
+_MAX_PAGE_TEXT = 1_000_000
+# innerText is what the page shows, but for an element that is not shown it is everything
+# written in it, scripts and styles included. So only shown elements are asked. It stops at
+# open shadow roots, where the selector above goes on, so those are asked one by one.
+_PAGE_TEXT_JS = """limit => {
+    const parts = [];
+    const add = e => {
+        if (e.getClientRects().length && typeof e.innerText === 'string') parts.push(e.innerText);
+    };
+    const addShadowRoots = root => {
+        for (const e of root.querySelectorAll('*')) {
+            if (!e.shadowRoot) continue;
+            for (const child of e.shadowRoot.children) add(child);
+            addShadowRoots(e.shadowRoot);
+        }
+    };
+    if (document.body) {
+        add(document.body);
+        addShadowRoots(document.body);
+    }
+    return parts.join('\\n').slice(0, limit);
+}"""
 _PROBE_JS = """e => ({
     connected: e.isConnected,
     tag: e.tagName.toLowerCase(),
@@ -169,7 +191,15 @@ class BrowserAdapter(Adapter):
             screenshot_png=screenshot,
             process_alive=True,
             url=url,
+            visible_text=self._page_text(),
         )
+
+    def _page_text(self) -> str | None:
+        """All text the page shows. The elements are only what can be used or finds the way."""
+        try:
+            return str(self._page.evaluate(_PAGE_TEXT_JS, _MAX_PAGE_TEXT)).replace("\xa0", " ")
+        except Exception:
+            return None  # the page is changing; a check that waits looks again
 
     def _reset_elements(self) -> None:
         old, self._elements = self._elements, {}

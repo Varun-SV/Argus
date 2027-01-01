@@ -15,8 +15,10 @@ import textwrap
 
 import pytest
 
-from argus.adapters.base import AdapterError, PolicyAdapter
+from argus.adapters.base import AdapterError, Observation, PolicyAdapter
 from argus.adapters.browser_adapter import BrowserAdapter
+from argus.capsule.guest import _observation_from_dict
+from argus.capsule.guest_agent import _observation_to_dict
 
 _PROBE_TAG_ONLY = "e => e.tagName"
 _FILLABLE = {
@@ -179,6 +181,7 @@ class FakePage:
         self.selector_calls = []
         self.gotos = []
         self.fail_query = False
+        self.text = "Title"
 
     def title(self):
         return self._title
@@ -191,6 +194,11 @@ class FakePage:
         if self.fail_query:
             raise RuntimeError("Execution context was destroyed")
         return [el for el in self.elements if el.connected and el.matches(selector)]
+
+    def evaluate(self, expression, limit):
+        if self.text is None:
+            raise RuntimeError("Execution context was destroyed")
+        return self.text[:limit]
 
     def goto(self, url, **kwargs):
         self.gotos.append(url)
@@ -500,6 +508,33 @@ def test_contenteditable_normalizes_intended_and_read_back_text_alike(text):
     assert note.startswith("filled element")
 
 
+# ---- text the page shows outside the listed elements -------------------------
+
+
+def test_text_outside_the_listed_elements_counts_as_visible():
+    page, *_ = _fixture_page()
+    page.text = "Title\nTotal:\u00a05 items\n"
+    obs = _adapter(page).observe(include_screenshot=False)
+    assert obs.find_text("total: 5 ITEMS") and obs.find_text("Total:\u00a05") and obs.find_text("query")
+    assert not obs.find_text("6 items")
+    assert "items" not in obs.tree_text()  # the model still gets the short list
+
+
+def test_a_page_whose_text_cannot_be_read_still_lists_its_elements():
+    page, *_ = _fixture_page()
+    page.text = None
+    obs = _adapter(page).observe(include_screenshot=False)
+    assert obs.visible_text is None
+    assert obs.find_text("Go") and not obs.find_text("5 items")
+
+
+def test_visible_text_survives_the_way_out_of_a_capsule():
+    sent = _observation_to_dict(Observation("Shop", visible_text="Order placed"))
+    assert _observation_from_dict(json.loads(json.dumps(sent))).find_text("order placed")
+    del sent["visible_text"]  # a guest from before this field
+    assert _observation_from_dict(sent).visible_text is None
+
+
 # ---- R5: other behaviour unchanged -------------------------------------------
 
 
@@ -727,3 +762,33 @@ def test_real_browser_read_back_mismatch_fails_and_hides_passwords():
     assert out["ed_text"] == "a note"
     assert out["ed_newline"]["ok"], out["ed_newline"]
     assert out["ed_nbsp"]["ok"], out["ed_nbsp"]
+
+
+def test_real_browser_sees_the_text_a_page_shows_and_no_other():
+    fixture = (
+        "<title>fx</title><style>.x { color: red }</style>"
+        "<p>Order placed</p><table><tr><td>Total</td><td>5&nbsp;items</td></tr></table>"
+        "<div>Thank <b>you</b></div>" + "<button>More</button>" * 200 + "<p>Last line</p>"
+        "<p style='display:none'>Not displayed</p><p style='visibility:hidden'>Invisible</p>"
+        "<script>var written = 'In a script'</script><div id='host'></div>"
+    )
+    shown = ["Order placed", "5 items", "Thank you", "Last line", "In the shadow", "Deeper"]
+    hidden = ["Not displayed", "Invisible", "In a script", "color: red", "Unused", "margin"]
+    add_shadow_roots = """() => {
+        const root = document.getElementById('host').attachShadow({mode: 'open'});
+        root.innerHTML = '<style>p { margin: 0 }</style><p>In the shadow</p>'
+            + '<p hidden>Unused</p><div id="inner"></div>';
+        root.getElementById('inner').attachShadow({mode: 'open'}).innerHTML = '<p>Deeper</p>';
+    }"""
+    out = _run_browser(
+        f"""
+        page.set_content({fixture!r})
+        page.evaluate({add_shadow_roots!r})
+        obs = adapter.observe(include_screenshot=False)
+        out["found"] = [text for text in {shown + hidden!r} if obs.find_text(text)]
+        page.evaluate("() => {{ document.body.style.display = 'none' }}")
+        out["page_hidden"] = adapter.observe(include_screenshot=False).visible_text
+        """
+    )
+    assert out["found"] == shown
+    assert out["page_hidden"] == ""

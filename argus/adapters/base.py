@@ -67,6 +67,7 @@ class Observation:
     exit_code: Optional[int] = None
     url: Optional[str] = None
     action_capabilities: Optional[dict] = None
+    visible_text: Optional[str] = None  # all text a web page shows, which its elements leave out
 
     def tree_text(self, max_elements: int = 120) -> str:
         lines = [el.describe() for el in self.elements[:max_elements]]
@@ -81,6 +82,8 @@ class Observation:
         if self.stdout and needle in self.stdout.lower():
             return True
         if self.stderr and needle in self.stderr.lower():
+            return True
+        if self.visible_text and needle.replace("\xa0", " ") in self.visible_text.lower():
             return True
         return any(needle in el.name.lower() for el in self.elements)
 
