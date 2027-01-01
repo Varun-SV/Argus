@@ -79,6 +79,7 @@ def _observation_from_dict(data: dict) -> Observation:
         exit_code=data.get("exit_code"),
         url=data.get("url"),
         action_capabilities=data.get("action_capabilities"),
+        visible_text=data.get("visible_text"),  # an older guest doesn't send it
     )
 
 
