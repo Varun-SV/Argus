@@ -32,7 +32,7 @@ def test_an_image_built_from_the_installer_runs_a_command():
     runtime = Path(os.environ["ARGUS_NATIVE_RUNTIME"])
     started = time.monotonic()
     provider, definition, data, plan, binding = iso_images.prepare_build({
-        "os": "ubuntu", "name": "Ubuntu server", "release": "24.04", "flavor": "server",
+        "os": "ubuntu", "name": "ubuntu-server", "release": "24.04", "flavor": "server",
         "cpu_count": 4, "memory_mb": 6144, "disk_size_gib": 20,
         "network": os.environ["ARGUS_NATIVE_NETWORK"], "qemu_group": "kvm",
         "mirror": os.environ["ARGUS_NATIVE_MIRROR"],
