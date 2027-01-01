@@ -164,7 +164,6 @@ impl Taken {
     pub(super) fn actions(self) -> Result<Vec<Recorded>, String> {
         match self.problem {
             Some(problem) => Err(problem),
-            None if self.actions.is_empty() => Err("nothing was done".to_owned()),
             None => Ok(self.actions),
         }
     }
