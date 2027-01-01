@@ -74,7 +74,10 @@ impl Format {
 /// The run isn't genuine, or something can't be written. The evidence stays as it is.
 pub fn complete(run_dir: &Path) -> Result<PathBuf, EvidenceError> {
     let sealed = verify(run_dir)?;
-    let project_dir = run_dir.ancestors().nth(3).unwrap_or(run_dir);
+    // A relative path may say nothing about the project.
+    let whole = std::path::absolute(run_dir);
+    let whole = whole.map_err(|error| EvidenceError::unreadable(REPORT, error))?;
+    let project_dir = whole.ancestors().nth(3).unwrap_or(&whole);
     let (folder, _run) = patiently(|| lock(project_dir, &sealed.outcome.run))?;
     let manifest = model::digest_of_manifest(&folder)?;
     ledger::add_result(&folder, &sealed.outcome, &manifest)?;

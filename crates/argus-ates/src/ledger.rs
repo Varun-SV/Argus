@@ -477,10 +477,19 @@ fn approval_problem(
         return Some("authentication metadata contains unexpected fields");
     }
     if let Some(reason) = get("reason") {
-        let Some(reason) = reason.as_object() else {
+        let Some(parts) = reason.as_object() else {
             return Some("approval reason must be privacy-classified evidence");
         };
-        if Evidence::read(reason).is_none() {
+        if !only(reason, &Evidence::FIELDS) {
+            return Some("approval reason contains unexpected fields");
+        }
+        if parts
+            .get("secret_refs")
+            .is_some_and(|refs| !refs.is_array())
+        {
+            return Some("approval reason secret_refs are malformed");
+        }
+        if Evidence::read(parts).is_none() {
             return Some("approval reason is invalid");
         }
     }
