@@ -133,7 +133,7 @@ fn remove(name: &str) -> Result<(), String> {
 }
 
 /// Ask a yes-or-no question until it is answered. Only Enter means no.
-fn agrees(question: &str, answers: &mut dyn io::BufRead) -> Result<bool, String> {
+pub(crate) fn agrees(question: &str, answers: &mut dyn io::BufRead) -> Result<bool, String> {
     loop {
         anstream::print!("{question} [y/N]: ");
         io::stdout().flush().map_err(said)?;
