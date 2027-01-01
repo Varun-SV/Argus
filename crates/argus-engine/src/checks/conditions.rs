@@ -49,21 +49,24 @@ struct Text<'a> {
 }
 
 impl Text<'_> {
-    /// Where the pattern is found. What is missing could change where a text or a word begins
-    /// or ends, so the pattern has to be found whatever is there.
+    /// Where the pattern is found. What is missing could change where a text, a line or a word
+    /// begins or ends, so the pattern has to be found whatever is there.
     fn find(&self, pattern: &Regex) -> Option<Range<usize>> {
-        // A pattern sees the character before the place where it starts.
-        let first = self.text.chars().next().map_or(0, char::len_utf8);
-        let start = if self.is_cut_before { first } else { 0 };
-        if !self.is_cut_after {
-            return Some(pattern.find_at(self.text, start)?.range());
+        if !self.is_cut_before && !self.is_cut_after {
+            return Some(pattern.find(self.text)?.range());
         }
-        let mut found = ["x", " "].iter().map(|next| {
-            let longer = format!("{}{next}", self.text);
-            let found = pattern.find_at(&longer, start)?.range();
-            (found.end <= self.text.len()).then_some(found)
-        });
-        found.try_fold(0..0, |_, found| found)
+        let unknown: &[&str] = &["x", " ", "\n"];
+        let beside = |is_cut: bool| if is_cut { unknown } else { &[""] };
+        let mut all = None;
+        for before in beside(self.is_cut_before) {
+            for after in beside(self.is_cut_after) {
+                let whole = [before, self.text, after].concat();
+                let found = pattern.find_at(&whole, before.len())?;
+                let place = |at: usize| (at - before.len()).min(self.text.len());
+                all = Some(place(found.start())..place(found.end()));
+            }
+        }
+        all
     }
 }
 
