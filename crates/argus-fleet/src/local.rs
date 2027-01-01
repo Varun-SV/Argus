@@ -20,6 +20,9 @@ use crate::store::now;
 const QUIET: f64 = 15.0 * 60.0;
 /// The run history has the name of a test, and comes a little after the evidence.
 const WAIT_FOR_NAME: Duration = Duration::from_secs(10);
+/// The time of a change can lie a little before the clock. Some drives note only every second
+/// one.
+const TIME_OF_CHANGE: f64 = 2.0;
 /// So many events are read before they are sent.
 const AHEAD: usize = 512;
 /// Runs that were reported in full, so that nobody reads them again.
@@ -272,9 +275,15 @@ impl LocalRuns {
                 let Ok(changed) = changed_at(&folder) else {
                     continue;
                 };
-                if changed >= since
-                    && let Ok(mut run) = LocalRun::open(id.clone(), &path, folder.clone())
-                {
+                if changed + TIME_OF_CHANGE < since {
+                    // One that goes on now is shown from its next event.
+                    let is_over = now() - changed > QUIET || folder.join("run.json").exists();
+                    if is_over {
+                        self.seen.insert(folder);
+                    }
+                    continue;
+                }
+                if let Ok(mut run) = LocalRun::open(id.clone(), &path, folder.clone()) {
                     run.changed = changed;
                     self.runs.insert(id, run);
                 }
@@ -292,5 +301,50 @@ impl LocalRuns {
         let names: Vec<_> = self.reported.iter().map(RunId::as_str).collect();
         // Without the list, the other PC says again what it has.
         let _ = files::write_json(&self.file, &names);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, File};
+    use std::path::Path;
+    use std::time::{Duration, SystemTime};
+
+    use super::{LocalRuns, Projects};
+
+    /// Somebody chooses a folder while tests run in it, or after they have run.
+    #[test]
+    fn what_happens_after_the_choice_is_shown() {
+        let (node, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let chosen = SystemTime::now();
+        let touch = |run: &str, seconds: f64| {
+            let folder = project.path().join(".argus/runs").join(run);
+            fs::create_dir_all(&folder).unwrap();
+            let file = File::create(folder.join("evidence.jsonl")).unwrap();
+            let ago = Duration::from_secs_f64(seconds);
+            file.set_modified(chosen - ago).unwrap();
+        };
+        // The clock of the drive lies behind by this much.
+        touch("RUN-1", 0.01);
+        touch("RUN-2", 60.0);
+        touch("RUN-3", 60.0);
+        touch("RUN-4", 3600.0);
+        fs::write(project.path().join(".argus/runs/RUN-3/run.json"), "").unwrap();
+        Projects::in_folder(node.path())
+            .add(project.path())
+            .unwrap();
+
+        let mut runs = LocalRuns::new(node.path());
+        let shown = |runs: &mut LocalRuns| {
+            runs.look();
+            let mut names: Vec<_> = runs.runs.keys().map(|id| id.as_str().to_owned()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(shown(&mut runs), ["RUN-1"]);
+        let is_open = |name: &str| !runs.seen.iter().any(|seen| Path::new(seen).ends_with(name));
+        assert!(is_open("RUN-2") && !is_open("RUN-3") && !is_open("RUN-4"));
+        touch("RUN-2", 0.0);
+        assert_eq!(shown(&mut runs), ["RUN-1", "RUN-2"]);
     }
 }
