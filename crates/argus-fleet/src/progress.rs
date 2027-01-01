@@ -174,7 +174,8 @@ impl Progress {
         self.started_at = Some(time);
         let steps = part(payload, "steps").as_array();
         let steps = steps.map(Vec::as_slice).unwrap_or_default();
-        let steps = steps.iter().take(MOST_STEPS).map(|step| Step {
+        let steps = steps.iter().filter(|step| step.is_object());
+        let steps = steps.take(MOST_STEPS).map(|step| Step {
             id: text(step, "step_id", 128),
             kind: text(step, "kind", 32),
             state: State::Pending,

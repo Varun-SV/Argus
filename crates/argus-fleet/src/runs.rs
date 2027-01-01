@@ -651,3 +651,303 @@ fn shares_details(database: &Connection, node: &str) -> Result<bool, Refusal> {
     let profile = profile.and_then(|text| serde_json::from_str::<Profile>(&text).ok());
     Ok(profile.is_some_and(|profile| profile.shares_details))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use argus_ates::json::canonical;
+    use serde_json::{Value, json};
+
+    use super::{Announcement, Profile, copy_folder, picture_file};
+    use crate::progress::{Progress, State};
+    use crate::refusal::{Refusal, RefusalKind};
+    use crate::registry::tests::{CENTER, NOW, node, store};
+    use crate::store::Store;
+
+    const RUN: &str = "RUN-1";
+    const JPEG: &[u8] = b"\xff\xd8\xff picture";
+
+    fn event(sequence: u64, kind: &str, payload: Value) -> Value {
+        json!({
+            "ates_version": "0.1",
+            "run_id": RUN,
+            "event_id": format!("EVT-{sequence}"),
+            "sequence": sequence,
+            "event_type": kind,
+            "occurred_at": format!("2026-01-01T00:00:{sequence:02}+00:00"),
+            "payload": payload,
+        })
+    }
+
+    fn events() -> Vec<Value> {
+        let attempt =
+            |status| json!({ "attempt": { "step_id": "S1", "attempt": 1, "status": status } });
+        vec![
+            event(
+                1,
+                "RUN_STARTED",
+                json!({
+                    "run": {
+                        "execution_kind": "scripted",
+                        "adapter_type": "browser",
+                        "environment_type": "capsule",
+                        "argus_version": "0.1.13",
+                    },
+                    "steps": [
+                        { "step_id": "S1", "kind": "step" },
+                        "not a step",
+                        { "step_id": "S2\u{1b}[31m", "kind": "assert" },
+                    ],
+                }),
+            ),
+            event(2, "ENVIRONMENT_PREPARED", json!({ "isolated": true })),
+            event(3, "STEP_ATTEMPT_STARTED", attempt("running")),
+            event(4, "OBSERVATION_CAPTURED", json!({})),
+            event(
+                5,
+                "ACTION_PROPOSED",
+                json!({ "action": { "action_type": "click" } }),
+            ),
+            event(6, "ACTION_EXECUTED", json!({})),
+            event(
+                7,
+                "FINDING_RECORDED",
+                json!({ "finding": { "finding_id": "F1", "classification": "high" } }),
+            ),
+            event(8, "STEP_ATTEMPT_COMPLETED", attempt("passed")),
+            event(9, "RUN_MARKED_INCOMPLETE", json!({})),
+            event(10, "RUN_COMPLETED", json!({ "effective_status": "passed" })),
+        ]
+    }
+
+    fn told(ended: bool, outcome: &str) -> Announcement {
+        Announcement {
+            name: " login\ntest ".to_owned(),
+            details: Some(json!({ "target": "https://example.com", "steps": ["Sign in"] })),
+            ended,
+            outcome: Some(outcome.to_owned()),
+        }
+    }
+
+    fn share(store: &Store, node: &str, shares_details: bool) {
+        let profile = Profile {
+            name: "lab-1".to_owned(),
+            shares_details,
+            ..Profile::default()
+        };
+        store.put_profile(node, &profile, NOW).unwrap();
+    }
+
+    /// A value of the run in the database.
+    fn value(store: &Store, column: &str) -> Option<String> {
+        store
+            .with(|database| {
+                let query = format!("SELECT {column} FROM fleet_observed_runs");
+                Ok(database.query_row(&query, [], |row| row.get(0))?)
+            })
+            .unwrap()
+    }
+
+    fn progress(store: &Store) -> Progress {
+        serde_json::from_str(&value(store, "projection_json").unwrap()).unwrap()
+    }
+
+    fn kind<T>(result: Result<T, Refusal>) -> Option<RefusalKind> {
+        result.err().map(|error| error.kind)
+    }
+
+    #[test]
+    fn a_run_is_copied_and_followed() {
+        let (folder, store) = store();
+        let (_, node) = node(&store);
+        let (events, folder) = (events(), folder.path());
+        let send =
+            |from: usize, to: usize| store.add_events(&node, RUN, &events[from..to], NOW + 1.0);
+        assert_eq!(kind(send(0, 1)), Some(RefusalKind::Rejected));
+        assert_eq!(store.announce(&node, RUN, told(false, ""), NOW).unwrap(), 0);
+        assert_eq!(value(&store, "name").as_deref(), Some("login test"));
+        assert_eq!(send(0, 3).unwrap(), 3);
+        assert_eq!(kind(send(4, 6)), Some(RefusalKind::Gap(3)));
+        // The answer got lost, so some come again.
+        assert_eq!(send(1, 7).unwrap(), 7);
+        let now = progress(&store);
+        assert_eq!((now.state, now.kind.as_str()), (State::Running, "scripted"));
+        assert!(now.isolated);
+        assert_eq!(
+            (now.observations, now.actions, now.finding_count),
+            (1, 1, 1)
+        );
+        assert_eq!(now.last_action.unwrap().state, "done");
+        let steps: Vec<_> = now
+            .steps
+            .iter()
+            .map(|step| (step.id.as_str(), step.state))
+            .collect();
+        assert_eq!(steps, [("S1", State::Running), ("S2[31m", State::Pending)]);
+
+        // Another program goes on where this one stopped, in the middle of a line.
+        let copy = copy_folder(folder, &node, &RUN.parse().unwrap()).join("evidence.jsonl");
+        let whole = fs::read(&copy).unwrap();
+        fs::write(&copy, [&whole, &b"{\"ates_ver"[..]].concat()).unwrap();
+        let other = Store::open(folder, CENTER).unwrap();
+        assert_eq!(other.announce(&node, RUN, told(false, ""), NOW).unwrap(), 7);
+        assert_eq!(other.add_events(&node, RUN, &events[7..], NOW).unwrap(), 10);
+        assert_eq!(progress(&other).state, State::Passed);
+        let lines: Vec<u8> = events
+            .iter()
+            .flat_map(|event| [canonical(event), b"\n".to_vec()].concat())
+            .collect();
+        assert_eq!(fs::read(&copy).unwrap(), lines);
+        // What the PC says later doesn't change the result.
+        other.announce(&node, RUN, told(true, "fail"), NOW).unwrap();
+        assert_eq!(value(&other, "state").as_deref(), Some("passed"));
+    }
+
+    #[test]
+    fn other_events_are_refused() {
+        let (_folder, store) = store();
+        let (_, first) = node(&store);
+        let (_, second) = node(&store);
+        store.announce(&first, RUN, told(false, ""), NOW).unwrap();
+        let mut events = events();
+        store.add_events(&first, RUN, &events[..2], NOW).unwrap();
+        // Another PC can't write into this run.
+        for result in [
+            store.announce(&second, RUN, told(false, ""), NOW),
+            store.add_events(&second, RUN, &events[2..3], NOW),
+        ] {
+            assert_eq!(kind(result), Some(RefusalKind::Conflict));
+        }
+        let add = |events: &[Value]| kind(store.add_events(&first, RUN, events, NOW));
+        assert_eq!(
+            add(&[events[2].clone(), events[4].clone()]),
+            Some(RefusalKind::Rejected)
+        );
+        assert_eq!(add(&[json!({})]), Some(RefusalKind::Rejected));
+        events[1]["payload"]["isolated"] = false.into();
+        assert_eq!(add(&events[1..3]), Some(RefusalKind::Conflict));
+        events[2]["run_id"] = "RUN-2".into();
+        assert_eq!(add(&events[2..3]), Some(RefusalKind::Rejected));
+        assert_eq!(
+            kind(store.add_events(&first, "../x", &[], NOW)),
+            Some(RefusalKind::Rejected)
+        );
+        assert_eq!(progress(&store).last_sequence, 2);
+    }
+
+    #[test]
+    fn a_run_without_an_end_never_passed() {
+        for (outcome, state) in [
+            ("pass", "error"),
+            ("fail", "failed"),
+            ("error", "error"),
+            ("cancelled", "cancelled"),
+            ("", "interrupted"),
+        ] {
+            let (_folder, store) = store();
+            let (_, node) = node(&store);
+            store.announce(&node, RUN, told(false, ""), NOW).unwrap();
+            store.add_events(&node, RUN, &events()[..8], NOW).unwrap();
+            store
+                .announce(&node, RUN, told(true, outcome), NOW)
+                .unwrap();
+            assert_eq!(value(&store, "state").as_deref(), Some(state));
+            // Asking again doesn't change it.
+            store.announce(&node, RUN, told(false, ""), NOW).unwrap();
+            assert_eq!(value(&store, "state").as_deref(), Some(state));
+        }
+    }
+
+    #[test]
+    fn details_are_kept_only_while_they_are_shared() {
+        let (folder, store) = store();
+        let (_, node) = node(&store);
+        let picture = || {
+            let result = store.put_picture(&node, RUN, JPEG, NOW, "OBS-1", NOW);
+            (kind(result), value(&store, "frame_json").is_some())
+        };
+        let file = picture_file(folder.path(), &RUN.parse().unwrap());
+        store.announce(&node, RUN, told(false, ""), NOW).unwrap();
+        assert_eq!(value(&store, "details_json"), None);
+        assert_eq!(picture(), (Some(RefusalKind::Rejected), false));
+
+        share(&store, &node, true);
+        store.announce(&node, RUN, told(false, ""), NOW).unwrap();
+        assert!(value(&store, "details_json").unwrap().contains("Sign in"));
+        assert_eq!(picture(), (None, true));
+        assert_eq!(fs::read(&file).unwrap(), JPEG);
+
+        share(&store, &node, false);
+        assert_eq!(value(&store, "details_json"), None);
+        assert_eq!(value(&store, "frame_json"), None);
+        assert!(!file.exists());
+        assert_eq!(picture(), (Some(RefusalKind::Rejected), false));
+    }
+
+    #[test]
+    fn a_picture_goes_away_with_the_end() {
+        let (folder, store) = store();
+        let (_, node) = node(&store);
+        share(&store, &node, true);
+        store.announce(&node, RUN, told(false, ""), NOW).unwrap();
+        store
+            .put_picture(&node, RUN, JPEG, NOW, "OBS-1", NOW)
+            .unwrap();
+        for (jpeg, captured_at) in [(&b"GIF89a"[..], NOW), (JPEG, -1.0), (JPEG, f64::NAN)] {
+            let result = store.put_picture(&node, RUN, jpeg, captured_at, "", NOW);
+            assert_eq!(kind(result), Some(RefusalKind::Rejected));
+        }
+        let file = picture_file(folder.path(), &RUN.parse().unwrap());
+        assert!(file.exists());
+        store.announce(&node, RUN, told(true, ""), NOW).unwrap();
+        assert!(!file.exists());
+        // One that was on the way is not kept.
+        store
+            .put_picture(&node, RUN, JPEG, NOW, "OBS-1", NOW)
+            .unwrap();
+        assert!(!file.exists() && value(&store, "frame_json").is_none());
+        // One that Windows kept goes away later.
+        fs::write(&file, JPEG).unwrap();
+        store
+            .with_runs(|database, runs| runs.clean_up(database))
+            .unwrap();
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn removing_a_pc_removes_its_copies() {
+        let (folder, store) = store();
+        let (_, node) = node(&store);
+        store.announce(&node, RUN, told(false, ""), NOW).unwrap();
+        store.add_events(&node, RUN, &events()[..2], NOW).unwrap();
+        store.remove_node(&node, "a test", NOW).unwrap();
+        assert!(!folder.path().join("observed").join(&node).exists());
+        let left: i64 = store
+            .with(|database| {
+                let count = "SELECT (SELECT count(*) FROM fleet_observed_runs) \
+                             + (SELECT count(*) FROM fleet_observed_receipts)";
+                Ok(database.query_row(count, [], |row| row.get(0))?)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn old_runs_go_away() {
+        let (folder, store) = store();
+        let (_, node) = node(&store);
+        for number in 0..205 {
+            let run = format!("RUN-{number}");
+            let now = NOW + f64::from(number);
+            store.announce(&node, &run, told(true, ""), now).unwrap();
+        }
+        let runs = folder
+            .path()
+            .join("observed")
+            .join(&node)
+            .join(".argus/runs");
+        let left = fs::read_dir(runs).unwrap().count();
+        assert!((200..=201).contains(&left), "{left}");
+    }
+}
