@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
-use crate::report;
+use crate::{Recordings, report};
 
 /// How a run or a step ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -42,6 +42,10 @@ impl Status {
     }
 }
 
+/// See [`StepResult::replay`].
+pub(crate) const REPLAYED: &str = "replayed";
+pub(crate) const HEALED: &str = "healed";
+
 /// What came of one line of a test.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StepResult {
@@ -66,6 +70,17 @@ pub struct StepResult {
     /// It worked only when it was tried again, or not even then.
     pub flaky: bool,
     screenshot_path: Option<String>,
+    /// `replayed` if it was done as recorded, and `healed` if that no longer worked and the
+    /// model found another way that was proven.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replay: Option<&'static str>,
+    /// It is proven, but the checks after it already held before it began. So they don't show
+    /// that it did anything (VER-10).
+    #[serde(rename = "already_true", skip_serializing_if = "std::ops::Not::not")]
+    pub was_true: bool,
+    /// Why the recording no longer fits.
+    #[serde(skip)]
+    pub(crate) unfit: Option<String>,
     /// How far it was confirmed. Only a sentence that ran has this.
     #[serde(skip_serializing_if = "Option::is_none", serialize_with = "verdict")]
     pub verdict: Option<Verdict>,
@@ -91,8 +106,16 @@ impl StepResult {
             note: None,
             flaky: false,
             screenshot_path: None,
+            replay: None,
+            was_true: false,
+            unfit: None,
             verdict: None,
         }
+    }
+
+    /// Whether it was done without a model.
+    pub(crate) fn is_replayed(&self) -> bool {
+        self.replay == Some(REPLAYED)
     }
 
     pub(crate) fn skipped(mut self, why: &str) -> Self {
@@ -138,6 +161,8 @@ pub struct RunResult {
     pub finalization: Option<FinalizationId>,
     /// The folder of its reports.
     pub reports: Option<PathBuf>,
+    /// What the recordings of earlier runs did for it. `None` if they weren't used.
+    pub recordings: Option<Recordings>,
     /// Its place in the history.
     pub(crate) number: Option<u128>,
 }
@@ -260,7 +285,7 @@ fn write_new(path: &Path, text: &str) -> io::Result<()> {
 }
 
 /// The name of the test, with nothing that a file name can't have, and not too long.
-fn file_name(test: &str) -> String {
+pub(crate) fn file_name(test: &str) -> String {
     const LONGEST: usize = 120;
     let allowed = |ch: char| ch.is_alphanumeric() || "-_.".contains(ch);
     let name: String = test

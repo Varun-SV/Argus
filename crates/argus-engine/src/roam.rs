@@ -4,6 +4,7 @@
 //! Argus itself notices crashes, error dialogs and an application that doesn't answer. What
 //! the model takes for a bug is a finding too, but only the word of the model.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -23,6 +24,7 @@ use serde_json::{Value, json};
 use crate::clock::Clock;
 use crate::follow::{Begun, Ended, Follower};
 use crate::model::{Model, STOPPED};
+use crate::recording::Taken;
 use crate::run::{REFUSED, folder_of, reports_of};
 use crate::step::{Actor, Done, Limit, REACTS, Trouble, Watch, why};
 use crate::{Environment, prompt, reply};
@@ -268,6 +270,11 @@ impl Roam<'_> {
             has_refused: false,
             follower,
             newer: None,
+            awaited: None,
+            was_true: false,
+            taken: Taken::default(),
+            decided: BTreeMap::new(),
+            warnings: Vec::new(),
         };
         let (began, used) = (self.clock.now(), self.model.usage());
         found.ending = self.go(&mut found, &mut watch, began);
@@ -400,7 +407,7 @@ impl Roam<'_> {
         let actor = Actor {
             model: self.model,
             scope: self.scope,
-            sees,
+            sees: Some(sees),
         };
         let goal = self.goal();
         let mut history: Vec<String> = Vec::new();
@@ -621,6 +628,20 @@ impl Roam<'_> {
         seen: &Observation,
         last: &str,
     ) -> Result<Option<Ending>, Trouble> {
+        if seen.end == Some(End::NotFound) {
+            // Nothing was started, so nothing has crashed. Only where the model may run other
+            // commands is there something left to do.
+            if !found.actions.is_empty() && self.scope.commands == Commands::Any {
+                return Ok(None);
+            }
+            let problem = seen.stderr.as_deref().map(str::trim);
+            let problem = problem.filter(|problem| !problem.is_empty());
+            problem
+                .unwrap_or("command not found")
+                .clone_into(&mut found.stopped_because);
+            self.say(found, began, found.stopped_because.clone());
+            return Ok(Some(Ending::Error));
+        }
         let after = format!("after action #{}: {last}", found.actions.len());
         if !seen.alive {
             let problem = seen.error.as_deref().unwrap_or("process exited");

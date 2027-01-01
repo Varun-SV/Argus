@@ -14,7 +14,8 @@ use argus_core::spec::{TestSpec, discover};
 use argus_core::stop::Stop;
 use argus_core::tokens::{Budget, Tracker};
 use argus_engine::{
-    BudgetLimit, Environment, LiveModel, RealClock, Run, RunResult, Status, StepResult,
+    BudgetLimit, Environment, LiveModel, RealClock, Recordings, Replay, Run, RunResult, Status,
+    StepResult,
 };
 
 use crate::follow::Followed;
@@ -42,6 +43,31 @@ pub(crate) struct Options {
     /// file.
     #[arg(long)]
     allow_any_command: bool,
+    /// Do steps again as they were recorded in .argus/recordings/. `auto`: where that still
+    /// works, and ask the model otherwise. `only`: never ask a model, for build servers and
+    /// PCs without one. `off`: always ask it, and record nothing.
+    #[arg(long, value_enum, default_value_t = Recorded::Auto)]
+    replay: Recorded,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum Recorded {
+    #[value(help = None)]
+    Auto,
+    #[value(help = None)]
+    Only,
+    #[value(help = None)]
+    Off,
+}
+
+impl From<Recorded> for Replay {
+    fn from(chosen: Recorded) -> Self {
+        match chosen {
+            Recorded::Auto => Self::Auto,
+            Recorded::Only => Self::Only,
+            Recorded::Off => Self::Off,
+        }
+    }
 }
 
 pub(crate) fn run(options: &Options) -> ExitCode {
@@ -218,6 +244,7 @@ impl Runner<'_> {
             model: &self.model,
             scope: &scope,
             policy: self.config.verdict_policy,
+            replay: self.options.replay.into(),
             stop: &self.stop,
             limit: &BudgetLimit {
                 budget: Budget::start(limits),
@@ -288,7 +315,11 @@ fn print_step(step: &StepResult) {
         String::new()
     };
     let text = shown(&step.text);
-    anstream::println!("  {}  {text}  {time}", styled(style, mark));
+    let replay = match step.replay {
+        Some("replayed") => styled(QUIET, " as recorded".to_owned()),
+        _ => String::new(),
+    };
+    anstream::println!("  {}  {text}  {time}{replay}", styled(style, mark));
     for action in &step.actions {
         let action = format!("↳ {}", shown(action));
         anstream::println!("     {}", styled(QUIET, action));
@@ -325,6 +356,13 @@ fn print_summary(result: &RunResult) {
         let name = styled(QUIET, "plain-language steps:");
         anstream::println!("{name} {verdicts}");
     }
+    for step in result.steps.iter().filter(|step| step.was_true) {
+        let text = shown(&step.text);
+        anstream::println!("  already true before the step: {text}");
+    }
+    if let Some(recordings) = &result.recordings {
+        print_recordings(recordings, result);
+    }
     if let Some(reports) = &result.reports {
         print_report(&reports.join("report.html"));
     }
@@ -338,6 +376,48 @@ fn print_summary(result: &RunResult) {
              origins: [\"https://example.com\"]}`. `--allow-any-command` allows every command \
              for one run.",
         );
+    }
+}
+
+/// Say what came from the recordings, and what in them is new and should be looked at.
+fn print_recordings(recordings: &Recordings, result: &RunResult) {
+    let text = |step: usize| {
+        let step = result.steps.iter().find(|known| known.index == step);
+        step.map_or_else(String::new, |step| shown(&step.text))
+    };
+    let counts = [
+        (recordings.replayed, "replayed"),
+        (recordings.healed.len(), "learned anew"),
+        (recordings.recorded, "recorded"),
+    ];
+    let counts = counts.iter().filter(|(count, _)| *count > 0);
+    let counts: Vec<String> = counts
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+    if !counts.is_empty() {
+        anstream::println!("{} {}", styled(QUIET, "recorded steps:"), counts.join(", "));
+    }
+    for healed in &recordings.healed {
+        anstream::println!("  {} {}", styled(WARNING, "~"), text(healed.step));
+        if healed.before.is_empty() && healed.after.is_empty() {
+            anstream::println!(
+                "      {}",
+                styled(QUIET, "the same actions, on a changed page")
+            );
+        }
+        for (style, sign, actions) in [(FAILED, "-", &healed.before), (OK, "+", &healed.after)] {
+            for action in actions {
+                let action = format!("{sign} {}", shown(action));
+                anstream::println!("      {}", styled(style, action));
+            }
+        }
+    }
+    if !recordings.healed.is_empty() || recordings.recorded > 0 {
+        print_path("to review:", &recordings.file);
+    }
+    for (step, why) in &recordings.left_out {
+        let line = format!("not recorded: {}: {}", text(*step), shown(why));
+        anstream::println!("{}", styled(QUIET, line));
     }
 }
 

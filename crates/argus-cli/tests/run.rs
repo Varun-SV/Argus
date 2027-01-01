@@ -231,6 +231,76 @@ fn a_model_runs_what_the_test_allows() {
     }
 }
 
+/// The model is asked once. After that, a PC without one can run the test (REC-07, gate R01).
+#[test]
+fn a_test_runs_again_without_a_model() {
+    let wants = json!({"action": "run", "command": program("--help"), "why": "to see it"});
+    let done = json!({"action": "done", "success": true, "note": "I saw it"});
+    let test = json!({
+        "target": {"adapter": "cli", "launch": program("--version")},
+        "allow": {"commands": [program("--help")]},
+        "steps": [
+            "Find the command tokens in the help",
+            {"assert": {"stdout_contains": "tokens"}},
+            "Look at it once more",
+            {"assert": {"stdout_contains": "tokens"}},
+        ],
+    });
+    let (address, questions) = ollama(vec![wants, done.clone(), done]);
+    let here = project(&address, &test);
+    let (code, text) = run(here.path(), &["run", "--replay", "only"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(
+        text.contains("there is no recording of this step"),
+        "{text}"
+    );
+    let (code, text) = run(here.path(), &["run"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("recorded steps: 2 recorded"), "{text}");
+    let file = Path::new(".argus").join("recordings").join("one.test.json");
+    assert!(
+        text.contains(&format!("to review: {}", file.display())),
+        "{text}"
+    );
+    assert_eq!(questions.try_iter().count(), 3);
+    // The second sentence changed nothing, and its check says nothing about it (VER-10).
+    let mark = "already true before the step: ";
+    assert!(
+        text.contains(&format!("{mark}Look at it once more")),
+        "{text}"
+    );
+    assert!(!text.contains(&format!("{mark}Find")), "{text}");
+
+    for arguments in [&["run"][..], &["run", "--replay", "only"]] {
+        let (code, text) = run(here.path(), arguments);
+        assert_eq!(code, 0, "{text}");
+        assert!(
+            text.contains("recorded steps: 2 replayed") && text.contains(" 0 tokens "),
+            "{text}"
+        );
+        assert!(!text.contains("to review"), "{text}");
+    }
+    assert_eq!(questions.try_iter().count(), 0);
+    let (code, text) = run(here.path(), &["run", "--replay", "off"]);
+    assert!(code == 2 && !text.contains("recorded steps"), "{text}");
+    assert_eq!(questions.try_iter().count(), 1);
+
+    let replays: Vec<_> = results(here.path())
+        .into_iter()
+        .map(|result| result["steps"][0]["replay"].clone())
+        .collect();
+    assert_eq!(
+        replays,
+        [
+            json!(null),
+            json!(null),
+            json!("replayed"),
+            json!("replayed"),
+            json!(null)
+        ]
+    );
+}
+
 /// Pages that are the same for every address.
 fn site(page: String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -284,6 +354,110 @@ fn browser() -> Option<Value> {
     }
 }
 
+/// The settings of a project, with this browser.
+fn with_browser(project: &Path, browser: &Value) {
+    let settings = project.join(".argus/config.yaml");
+    let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+    config["browser"] = browser.clone();
+    fs::write(settings, config.to_string()).unwrap();
+}
+
+/// A real page that takes its time and has two buttons with the same name (gates R01, R02, R05).
+#[test]
+fn a_website_is_tested_again_without_a_model() {
+    let Some(browser) = browser() else { return };
+    let page = |button: &str| {
+        format!(
+            "<title>Notes</title><h1>Sign in</h1><form onsubmit='return enter()'>\
+             <label>Name <input id='who'></label><label>Word <input type='password' id='word'>\
+             </label><button>{button}</button></form><script>
+             const row = text => `<li>${{text}} <button onclick='this.parentNode.remove()'>Delete\
+                 </button></li>`;
+             const enter = () => {{
+                 const ok = who.value === 'maria' && word.value === 'hunter2';
+                 setTimeout(() => document.body.innerHTML = ok ? `<h1>Notes of ${{who.value}}</h1>\
+                     <ul>${{row('Milk')}}${{row('Bread')}}</ul>` : '<h1>Wrong</h1>', 700);
+                 return false;
+             }};
+             </script>"
+        )
+    };
+    let act = |action: &str, element: i64| json!({"action": action, "element_id": element});
+    let typed =
+        |element: i64, text: &str| json!({"action": "type", "element_id": element, "text": text});
+    let done = json!({"action": "done", "success": true, "note": "done"});
+    let test = |address: &str| {
+        json!({
+            "target": {"adapter": "browser", "launch": address},
+            "steps": [
+                "Sign in as maria with hunter2",
+                {"assert": {"text_visible": "Notes of maria"}},
+                "Delete the bread",
+                {"assert": {"text_absent": "Bread"}},
+                {"assert": {"text_visible": "Milk"}},
+            ],
+        })
+    };
+    let answers = vec![
+        typed(1, "maria"),
+        typed(2, "hunter2"),
+        act("click", 3),
+        // The list takes a moment.
+        json!({"action": "wait", "seconds": 1}),
+        done.clone(),
+        act("click", 2),
+        done.clone(),
+        // The button has another name.
+        act("click", 3),
+        done.clone(),
+    ];
+    let (model, questions) = ollama(answers);
+    let here = project(&model, &test(&site(page("Sign in"))));
+    with_browser(here.path(), &browser);
+    let (code, text) = run(here.path(), &["run"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("recorded steps: 2 recorded"), "{text}");
+    assert_eq!(questions.try_iter().count(), 7);
+    let file = here.path().join(".argus/recordings/one.test.json");
+    let recorded = fs::read_to_string(&file).unwrap();
+    assert!(
+        !recorded.contains("hunter2") && recorded.contains("Bread Delete"),
+        "{recorded}"
+    );
+
+    let (code, text) = run(here.path(), &["run", "--replay", "only"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("recorded steps: 2 replayed"), "{text}");
+    assert_eq!(questions.try_iter().count(), 0);
+    assert_eq!(fs::read_to_string(&file).unwrap(), recorded);
+
+    // The same address has to show another page then, so this is a project of its own.
+    let changed = site(page("Log in"));
+    fs::write(
+        here.path().join(".argus/one.test.yaml"),
+        test(&changed).to_string(),
+    )
+    .unwrap();
+    let mut document: Value = serde_json::from_str(&recorded).unwrap();
+    let first = document["steps"][0]["actions"][0]["from"]["page"].clone();
+    let first = first.as_str().unwrap().trim_end_matches('/').to_owned();
+    document["target"] = argus_core::paths::short_digest(&changed).into();
+    let document = document.to_string().replace(&first, &changed);
+    fs::write(&file, document).unwrap();
+    let (code, text) = run(here.path(), &["run"]);
+    assert_eq!(code, 0, "{text}");
+    for part in [
+        "recorded steps: 1 replayed, 1 learned anew",
+        "- click button \"Sign in\"",
+        "+ click button \"Log in\"",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert_eq!(questions.try_iter().count(), 2);
+    let (code, text) = run(here.path(), &["run", "--replay", "only"]);
+    assert_eq!(code, 0, "{text}");
+}
+
 /// A link can lead to any page. The test may look at it, but do nothing there (UNT-02).
 #[test]
 fn a_website_is_tested_within_its_limits() {
@@ -327,10 +501,7 @@ fn a_website_is_tested_within_its_limits() {
         ];
         let (model, questions) = ollama(answers);
         let here = project(&model, &test);
-        let settings = here.path().join(".argus/config.yaml");
-        let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
-        config["browser"] = browser.clone();
-        fs::write(settings, config.to_string()).unwrap();
+        with_browser(here.path(), &browser);
         let (exit_code, text) = run(here.path(), &["run"]);
         assert_eq!(exit_code, code, "{text}");
         let hint = text.contains("the model wanted to do something that this test doesn't allow");

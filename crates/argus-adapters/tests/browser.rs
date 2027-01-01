@@ -1046,3 +1046,37 @@ fn a_stopped_run_waits_for_no_page() {
     let asked = waiting.join().unwrap();
     assert!(asked.elapsed() < Duration::from_secs(10));
 }
+
+/// Recordings tell elements with the same name apart by what is written around them.
+#[test]
+fn surroundings_tell_elements_apart() {
+    let site = Site::new();
+    let page = "<table><tr><td>Milk</td><td><button>Delete</button></td></tr>\
+                <tr><td>Bread</td><td><button>Delete</button></td></tr></table>\
+                <p>All <button>Delete</button></p><button>Add</button>\
+                <div id='card'></div><div id='other'></div><script>
+                for (const [card, text] of [[window.card, 'Chair'], [other, 'Table']]) {
+                    const root = card.attachShadow({mode: 'open'});
+                    root.innerHTML = `<p>${text}</p><button>Buy</button>`;
+                }</script>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    let found: Vec<_> = seen
+        .elements
+        .iter()
+        .map(|element| (element.name.as_str(), element.near.as_deref()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("Delete", Some("Milk Delete")),
+            ("Delete", Some("Bread Delete")),
+            ("Delete", Some("All Delete")),
+            ("Add", None),
+            ("Buy", Some("Chair Buy")),
+            ("Buy", Some("Table Buy")),
+        ]
+    );
+}

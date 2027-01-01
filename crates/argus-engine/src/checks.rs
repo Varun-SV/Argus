@@ -124,12 +124,48 @@ pub(crate) fn wait_for(
             });
         }
         before = Some(seen);
-        let pause = PAUSES[looks.min(PAUSES.len() - 1)];
+        let pause = pause_after(looks, waited);
         looks += 1;
-        let pause = pause.max(waited.mul_f64(SHARE)).min(LONGEST_PAUSE);
         let until = holds_since.map_or(limit, |since| since + SETTLES);
         watch.pause(pause.min(until.saturating_sub(waited)));
     }
+}
+
+/// How long to wait for the next look.
+pub(crate) fn pause_after(looks: usize, waited: Duration) -> Duration {
+    let pause = PAUSES[looks.min(PAUSES.len() - 1)];
+    pause.max(waited.mul_f64(SHARE)).min(LONGEST_PAUSE)
+}
+
+/// Whether all of these checks hold on a look that is there already. If there are none, nothing
+/// does.
+pub(crate) fn hold_on(
+    checks: &[&Check],
+    seen: &Observation,
+    adapter: &str,
+    project: &Path,
+) -> bool {
+    let holds =
+        |check: &&Check| Question::new(check, adapter, project).answer(seen).0 == Answer::Holds;
+    !checks.is_empty() && checks.iter().all(holds)
+}
+
+/// Evaluate these checks one after another, as they stand in the test. The text says which one
+/// doesn't hold.
+pub(crate) fn come_true(
+    checks: &[&Check],
+    adapter: &mut dyn Adapter,
+    watch: &mut Watch<'_>,
+) -> Result<Result<Vec<Outcome>, String>, Trouble> {
+    let mut outcomes = Vec::new();
+    for check in checks {
+        let outcome = wait_for(check, adapter, watch)?;
+        if outcome.answer != Answer::Holds {
+            return Ok(Err(format!("{check}: {}", outcome.actual)));
+        }
+        outcomes.push(outcome);
+    }
+    Ok(Ok(outcomes))
 }
 
 /// A command that has ended and printed nothing new stays as it is.

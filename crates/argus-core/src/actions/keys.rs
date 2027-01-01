@@ -133,6 +133,27 @@ impl KeyChord {
         self.shift
     }
 
+    /// Whether the keys write a letter or a sign, as `a` and `minus` do. Ctrl and Alt together
+    /// are the key for a third sign on many keyboards.
+    #[must_use]
+    pub fn writes(&self) -> bool {
+        const SIGNS: [&str; 12] = [
+            "space",
+            "minus",
+            "equals",
+            "comma",
+            "period",
+            "slash",
+            "semicolon",
+            "quote",
+            "backquote",
+            "bracketleft",
+            "bracketright",
+            "backslash",
+        ];
+        self.ctrl == self.alt && (self.key.len() == 1 || SIGNS.contains(&self.key.as_str()))
+    }
+
     fn holds(&self, name: &str) -> bool {
         match name {
             "ctrl" => self.ctrl,

@@ -1,5 +1,6 @@
 //! The steps of a test: sentences that a model carries out, and checks.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -16,11 +17,13 @@ use argus_core::yaml;
 use argus_providers::Question;
 use serde_json::Value;
 
-use crate::checks::Answer;
+use crate::checks::{Answer, Outcome};
 use crate::clock::Clock;
 use crate::follow::Follower;
 use crate::model::{Model, STOPPED};
-use crate::result::{Status, StepResult};
+use crate::recording::{Recorded, Replay, Taken};
+use crate::replay::{self, Replayed};
+use crate::result::{REPLAYED, Status, StepResult};
 use crate::{checks, prompt, reply};
 
 /// So many actions may one sentence take.
@@ -78,6 +81,17 @@ pub(crate) struct Watch<'a> {
     pub(crate) follower: Option<&'a mut dyn Follower>,
     /// The application as somebody has looked at it since, for a picture of a finding.
     pub(crate) newer: Option<Observation>,
+    /// The checks of a step that has begun. They are evaluated once on its first look (VER-10).
+    pub(crate) awaited: Option<Vec<&'a Check>>,
+    /// They all held then, so they don't show that the step did anything.
+    pub(crate) was_true: bool,
+    /// What was done in this step, for its recording.
+    pub(crate) taken: Taken,
+    /// What came of the checks after a step that was done again. They decided whether the model
+    /// is needed. A message can be gone since, so nobody looks for it twice.
+    pub(crate) decided: BTreeMap<usize, Outcome>,
+    /// What the person should hear that isn't part of a step.
+    pub(crate) warnings: Vec<String>,
 }
 
 /// Says why a run has to end, if it has to.
@@ -150,6 +164,20 @@ impl Watch<'_> {
         Ok(seen)
     }
 
+    /// Whether somebody still has to look what the checks of the step say before it.
+    pub(crate) fn awaits(&self) -> bool {
+        self.awaited
+            .as_ref()
+            .is_some_and(|checks| !checks.is_empty())
+    }
+
+    /// Evaluate the checks of the step on its first look.
+    pub(crate) fn look_ahead(&mut self, seen: &Observation, adapter: &str) {
+        if let Some(checks) = self.awaited.take() {
+            self.was_true = seen.alive && checks::hold_on(&checks, seen, adapter, self.project);
+        }
+    }
+
     /// Look once more after a failure, because a picture can show what went wrong.
     fn look_after_failure(&mut self, adapter: &mut dyn Adapter) -> Result<(), Trouble> {
         match self.look(adapter, true) {
@@ -178,7 +206,10 @@ pub(crate) fn check(
     watch: &mut Watch<'_>,
 ) -> Result<StepResult, Trouble> {
     watch.recorder.begin(index)?;
-    let outcome = checks::wait_for(check, adapter, watch)?;
+    let outcome = match watch.decided.remove(&index) {
+        Some(outcome) => outcome,
+        None => checks::wait_for(check, adapter, watch)?,
+    };
     let mut result = StepResult::new(index, "assert", check.to_string());
     result.expected = Some(check.to_string());
     let mut actual = outcome.actual;
@@ -216,35 +247,141 @@ pub(crate) fn check(
 pub(crate) struct Actor<'a> {
     pub(crate) model: &'a dyn Model,
     pub(crate) scope: &'a Scope,
-    pub(crate) sees: bool,
+    /// Whether the model sees pictures. `None` if nobody has asked it yet.
+    pub(crate) sees: Option<bool>,
 }
 
-/// Carry out a sentence, and try it again if it doesn't work.
-pub(crate) fn sentence(
-    (text, kind): (&str, &str),
-    index: usize,
-    retries: i64,
-    actor: &Actor<'_>,
+/// A sentence of a test.
+#[derive(Debug)]
+pub(crate) struct Sentence<'a> {
+    pub(crate) text: &'a str,
+    pub(crate) kind: &'a str,
+    pub(crate) index: usize,
+    pub(crate) retries: i64,
+    /// What was done the last time.
+    pub(crate) recorded: Option<Vec<Recorded>>,
+    pub(crate) replay: Replay,
+    /// The checks that prove it. They are the next lines.
+    pub(crate) checks: Vec<&'a Check>,
+    /// All that the test itself says.
+    pub(crate) given: String,
+}
+
+/// Carry out a sentence, as it is recorded or with the model, and try it again if it doesn't
+/// work.
+pub(crate) fn sentence<'a>(
+    sentence: &Sentence<'a>,
+    actor: &mut Actor<'_>,
+    adapter: &mut dyn Adapter,
+    watch: &mut Watch<'a>,
+) -> Result<StepResult, Trouble> {
+    watch.awaited = Some(sentence.checks.clone());
+    watch.was_true = false;
+    let mut result = carry_out(sentence, actor, adapter, watch)?;
+    result.was_true = watch.was_true;
+    Ok(result)
+}
+
+fn carry_out(
+    sentence: &Sentence<'_>,
+    actor: &mut Actor<'_>,
     adapter: &mut dyn Adapter,
     watch: &mut Watch<'_>,
 ) -> Result<StepResult, Trouble> {
+    let Sentence { text, index, .. } = *sentence;
     watch.recorder.begin(index)?;
+    watch.taken = Taken::new(sentence.given.clone());
+    // What cleans up may go on when the time or the tokens are used up, as it may begin then.
+    let has_limit = sentence.kind != "teardown";
+    let mut attempts = 1_u32;
+    let mut before = StepResult::new(index, sentence.kind, text.to_owned());
+    if sentence.recorded.is_some() || sentence.replay == Replay::Only {
+        sentence.replay(has_limit, &mut before, actor, adapter, watch)?;
+        let attempt = watch.recorder.end(before.status.as_end())?;
+        if before.status != Status::Fail {
+            return Ok(before);
+        }
+        attempts += 1;
+        watch
+            .recorder
+            .begin_again(index, &attempt, attempts.into())?;
+    }
     let mut number = 1_u32;
     loop {
-        let mut result = StepResult::new(index, kind, text.to_owned());
-        // What cleans up may go on when the time or the tokens are used up, as it may begin then.
-        let has_limit = kind != "teardown";
+        let mut result = StepResult::new(index, sentence.kind, text.to_owned());
+        result.unfit.clone_from(&before.unfit);
+        // The model goes on from where the recording has led.
+        result.actions = std::mem::take(&mut before.actions);
         actor.carry_out(text, has_limit, &mut result, adapter, watch)?;
         let attempt = watch.recorder.end(result.status.as_end())?;
         // It worked at last, or never.
         result.flaky = number > 1;
         let is_over = watch.stop.is_stopped() || (has_limit && watch.is_over().is_some());
-        let is_last = i64::from(number) > retries || is_over;
+        let is_last = i64::from(number) > sentence.retries || is_over;
         if result.status == Status::Pass || is_last {
+            if let Some(why) = &result.unfit {
+                let note = result.note.take().filter(|note| !note.is_empty());
+                let note = note.map_or_else(String::new, |note| note + "; ");
+                result.note = Some(format!("{note}the recording no longer fits: {why}"));
+            }
             return Ok(result);
         }
         number += 1;
-        watch.recorder.begin_again(index, &attempt, number.into())?;
+        attempts += 1;
+        watch.taken.spoil("it worked only when it was tried again");
+        watch
+            .recorder
+            .begin_again(index, &attempt, attempts.into())?;
+    }
+}
+
+impl Sentence<'_> {
+    /// Do it as it is recorded. It fails if that no longer works and the model may be asked.
+    fn replay(
+        &self,
+        has_limit: bool,
+        result: &mut StepResult,
+        actor: &Actor<'_>,
+        adapter: &mut dyn Adapter,
+        watch: &mut Watch<'_>,
+    ) -> Result<(), Trouble> {
+        let Some(recorded) = &self.recorded else {
+            result.status = Status::Error;
+            let why = "there is no recording of this step, and no model may be asked";
+            result.note = Some(why.to_owned());
+            return Ok(());
+        };
+        let mut came = replay::replay(recorded, has_limit, result, actor, adapter, watch)?;
+        // Without a model nothing else could be done, so there the checks come later.
+        if self.replay == Replay::Auto && matches!(came, Replayed::Well) {
+            match checks::come_true(&self.checks, adapter, watch)? {
+                Ok(outcomes) => watch.decided.extend((self.index + 1..).zip(outcomes)),
+                Err(why) => came = Replayed::Unfit(why),
+            }
+        }
+        if let Replayed::Unfit(_) = came
+            && has_limit
+            && let Some(reason) = watch.is_over()
+        {
+            came = Replayed::Over(reason);
+        }
+        let problem = match came {
+            Replayed::Well => {
+                result.status = Status::Pass;
+                result.replay = Some(REPLAYED);
+                return Ok(());
+            }
+            Replayed::Unfit(why) if self.replay == Replay::Auto => {
+                result.status = Status::Fail;
+                result.unfit = Some(why);
+                return Ok(());
+            }
+            Replayed::Unfit(why) => format!("the recording of this step no longer fits: {why}"),
+            Replayed::Over(reason) => format!("step not finished: {reason}"),
+        };
+        result.status = Status::Error;
+        result.note = Some(problem);
+        watch.look_after_failure(adapter)
     }
 }
 
@@ -270,14 +407,37 @@ enum Turn {
 }
 
 impl Actor<'_> {
+    /// Find out what the model can do, before it is asked for the first time.
+    pub(crate) fn meet_model(&mut self, watch: &mut Watch<'_>) -> Result<(), String> {
+        if self.sees.is_some() {
+            return Ok(());
+        }
+        let sees = self.model.sees(watch.stop);
+        let sees = sees.map_err(|problem| format!("provider check failed: {problem}"))?;
+        if !sees {
+            watch.warnings.push(format!(
+                "model '{}' is not multimodal \u{2014} vision-related testing is disabled; \
+                 Argus will rely on the accessibility tree only.",
+                self.model.name()
+            ));
+        }
+        self.sees = Some(sees);
+        Ok(())
+    }
+
     fn carry_out(
-        &self,
+        &mut self,
         goal: &str,
         has_limit: bool,
         result: &mut StepResult,
         adapter: &mut dyn Adapter,
         watch: &mut Watch<'_>,
     ) -> Result<(), Trouble> {
+        if let Err(problem) = self.meet_model(watch) {
+            result.status = Status::Error;
+            result.note = Some(problem);
+            return watch.look_after_failure(adapter);
+        }
         for number in 0..ACTIONS {
             // Whoever started this step has just looked.
             if has_limit
@@ -319,7 +479,9 @@ impl Actor<'_> {
         if watch.stop.is_stopped() {
             return wrong(STOPPED.to_owned());
         }
-        let seen = watch.look(adapter, self.sees)?;
+        let sees = self.sees == Some(true);
+        let mut seen = watch.look(adapter, sees)?;
+        watch.look_ahead(&seen, adapter.name());
         if !seen.alive {
             return wrong(
                 seen.error
@@ -328,7 +490,7 @@ impl Actor<'_> {
         }
         let abilities = self.abilities(adapter, seen.address.as_deref());
         let user = prompt::question(goal, history, &seen, &abilities);
-        let pictures: Vec<Vec<u8>> = seen.picture.into_iter().filter(|_| self.sees).collect();
+        let pictures: Vec<Vec<u8>> = seen.picture.take().into_iter().filter(|_| sees).collect();
         let question = Question {
             system: prompt::SYSTEM,
             user: &user,
@@ -358,7 +520,10 @@ impl Actor<'_> {
             return Ok(Turn::Over(status, text("note").unwrap_or_default()));
         }
         match self.act(&answer, adapter, watch)? {
-            Done::Well(note) => Ok(Turn::Next(note + &why(&answer))),
+            Done::Well(note) => {
+                watch.taken.add(&answer, &seen);
+                Ok(Turn::Next(note + &why(&answer)))
+            }
             Done::Failed(AdapterError::Stopped) => wrong(STOPPED.to_owned()),
             Done::Missed(error) | Done::Refused(error) | Done::Failed(error) => {
                 Ok(Turn::Next(format!("{kind} FAILED: {error}")))

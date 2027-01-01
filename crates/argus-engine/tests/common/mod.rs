@@ -84,6 +84,9 @@ pub(crate) struct Sight {
     looks: usize,
     /// A command crashed with this code.
     crashed: Option<i64>,
+    /// There was no such command.
+    #[serde(default)]
+    missing: bool,
     window_title: String,
     #[serde(default)]
     elements: Vec<(i64, String, String)>,
@@ -170,6 +173,7 @@ impl Adapter for Application {
                 enabled: true,
                 checked: None,
                 value: None,
+                near: None,
                 depth: 0,
                 actions: None,
             })
@@ -182,6 +186,9 @@ impl Adapter for Application {
         seen.stderr = sight.stderr;
         seen.exit_code = sight.crashed.or(sight.exit_code);
         seen.end = sight.crashed.map(End::Crashed);
+        if sight.missing {
+            (seen.end, seen.alive) = (Some(End::NotFound), false);
+        }
         seen.address = sight.url;
         seen.page_text = sight.visible_text;
         Ok(seen)
