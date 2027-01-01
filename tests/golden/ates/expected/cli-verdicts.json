@@ -1,0 +1,115 @@
+{
+  "api": "argus run <spec>; argus.ates.inspect_finalization_trust / verify_finalized_run / verify_report_bundle",
+  "case": "cli-verdicts",
+  "note": "plain-language steps: unproven, unproven, proven, proven, failed, and two teardown steps that the report does not classify",
+  "schema": "argus-golden-ates-v1",
+  "value": {
+    "argus_run_exit_code": 1,
+    "effective_status": "failed",
+    "event_types": [
+      "RUN_STARTED",
+      "ENVIRONMENT_PREPARED",
+      "TARGET_LAUNCHED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "ASSERTION_EVALUATED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "ASSERTION_EVALUATED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "ASSERTION_EVALUATED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "ARTIFACT_SUPPRESSED",
+      "ASSERTION_EVALUATED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "STEP_ATTEMPT_COMPLETED",
+      "TARGET_CLOSED",
+      "ENVIRONMENT_RELEASED",
+      "RUN_MARKED_INCOMPLETE",
+      "RUN_COMPLETED"
+    ],
+    "files": [
+      ".argus/runs/.ates-runtime-identity.key",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/approvals.jsonl",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/audit.jsonl",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/evidence.jsonl",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/manifests/manifest-0001.json",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/manifests/package-manifest-0001.json",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/junit.xml",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report-manifest-0001.json",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report.html",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report.json",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report.md",
+      ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/run.json"
+    ],
+    "run_dir": ".argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3",
+    "trust_state": "bound_verified",
+    "verifiers": {
+      "inspect_finalization_trust": {
+        "value": {
+          "error": null,
+          "run_dir": "<PROJECT>/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3",
+          "trust_state": "bound_verified"
+        }
+      },
+      "verify_finalized_run": {
+        "value": {
+          "binding_path": "<PROJECT>/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/run.json",
+          "evidence_manifest_bytes": {
+            "sha256": "sha256:386cdb586ad5129063f8d9e0a391f51d00898e05dfb9ed0a838112540ea75deb",
+            "size": 977
+          },
+          "evidence_manifest_path": "<PROJECT>/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/manifests/manifest-0001.json",
+          "outcome": {
+            "authorization": null,
+            "correction_ids": [],
+            "effective_status": "failed",
+            "evidence_revision": 1,
+            "finalization_id": "FINAL-d9bdc109741744a18a84c8b22cc274f8",
+            "finalized_at": "2026-01-01T00:00:00.254000+00:00",
+            "revision": 1,
+            "run_id": "RUN-d19d87d0759442a0ae6cc5d73da439c3",
+            "status_policy_version": "ates-status-v1",
+            "supersedes_finalization_id": null,
+            "verification": null
+          },
+          "package_manifest_path": "<PROJECT>/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/manifests/package-manifest-0001.json",
+          "run_dir": "<PROJECT>/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3",
+          "trust_state": "bound_verified"
+        }
+      },
+      "verify_report_bundle": {
+        "value": {
+          "error": null,
+          "manifest_path": "<PROJECT>/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report-manifest-0001.json",
+          "report_dir": "<PROJECT>/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports",
+          "trust_state": "regenerated_verified"
+        }
+      }
+    }
+  }
+}

@@ -22,6 +22,9 @@ from .finalization import (
     FinalizationTrustState,
     verify_finalized_run,
 )
+from .step_verdicts import notes as verdict_notes
+from .step_verdicts import step_verdicts
+from .step_verdicts import summary as verdict_summary
 from .store import (
     AtesEventStore,
     AtesStoreBusy,
@@ -34,8 +37,16 @@ from .store import (
     _run_directory_key,
 )
 
-REPORT_VERSION = "ates-report-v1"
-REPORT_RENDERER_ID = "argus-ates-stdlib-renderer-v1"
+# What new reports are written as. Version 2 adds the plain-language steps that a
+# check confirmed, or did not (``step_verdicts``).
+REPORT_VERSION = "ates-report-v2"
+REPORT_RENDERER_ID = "argus-ates-stdlib-renderer-v2"
+REPORT_RENDERER_ID_V1 = "argus-ates-stdlib-renderer-v1"
+# Every format that can still be made again, which is how a stored report is verified.
+_REPORT_VERSIONS = {
+    REPORT_RENDERER_ID_V1: "ates-report-v1",
+    REPORT_RENDERER_ID: REPORT_VERSION,
+}
 REPORT_MANIFEST_VERSION = "ates-report-manifest-v1"
 _REPORT_NAMES = ("report.json", "report.md", "report.html", "junit.xml")
 
@@ -576,6 +587,7 @@ def _model(root: Path, approval_key_resolver: Optional[KeyResolver]) -> dict[str
         "outcome": outcome,
         "run": run,
         "steps": steps,
+        "step_verdicts": step_verdicts(run, steps, events),
         "attempts": attempts,
         "assertions": assertions,
         "observations": observations,
@@ -587,6 +599,50 @@ def _model(root: Path, approval_key_resolver: Optional[KeyResolver]) -> dict[str
         "audit": audit,
         "timeline": timeline,
     }
+
+
+def _in_format(model: Mapping[str, object], renderer_id: str) -> Mapping[str, object]:
+    """The same facts as an older report format states them."""
+    if renderer_id == REPORT_RENDERER_ID:
+        return model
+    older = {key: value for key, value in model.items() if key != "step_verdicts"}
+    older["report_version"] = _REPORT_VERSIONS[renderer_id]
+    older["renderer"] = {**model["renderer"], "id": renderer_id}  # type: ignore[dict-item]
+    return older
+
+
+def _sections(model: Mapping[str, object]) -> tuple[tuple[str, object], ...]:
+    found = model.get("step_verdicts")
+    verdicts = (
+        (("Plain-language step results", found),)
+        if isinstance(found, Mapping) and found["steps"]
+        else ()
+    )
+    return (
+        ("Execution / source", model.get("run")),
+        ("Outcome", model.get("outcome")),
+        ("Logical steps", model.get("steps")),
+        *verdicts,
+        ("Attempt history", model.get("attempts")),
+        ("Assertions", model.get("assertions")),
+        ("Observations", model.get("observations")),
+        ("Artifacts (inert references only)", model.get("artifacts")),
+        ("Findings", model.get("findings")),
+        ("Failures / ambiguous outcomes", model.get("failures_and_ambiguities")),
+        ("Requirement traceability", model.get("traceability")),
+        ("Approvals", model.get("approvals")),
+        ("Audit", model.get("audit")),
+        ("Timeline", model.get("timeline")),
+        ("Integrity / source binding", model.get("source")),
+    )
+
+
+def _verdict_lines(model: Mapping[str, object]) -> tuple[str, list[str]]:
+    """The step counts and what to know about them; empty for format 1 or without steps."""
+    verdicts = model.get("step_verdicts")
+    if not isinstance(verdicts, Mapping) or not verdict_summary(verdicts):
+        return "", []
+    return verdict_summary(verdicts), verdict_notes(verdicts)
 
 
 def _indented(value: object) -> str:
@@ -611,27 +667,14 @@ def _markdown(model: Mapping[str, object]) -> bytes:
         f"**Canonical status:** `{safe_status}`",
         f"**Evidence trust:** `{model.get('evidence_trust_state')}`",
         f"**Report trust:** `{model.get('report_trust_state')}`",
-        "",
-        "> Derived view only; canonical ATES evidence remains authoritative.",
-        "",
     ]
-    sections = (
-        ("Execution / source", model.get("run")),
-        ("Outcome", model.get("outcome")),
-        ("Logical steps", model.get("steps")),
-        ("Attempt history", model.get("attempts")),
-        ("Assertions", model.get("assertions")),
-        ("Observations", model.get("observations")),
-        ("Artifacts (inert references only)", model.get("artifacts")),
-        ("Findings", model.get("findings")),
-        ("Failures / ambiguous outcomes", model.get("failures_and_ambiguities")),
-        ("Requirement traceability", model.get("traceability")),
-        ("Approvals", model.get("approvals")),
-        ("Audit", model.get("audit")),
-        ("Timeline", model.get("timeline")),
-        ("Integrity / source binding", model.get("source")),
-    )
-    for heading, value in sections:
+    counts, notes = _verdict_lines(model)
+    if counts:
+        lines.append(f"**Plain-language steps:** {counts}")
+    for note in notes:
+        lines.extend(("", "> " + note))
+    lines.extend(("", "> Derived view only; canonical ATES evidence remains authoritative.", ""))
+    for heading, value in _sections(model):
         lines.extend(("## " + heading, "", _indented(value), ""))
     return ("\n".join(lines).rstrip() + "\n").encode("utf-8")
 
@@ -640,24 +683,8 @@ def _html(model: Mapping[str, object]) -> bytes:
     source, outcome = model.get("source", {}), model.get("outcome", {})
     run_id = source.get("run_id") if isinstance(source, Mapping) else None
     status = outcome.get("effective_status") if isinstance(outcome, Mapping) else None
-    sections = (
-        ("Execution / source", model.get("run")),
-        ("Outcome", model.get("outcome")),
-        ("Logical steps", model.get("steps")),
-        ("Attempt history", model.get("attempts")),
-        ("Assertions", model.get("assertions")),
-        ("Observations", model.get("observations")),
-        ("Artifacts (inert references only)", model.get("artifacts")),
-        ("Findings", model.get("findings")),
-        ("Failures / ambiguous outcomes", model.get("failures_and_ambiguities")),
-        ("Requirement traceability", model.get("traceability")),
-        ("Approvals", model.get("approvals")),
-        ("Audit", model.get("audit")),
-        ("Timeline", model.get("timeline")),
-        ("Integrity / source binding", model.get("source")),
-    )
     body = []
-    for heading, value in sections:
+    for heading, value in _sections(model):
         body.append(
             "<section><h2>"
             + html.escape(heading, quote=True)
@@ -694,6 +721,10 @@ def _html(model: Mapping[str, object]) -> bytes:
         + html.escape(str(model.get("report_trust_state")), quote=True)
         + "</p>"
     )
+    counts, notes = _verdict_lines(model)
+    if counts:
+        doc += "<p><strong>Plain-language steps:</strong> " + html.escape(counts, quote=True) + "</p>"
+        doc += "".join("<p>" + html.escape(note, quote=True) + "</p>" for note in notes)
     doc += (
         "<p>Evidence-controlled URLs and artifact paths are inert text; no active links or embeds are generated.</p>"
         + "".join(body)
@@ -806,6 +837,18 @@ def _junit(model: Mapping[str, object]) -> bytes:
         {"name": "ates.historical_attempt_count", "value": str(attempt_count)},
     )
 
+    # The policy decides the outcome of the test case, not this report. So a pass with
+    # unproven steps stays a pass here, and says so.
+    counts, notes = _verdict_lines(model)
+    if counts:
+        for result, count in model["step_verdicts"]["counts"].items():  # type: ignore[index]
+            ET.SubElement(
+                props, "property", {"name": "ates.steps." + result, "value": str(count)}
+            )
+        ET.SubElement(case, "system-out").text = _xml_text(
+            " ".join([f"Plain-language steps: {counts}.", *notes])
+        )
+
     return (
         ET.tostring(
             suite,
@@ -817,7 +860,10 @@ def _junit(model: Mapping[str, object]) -> bytes:
     )
 
 
-def _rendered(model: Mapping[str, object]) -> dict[str, bytes]:
+def _rendered(
+    model: Mapping[str, object], renderer_id: str = REPORT_RENDERER_ID
+) -> dict[str, bytes]:
+    model = _in_format(model, renderer_id)
     return {
         "report.json": _json(model, pretty=True),
         "report.md": _markdown(model),
@@ -872,12 +918,14 @@ def _write(directory: _PinnedDirectory, name: str, data: bytes) -> Path:
             pass
 
 
-def _manifest(root: Path, members: Mapping[str, bytes]) -> dict[str, object]:
+def _manifest(
+    root: Path, members: Mapping[str, bytes], renderer_id: str = REPORT_RENDERER_ID
+) -> dict[str, object]:
     inspection = inspect_finalization_trust(root)
     document: dict[str, object] = {
         "detached_ledger_snapshot": _detached_snapshot(root),
         "report_manifest_version": REPORT_MANIFEST_VERSION,
-        "renderer": {"id": REPORT_RENDERER_ID},
+        "renderer": {"id": renderer_id},
         "members": [
             {
                 "path": "reports/" + name,
@@ -1058,11 +1106,12 @@ def _render_reports_locked(
     lock: _WriterLock,
     *,
     approval_key_resolver=None,
+    renderer_id: str = REPORT_RENDERER_ID,
 ):
     lock.assert_authoritative()
     model = _model(root, approval_key_resolver)
-    members = _rendered(model)
-    manifest_bytes = _json(_manifest(root, members))
+    members = _rendered(model, renderer_id)
+    manifest_bytes = _json(_manifest(root, members, renderer_id))
     desired = dict(members)
     desired["report-manifest-0001.json"] = manifest_bytes
 
@@ -1157,11 +1206,30 @@ def _render_reports_locked(
     )
 
 
+def stored_renderer_id(run_dir: Path | str) -> Optional[str]:
+    """The format of the reports a run already has, or None without readable ones."""
+    root = _root(run_dir)
+    try:
+        manifest = _strict_object(
+            _pinned_bytes(root / "reports", "report-manifest-0001.json", "report manifest"),
+            "report manifest",
+        )
+    except ReportError:
+        return None
+    renderer = manifest.get("renderer")
+    found = renderer.get("id") if isinstance(renderer, Mapping) else None
+    return found if isinstance(found, str) and found in _REPORT_VERSIONS else None
+
+
 def render_reports(
     run_dir: Path | str,
     *,
     approval_key_resolver=None,
+    renderer_id: str = REPORT_RENDERER_ID,
 ):
+    """Make the four reports of a run, in the current format unless another is asked for."""
+    if renderer_id not in _REPORT_VERSIONS:
+        raise ReportError("unsupported report renderer identity")
     root = _root(run_dir)
     with _report_transaction(root) as (run_pin, reports, lock):
         lock.assert_authoritative()
@@ -1171,6 +1239,7 @@ def render_reports(
             reports,
             lock,
             approval_key_resolver=approval_key_resolver,
+            renderer_id=renderer_id,
         )
 
 
@@ -1243,7 +1312,8 @@ def verify_report_bundle(
         if manifest.get("report_manifest_version") != REPORT_MANIFEST_VERSION:
             raise ReportError("unsupported report manifest version")
         renderer = manifest.get("renderer")
-        if not isinstance(renderer, Mapping) or renderer.get("id") != REPORT_RENDERER_ID:
+        renderer_id = renderer.get("id") if isinstance(renderer, Mapping) else None
+        if not isinstance(renderer_id, str) or renderer_id not in _REPORT_VERSIONS:
             raise ReportError("unsupported report renderer identity")
 
         if source_is_final:
@@ -1317,11 +1387,11 @@ def verify_report_bundle(
             )
 
         model = _model(root, approval_key_resolver)
-        expected = _rendered(model)
+        expected = _rendered(model, renderer_id)
         for name in _REPORT_NAMES:
             if actual[name] != expected[name]:
                 raise ReportError(f"semantic regeneration differs for {name}")
-        if manifest_raw != _json(_manifest(root, expected)):
+        if manifest_raw != _json(_manifest(root, expected, renderer_id)):
             raise ReportError("report manifest differs from regenerated canonical manifest")
 
         trust = (
@@ -1348,6 +1418,7 @@ def verify_report_bundle(
 __all__ = [
     "REPORT_MANIFEST_VERSION",
     "REPORT_RENDERER_ID",
+    "REPORT_RENDERER_ID_V1",
     "REPORT_VERSION",
     "FinalizationTrustInspection",
     "ReportBundle",
@@ -1356,5 +1427,6 @@ __all__ = [
     "inspect_finalization_trust",
     "inspect_report_bundle",
     "render_reports",
+    "stored_renderer_id",
     "verify_report_bundle",
 ]
