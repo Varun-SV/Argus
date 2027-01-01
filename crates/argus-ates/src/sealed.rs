@@ -240,7 +240,7 @@ pub(crate) fn read_file(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 fn document(bytes: &[u8], label: &str) -> Result<Value, EvidenceError> {
     let wrong = |what: &str| EvidenceError::NotGenuine(format!("{label} {what}"));
     let value = json::read(bytes).ok_or_else(|| wrong("is not strict JSON"))?;
-    if !value.is_object() {
+    if json::object(&value).is_none() {
         return Err(wrong("must contain an object"));
     }
     if canonical_line(&value) != bytes {

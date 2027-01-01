@@ -92,3 +92,36 @@ fn every_run_gets_the_reports_of_python() {
         }
     }
 }
+
+/// A copy of a run keeps what it is, and the run at the place that it would belong to isn't
+/// touched.
+#[test]
+fn a_copy_somewhere_else_gets_no_reports() {
+    let project = tempfile::tempdir().unwrap();
+    let real = run("image", project.path());
+    let other = tempfile::tempdir().unwrap();
+    let copy = project.path().join("backups/runs/RUN-1");
+    fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    fs::rename(run("image", other.path()), &copy).unwrap();
+    verify(&copy).unwrap();
+    let why = complete(&copy).unwrap_err().to_string();
+    assert!(why.contains("isn't a run in the .argus folder"), "{why}");
+    for place in [&real, &copy] {
+        assert!(!place.join("reports").exists());
+    }
+    complete(&real).unwrap();
+}
+
+/// What isn't a file can keep a reader forever.
+#[test]
+#[cfg(unix)]
+fn a_report_that_is_no_file_stops_nobody() {
+    let project = tempfile::tempdir().unwrap();
+    let run = run("image", project.path());
+    fs::create_dir(run.join("reports")).unwrap();
+    let pipe = run.join("reports/junit.xml");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let why = complete(&run).unwrap_err().to_string();
+    assert!(why.contains("isn't a file"), "{why}");
+}
