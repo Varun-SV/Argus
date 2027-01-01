@@ -8,7 +8,8 @@ from pathlib import Path
 import shutil
 import sys
 
-from argus.adapters.base import Adapter, AdapterError, Observation, UIElement
+from argus.adapters.base import Adapter, AdapterError, Observation, UIElement, plain_text
+from argus.adapters.page_text import MAX_PAGE_TEXT, PAGE_TEXT_JS
 
 _OBSERVED_SELECTOR = "a, button, input, select, textarea, h1, h2, h3, [aria-label], [role]"
 _MAX_ELEMENTS = 150
@@ -169,7 +170,15 @@ class BrowserAdapter(Adapter):
             screenshot_png=screenshot,
             process_alive=True,
             url=url,
+            visible_text=self._page_text(),
         )
+
+    def _page_text(self) -> str | None:
+        """All text the page shows. The elements are only what can be used or finds the way."""
+        try:
+            return plain_text(str(self._page.evaluate(PAGE_TEXT_JS, MAX_PAGE_TEXT)))
+        except Exception:
+            return None  # the page is changing; a check that waits looks again
 
     def _reset_elements(self) -> None:
         old, self._elements = self._elements, {}
