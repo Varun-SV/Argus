@@ -37,10 +37,14 @@ PAGE_TEXT_JS = r"""limit => {
         const [cutsX, cutsY] = [style.overflowX, style.overflowY].map(way => contained || way !== 'visible');
         if (!cutsX && !cutsY) return area;
         const own = node.getBoundingClientRect();
-        const box = cut(own, area);
-        const scrolls = way => hasSize(box) && /^(auto|scroll)$/.test(way);
-        // Scroll distances don't know about a transform that makes the box larger or smaller.
+        // Borders and scroll distances don't know about a transform that resizes the box.
         const [scaleX, scaleY] = [own.width / node.offsetWidth || 1, own.height / node.offsetHeight || 1];
+        const border = side => parseFloat(style[`border${side}Width`]) || 0;
+        const box = cut(area, {
+            left: own.left + border('Left') * scaleX, right: own.right - border('Right') * scaleX,
+            top: own.top + border('Top') * scaleY, bottom: own.bottom - border('Bottom') * scaleY,
+        });
+        const scrolls = way => hasSize(box) && /^(auto|scroll)$/.test(way);
         const moreX = scrolls(style.overflowX) ? (node.scrollWidth - node.clientWidth) * scaleX : 0;
         const moreY = scrolls(style.overflowY) ? (node.scrollHeight - node.clientHeight) * scaleY : 0;
         const before = moreX && (style.direction === 'rtl' ? moreX : 0) + node.scrollLeft * scaleX;
