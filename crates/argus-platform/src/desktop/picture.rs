@@ -274,31 +274,85 @@ fn encode(drawn: &Drawn, how: Picture) -> windows::core::Result<Vec<u8>> {
     }
 }
 
-/// The darkest place of each part of a picture, for the trial.
+/// What each way of taking a picture shows, for the trial.
 #[cfg(test)]
-pub(super) fn overview(windows: &[WindowId]) -> Vec<String> {
-    let windows = windows.to_vec();
-    let drawn = super::within(LIMIT, move || draw(&windows), || false);
-    let Some(drawn) = drawn.flatten() else {
-        return vec!["nothing".to_owned()];
+#[allow(unsafe_code, clippy::unwrap_used)]
+pub(super) fn ways(window: WindowId) -> Vec<String> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateCompatibleBitmap, GetDC, GetDIBits, GetWindowDC, ReleaseDC,
     };
-    let size = |size: i32| usize::try_from(size).unwrap_or_default();
-    let (width, height) = (size(drawn.width), size(drawn.height));
-    let part = |across: usize, down: usize| {
-        let mut darkest = 255_u8;
-        for y in (down * 10..(down * 10 + 10).min(height)).step_by(1) {
-            for x in across * 5..(across * 5 + 5).min(width) {
-                let place = y * stride(drawn.width) + x * 3;
-                darkest = darkest.min(drawn.pixels[place + 1]);
+    let work = move || {
+        let (whole, seen) = place_of(window).unwrap();
+        let (width, height) = (whole.right - whole.left, whole.bottom - whole.top);
+        let mut found = vec![format!(
+            "whole {:?} seen {:?}",
+            (whole.left, whole.top, whole.right, whole.bottom),
+            (seen.left, seen.top, seen.right, seen.bottom)
+        )];
+        let summary = |pixels: &[u8], bytes: usize| {
+            let count = pixels.len() / bytes;
+            let bright = pixels.chunks(bytes).filter(|pixel| pixel[1] > 128).count();
+            let dark = pixels.chunks(bytes).filter(|pixel| pixel[1] == 0).count();
+            format!("{count} pixels, {bright} bright, {dark} black")
+        };
+        for flags in [0, 1, 2, 3] {
+            let one = Canvas::new(width, height).unwrap();
+            one.fill(GREY);
+            let result = unsafe { PrintWindow(window.handle(), one.context, flags) };
+            found.push(format!(
+                "24 bits, flags {flags}: {result}, {}",
+                summary(&one.pixels(), 3)
+            ));
+            unsafe {
+                let screen = GetDC(null_mut());
+                let context = CreateCompatibleDC(screen);
+                let bitmap = CreateCompatibleBitmap(screen, width, height);
+                let before = SelectObject(context, bitmap);
+                let result = PrintWindow(window.handle(), context, flags);
+                SelectObject(context, before);
+                let mut about = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap(),
+                        biWidth: width,
+                        biHeight: -height,
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let mut pixels = vec![0_u8; usize::try_from(width * height * 4).unwrap()];
+                GetDIBits(
+                    context,
+                    bitmap,
+                    0,
+                    height.cast_unsigned(),
+                    pixels.as_mut_ptr().cast(),
+                    &raw mut about,
+                    DIB_RGB_COLORS,
+                );
+                found.push(format!(
+                    "like the screen, flags {flags}: {result}, {}",
+                    summary(&pixels, 4)
+                ));
+                DeleteObject(bitmap);
+                DeleteDC(context);
+                ReleaseDC(null_mut(), screen);
             }
         }
-        b"#%*+=-:. "[usize::from(darkest) * 8 / 255] as char
+        let one = Canvas::new(width, height).unwrap();
+        unsafe {
+            let from = GetWindowDC(window.handle());
+            let result = BitBlt(one.context, 0, 0, width, height, from, 0, 0, SRCCOPY);
+            ReleaseDC(window.handle(), from);
+            found.push(format!(
+                "from the window: {result}, {}",
+                summary(&one.pixels(), 3)
+            ));
+        }
+        found
     };
-    let lines = (0..height.div_ceil(10)).map(|down| {
-        let parts = (0..width.div_ceil(5)).map(|across| part(across, down));
-        parts.collect()
-    });
-    std::iter::once(format!("{width} x {height}"))
-        .chain(lines)
-        .collect()
+    super::within(Duration::from_secs(20), work, || false)
+        .unwrap_or_else(|| vec!["nothing in time".to_owned()])
 }

@@ -1,20 +1,30 @@
-//! Trial only: what answers while a control waits for its dialog.
-#![allow(unsafe_code, clippy::unwrap_used, clippy::zombie_processes)]
+//! Trial only: how to click so that the program still answers, and how to take a picture.
+#![allow(
+    unsafe_code,
+    clippy::unwrap_used,
+    clippy::zombie_processes,
+    clippy::cast_sign_loss
+)]
 
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoIncrementMTAUsage};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    AccessibleObjectFromWindow, CUIAutomation8, IAccessible, IUIAutomation2, IUIAutomationElement,
-    IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, TreeScope_Children,
-    TreeScope_Descendants, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId,
+    AccessibleChildren, AccessibleObjectFromWindow, CUIAutomation8, IAccessible, IUIAutomation2,
+    IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationLegacyIAccessiblePattern, TreeScope_Children, TreeScope_Descendants,
+    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId,
+    UIA_NamePropertyId,
 };
 use windows::core::Interface as _;
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_COMMAND};
+use windows_sys::Win32::UI::WindowsAndMessaging::{BM_CLICK, PostMessageW, WM_COMMAND};
 
 use super::{Window, WindowId, windows_of};
+
+const CLIENT: u32 = 0xFFFF_FFFC;
 
 fn automation(seconds: u32) -> IUIAutomation2 {
     unsafe {
@@ -30,27 +40,62 @@ fn handle(window: WindowId) -> windows::Win32::Foundation::HWND {
     windows::Win32::Foundation::HWND(window.handle())
 }
 
-fn timed<T: std::fmt::Debug>(what: &str, work: impl FnOnce() -> T) {
+/// Do it on a thread of its own, and say how long it takes. Nobody waits longer than 5 seconds.
+fn timed<T: std::fmt::Debug + Send + 'static>(
+    what: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) {
     let began = Instant::now();
-    let answer = work();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    thread::spawn(move || sender.send(work()));
+    let answer = receiver.recv_timeout(Duration::from_secs(5));
     println!("    {what}: {:?} {answer:?}", began.elapsed());
 }
 
-/// Ask about both windows, and say how long each answer takes.
-fn ask(how: &str, one: &IUIAutomation2, dialog: WindowId, main: WindowId) {
+fn ask(how: &str, dialog: WindowId, main: WindowId) {
     println!("  {how}");
     for (name, window) in [("dialog", dialog), ("main", main)] {
-        unsafe {
-            timed(&format!("{name} itself"), || {
-                let element = one.ElementFromHandle(handle(window))?;
-                element.CurrentName()
+        timed(&format!("{name} over UIA"), move || unsafe {
+            let one = automation(1);
+            let element = one.ElementFromHandle(handle(window))?;
+            let all = element.FindAll(TreeScope_Children, &one.CreateTrueCondition()?)?;
+            let names = (0..all.Length()?).map(|place| all.GetElement(place)?.CurrentName());
+            names
+                .map(|name| name.map(|name| name.to_string()))
+                .collect::<windows::core::Result<Vec<_>>>()
+        });
+        timed(&format!("{name} over MSAA"), move || unsafe {
+            let object = object_of(handle(window))?;
+            let mut all = vec![VARIANT::default(); 40];
+            let mut count = 0;
+            AccessibleChildren(&object, 0, &mut all, &raw mut count)?;
+            let names = all.iter().take(count as usize).map(|child| {
+                let name = match child.vt() {
+                    windows::Win32::System::Variant::VT_DISPATCH => {
+                        let child = &child.Anonymous.Anonymous.Anonymous.pdispVal;
+                        let child: IAccessible = child.as_ref().unwrap().cast()?;
+                        let role = child.get_accRole(&0_i32.into())?;
+                        format!(
+                            "{} {role:?}",
+                            child.get_accName(&0_i32.into()).unwrap_or_default()
+                        )
+                    }
+                    _ => object.get_accName(child)?.to_string(),
+                };
+                Ok(name)
             });
-            timed(&format!("{name} children"), || {
-                let element = one.ElementFromHandle(handle(window))?;
-                let all = one.CreateTrueCondition()?;
-                element.FindAll(TreeScope_Children, &all)?.Length()
-            });
-        }
+            names.collect::<windows::core::Result<Vec<_>>>()
+        });
+    }
+}
+
+unsafe fn object_of(
+    window: windows::Win32::Foundation::HWND,
+) -> windows::core::Result<IAccessible> {
+    let mut object = std::ptr::null_mut();
+    unsafe {
+        AccessibleObjectFromWindow(window, CLIENT, &IAccessible::IID, &raw mut object)?;
+        Ok(IAccessible::from_raw(object))
     }
 }
 
@@ -77,22 +122,50 @@ fn shop() -> (Child, Window) {
     }
 }
 
-fn named(one: &IUIAutomation2, window: WindowId, name: &str) -> IUIAutomationElement {
+fn named(one: &IUIAutomation2, window: WindowId, name: &str) -> Option<IUIAutomationElement> {
     unsafe {
         let element = one.ElementFromHandle(handle(window)).unwrap();
         let wanted = one
             .CreatePropertyCondition(UIA_NamePropertyId, &name.into())
             .unwrap();
-        element.FindFirst(TreeScope_Descendants, &wanted).unwrap()
+        element.FindFirst(TreeScope_Descendants, &wanted).ok()
     }
 }
 
-fn press(how: &str, window: WindowId) {
+fn press(how: &str, name: &str, window: WindowId) -> Option<()> {
     unsafe {
         let one = automation(20);
-        let ask = named(&one, window, "Ask");
+        if name == "Empty" {
+            let file = named(&one, window, "File").unwrap();
+            match file.GetCurrentPattern(UIA_ExpandCollapsePatternId) {
+                Ok(pattern) => {
+                    let pattern: IUIAutomationExpandCollapsePattern = pattern.cast().ok()?;
+                    println!("  open {:?}", pattern.Expand());
+                }
+                Err(error) => println!("  no way to open: {error:?}"),
+            }
+            if let Ok(pattern) = file.GetCurrentPattern(UIA_InvokePatternId)
+                && let Ok(pattern) = pattern.cast::<IUIAutomationInvokePattern>()
+            {
+                println!("  clicked on File: {:?}", pattern.Invoke());
+            }
+            thread::sleep(Duration::from_millis(300));
+        }
+        let Some(ask) = named(&one, window, name) else {
+            println!("  there is no {name}");
+            return None;
+        };
+        let own = ask.CurrentNativeWindowHandle().unwrap();
         let began = Instant::now();
         let result = match how {
+            "message" => {
+                if own.is_invalid() {
+                    println!("  no window of its own");
+                    return None;
+                }
+                PostMessageW(own.0, BM_CLICK, 0, 0);
+                Ok(())
+            }
             "invoke" => {
                 let pattern: IUIAutomationInvokePattern = ask
                     .GetCurrentPattern(UIA_InvokePatternId)
@@ -101,113 +174,80 @@ fn press(how: &str, window: WindowId) {
                     .unwrap();
                 pattern.Invoke()
             }
-            "legacy" => {
+            "object" => {
+                if own.is_invalid() {
+                    println!("  no window of its own");
+                    return None;
+                }
+                object_of(own).and_then(|object| object.accDoDefaultAction(&0_i32.into()))
+            }
+            _ => {
                 let pattern: IUIAutomationLegacyIAccessiblePattern = ask
                     .GetCurrentPattern(UIA_LegacyIAccessiblePatternId)
                     .unwrap()
                     .cast()
                     .unwrap();
-                pattern.DoDefaultAction()
-            }
-            _ => {
-                let handle = ask.CurrentNativeWindowHandle().unwrap();
-                let mut object = std::ptr::null_mut();
-                AccessibleObjectFromWindow(handle, 0xFFFF_FFFC, &IAccessible::IID, &raw mut object)
-                    .unwrap();
-                let object = IAccessible::from_raw(object);
-                object.accDoDefaultAction(&0_i32.into())
+                let object = pattern.GetIAccessible();
+                let child = pattern.CurrentChildId();
+                println!("  the pattern has {object:?} {child:?}");
+                let (object, child) = (object.ok()?, child.ok()?);
+                object.accDoDefaultAction(&child.into())
             }
         };
         println!("  {how} came back after {:?}: {result:?}", began.elapsed());
     }
-}
-
-const ROLE: &str = "ARGUS_PROBE";
-
-fn other(role: &str) -> Child {
-    Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "desktop::probe::in_another_process",
-            "--nocapture",
-        ])
-        .env(ROLE, role)
-        .spawn()
-        .unwrap()
-}
-
-#[test]
-fn in_another_process() {
-    let Ok(role) = std::env::var(ROLE) else {
-        return;
-    };
-    unsafe { CoIncrementMTAUsage().unwrap() };
-    let words: Vec<&str> = role.split(' ').collect();
-    let window = |place: usize| WindowId::of(words[place].parse::<usize>().unwrap() as *mut _);
-    match words[0] {
-        "ask" => ask("another process", &automation(3), window(1), window(2)),
-        how => press(how, window(1)),
-    }
-}
-
-fn number(window: WindowId) -> usize {
-    window.handle() as usize
+    Some(())
 }
 
 #[test]
 fn what_answers_while_a_dialog_is_open() {
     unsafe { CoIncrementMTAUsage().unwrap() };
-    for how in ["invoke", "legacy", "object", "invoke elsewhere"] {
-        println!("### {how}");
+    for (how, name) in [
+        ("invoke", "Ask"),
+        ("message", "Ask"),
+        ("object", "Ask"),
+        ("pattern", "Ask"),
+        ("invoke", "Empty"),
+        ("pattern", "Empty"),
+    ] {
+        println!("### {how} {name}");
         let (mut child, main) = shop();
-        let before = automation(3);
-        println!("  before");
-        ask("before", &before, main.id, main.id);
         let id = main.id;
-        let mut elsewhere = None;
-        let mut here = None;
-        if how == "invoke elsewhere" {
-            elsewhere = Some(other(&format!("invoke {}", number(id))));
-        } else {
-            here = Some(thread::spawn(move || press(how, id)));
-        }
+        let pressed = thread::spawn(move || press(how, name, id));
         let began = Instant::now();
         let dialog = loop {
             let all = windows_of(&[child.id()]).unwrap();
             if let Some(window) = all.iter().find(|window| window.title == "Question") {
-                break window.id;
+                break Some(window.id);
             }
-            assert!(began.elapsed() < Duration::from_secs(20));
+            if began.elapsed() > Duration::from_secs(8) {
+                println!("  no dialog");
+                break None;
+            }
             thread::sleep(Duration::from_millis(20));
         };
-        println!("  dialog after {:?}", began.elapsed());
-        thread::sleep(Duration::from_millis(500));
-        ask("same automation", &before, dialog, id);
-        ask("new automation", &automation(3), dialog, id);
-        other(&format!("ask {} {}", number(dialog), number(id)))
-            .wait()
-            .unwrap();
-        // "No" on the dialog.
-        unsafe { PostMessageW(dialog.handle(), WM_COMMAND, 7, 0) };
-        if let Some(mut elsewhere) = elsewhere {
-            elsewhere.wait().unwrap();
+        if let Some(dialog) = dialog {
+            println!("  dialog after {:?}", began.elapsed());
+            thread::sleep(Duration::from_millis(500));
+            println!("  has come back: {}", pressed.is_finished());
+            ask("meanwhile", dialog, id);
+            // "No" on the dialog.
+            unsafe { PostMessageW(dialog.handle(), WM_COMMAND, 7, 0) };
+            thread::sleep(Duration::from_millis(500));
+            println!("  has come back: {}", pressed.is_finished());
+            ask("afterwards", id, id);
         }
-        if let Some(here) = here {
-            here.join().unwrap();
-        }
-        ask("afterwards", &before, id, id);
         child.kill().unwrap();
         child.wait().unwrap();
     }
 }
 
-/// How bright each part of a picture is.
 #[test]
 fn what_a_picture_shows() {
     unsafe { CoIncrementMTAUsage().unwrap() };
     let (mut child, main) = shop();
-    for line in super::picture::overview(&[main.id]) {
-        println!("|{line}|");
+    for how in super::picture::ways(main.id) {
+        println!("{how}");
     }
     child.kill().unwrap();
     child.wait().unwrap();

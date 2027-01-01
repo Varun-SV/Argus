@@ -16,6 +16,12 @@ $file = New-Object System.Windows.Forms.ToolStripMenuItem 'File'
 $exit = New-Object System.Windows.Forms.ToolStripMenuItem 'Exit'
 $exit.add_Click({ $form.Close() })
 [void]$file.DropDownItems.Add($exit)
+$empty = New-Object System.Windows.Forms.ToolStripMenuItem 'Empty'
+$empty.add_Click({
+    $answer = [System.Windows.Forms.MessageBox]::Show($form, 'Empty the basket?', 'Question', 'YesNo')
+    $said.Text = "Emptied: $answer"
+})
+[void]$file.DropDownItems.Add($empty)
 [void]$menu.Items.Add($file)
 $form.Controls.Add($menu)
 
