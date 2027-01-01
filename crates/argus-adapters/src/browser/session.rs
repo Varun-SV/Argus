@@ -341,7 +341,7 @@ impl Session {
         self.of_object(&tools, &function, arguments, stays)
     }
 
-    /// The functions of Argus. Every page needs them anew.
+    /// The functions of Argus. Every page needs them anew, and has them once it is drawn.
     fn tools(&mut self) -> Result<String, Trouble> {
         self.settle()?;
         if let Some(tools) = &self.tools {
@@ -355,8 +355,19 @@ impl Session {
         let tools = self.tell("Runtime.evaluate", tools)?;
         let tools = result_of(tools, true)?;
         let tools = tools.as_str().unwrap_or_default().to_owned();
+        let drawn = "async function () { await this.drawn(); }";
+        self.of_object(&tools, drawn, Vec::new(), false)?;
         self.tools = Some(tools.clone());
         Ok(tools)
+    }
+
+    /// Wait until a page that has just loaded is there for the keyboard.
+    pub(super) fn be_drawn(&mut self) -> Result<(), Trouble> {
+        match self.tools() {
+            // It went away for another one, which the next look finds.
+            Ok(_) | Err(Trouble::Refused(_)) => Ok(()),
+            Err(trouble) => Err(trouble),
+        }
     }
 
     /// Ask something of an object that stayed in the page.

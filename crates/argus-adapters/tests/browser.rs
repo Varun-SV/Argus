@@ -528,7 +528,27 @@ fn keys_and_the_wheel_reach_the_page() {
         Some("a b c ctrl+Control ctrl+a B 1")
     );
     act(&mut browser, &json!({"action": "key", "keys": "enter"})).unwrap();
-    assert_eq!(look(&mut browser).title, "found");
+    let seen = look(&mut browser);
+    let address = seen.address.unwrap();
+    assert!(address.ends_with("/found?q=B%C3%A9+1"), "{address}");
+    assert_eq!(seen.title, "found");
+}
+
+/// A field gets the keyboard only once the page is drawn.
+#[test]
+fn a_page_is_drawn_before_anything_is_typed() {
+    let site = Site::new();
+    let page = "<form action='/found'><input name='q' autofocus></form><script>\
+                onload = () => setTimeout(() => {\
+                    const end = Date.now() + 700; while (Date.now() < end);\
+                })</script>";
+    site.page("/found?q=abc", "<title>found</title>");
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    act(&mut browser, &json!({"action": "type", "text": "abc\n"})).unwrap();
+    let address = look(&mut browser).address.unwrap();
+    assert!(address.ends_with("/found?q=abc"), "{address}");
 }
 
 /// A page that is on its way is waited for, and one that never comes is a failure.
