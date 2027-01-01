@@ -1458,7 +1458,10 @@ def test_baseline_preparation_cleanup_uncertainty_preserves_workspace(tmp_path, 
         validate_secure_capsule_baseline(definition, image, provider="libvirt", image_format="qcow2",
                                         settings=CapsuleSettings(provider="libvirt", cpu_count=4, memory_mb=8192))
 
-    with pytest.raises(ProvisioningCleanupError if uncertain else ProvisioningError):
+    with pytest.raises(
+        ProvisioningCleanupError if uncertain else ProvisioningError,
+        match="uncertain" if uncertain else "validation failed: authentication failed",
+    ):
         publish_derived_image(definition, plan, lambda iso, image, payload: image.write_bytes(b"candidate"),
                               validate_baseline=baseline)
     assert closed == [True]

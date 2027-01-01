@@ -10,6 +10,7 @@ on:
       - "argus/execution/**"
       - "argus/provisioning/**"
       - "argus/gui/capsule_checks.py"
+      - "argus/gui/iso_images.py"
       - "pyproject.toml"
       - "tests/native/**"
       - ".github/workflows/capsule-native.yml"
@@ -117,3 +118,51 @@ jobs:
           ARGUS_NATIVE_CAPSULE: "1"
           ARGUS_NATIVE_GUESTS: ${{ github.workspace }}\guests
         run: python -m pytest tests/native/test_capsule_guest.py -v -rA -o faulthandler_timeout=240 -p no:cacheprovider
+
+  ubuntu-image:
+    name: Ubuntu image from its installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the hypervisor and a package mirror only the host's own network reaches
+        run: |
+          echo "apt-cacher-ng apt-cacher-ng/tunnelenable boolean false" | sudo debconf-set-selections
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients dnsmasq-base acl xorriso \
+            cloud-image-utils apt-cacher-ng
+          sudo systemctl start libvirtd apt-cacher-ng
+          cat > network.xml <<'XML'
+          <network><name>argus-build</name><bridge name='virbr240'/>
+            <ip address='192.168.240.1' netmask='255.255.255.0'>
+              <dhcp><range start='192.168.240.50' end='192.168.240.99'/></dhcp>
+            </ip>
+          </network>
+          XML
+          sudo virsh net-define network.xml
+          sudo virsh net-start argus-build
+      - name: Install Argus and freeze the guest runtime
+        run: |
+          python -m pip install -e ".[dev,linux,guest-runtime-build]"
+          argus-guest-runtime-build dist/argus-guest-linux.zip --runtime-version 0.1.0
+      - name: Fetch Ubuntu's installer
+        run: |
+          sudo install -d -m 755 -o "$USER" /mnt/argus
+          curl -fsSL -o /mnt/argus/ubuntu.iso https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso
+          echo "$ISO_SHA256  /mnt/argus/ubuntu.iso" | sha256sum -c
+        env:
+          ISO_SHA256: 97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8
+      - name: Build, choose and use the image
+        env:
+          ARGUS_NATIVE_UBUNTU_ISO: /mnt/argus/ubuntu.iso
+          ARGUS_NATIVE_UBUNTU_SHA256: 97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8
+          ARGUS_NATIVE_RUNTIME: ${{ github.workspace }}/dist/argus-guest-linux.zip
+          ARGUS_NATIVE_NETWORK: argus-build
+          ARGUS_NATIVE_MIRROR: http://192.168.240.1:3142/archive.ubuntu.com/ubuntu
+        # The builder must belong to the group that QEMU runs with.
+        run: sudo -E sg kvm -c "$(which python) -m pytest tests/native/test_ubuntu_image.py -v -rA -s -o faulthandler_timeout=1500 -p no:cacheprovider"

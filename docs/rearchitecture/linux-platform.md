@@ -190,7 +190,7 @@ What those checks showed on 2026-12-31, with the repaired Python providers:
 - a failed Capsule is kept, reconnects with new credentials, and refuses the old ones;
 - **the retained-startup attack is refused** (the Linux half of CAP-07). A program of the target user ran from the start of the machine after the reconnect, while the startup disc was inserted. It tried the disc by label, by device and by raw device, the folder and state of the service, and the environment of other processes. Every attempt was refused.
 
-Still to cover in P6: an image that Argus built from an ISO (the checks install the same runtime and startup service into Ubuntu's own cloud image), a desktop guest, aarch64, and Argus running without root rights as §5 requires. The checks run it as root.
+An Ubuntu server image that Argus built from the official installer has started as a Capsule there too. Still to cover in P6: the isolation and hand-over checks on such an image (they run on Ubuntu's own cloud image with the same runtime and startup service), a desktop guest, aarch64, and Argus running without root rights as §5 requires. The checks run it as root.
 
 **Performance.** G-PERF on Ubuntu 24.04 x64 is already in the main specification. P0 adds a **Linux desktop-app baseline** (WebKitGTK), measured on a Linux desktop alongside the Windows baseline.
 
