@@ -4,7 +4,8 @@
 //! So Argus can stop all of it, and never a program that isn't its own. The number of a
 //! process says too little, because the system gives it to another one later.
 
-use std::io;
+use std::ffi::OsString;
+use std::io::{self, PipeReader, PipeWriter};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -51,6 +52,24 @@ impl Program {
             group,
             over: false,
         })
+    }
+
+    /// Start a program that is controlled over two more pipes, as browsers are. It reads from
+    /// one and writes into the other. On Linux and macOS these are its files 3 and 4. On
+    /// Windows `argument` tells it their numbers: where it reads, and where it writes.
+    ///
+    /// # Errors
+    /// It can't be started. The kind is `NotFound` if there is no such program.
+    pub fn start_controlled(
+        mut command: Command,
+        argument: impl FnOnce(usize, usize) -> OsString,
+    ) -> io::Result<(Self, PipeWriter, PipeReader)> {
+        let (its_input, input) = io::pipe()?;
+        let (output, its_output) = io::pipe()?;
+        let pipes = system::ControlPipes::new(its_input, its_output)?;
+        pipes.give_to(&mut command, argument);
+        let program = Self::start(command, Console::Hidden)?;
+        Ok((program, input, output))
     }
 
     /// The ends of its pipes, for those that the command asked for. Once.

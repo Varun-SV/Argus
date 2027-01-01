@@ -200,6 +200,169 @@ fn a_model_runs_what_the_test_allows() {
     }
 }
 
+/// Pages that are the same for every address.
+fn site(page: String) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\
+         connection: close\r\n\r\n",
+        page.len()
+    );
+    let answer = head + &page;
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { continue };
+            let answer = answer.clone();
+            // A browser may open a connection that it doesn't use yet. The others can't wait
+            // for it.
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|length| length > 2) {
+                    line.clear();
+                }
+                let _ = reader.into_inner().write_all(answer.as_bytes());
+            });
+        }
+    });
+    address
+}
+
+/// The settings of the browser for this test, as in the tests of `argus-adapters`. `None` if
+/// there is no browser.
+fn browser() -> Option<Value> {
+    // Root has no walls in Linux, so the browser can't build any.
+    if cfg!(target_os = "linux") && fs::read("/etc/shadow").is_ok() {
+        eprintln!("not tested: this needs an ordinary user");
+        return None;
+    }
+    match std::env::var("ARGUS_TEST_BROWSER")
+        .unwrap_or_default()
+        .as_str()
+    {
+        name @ ("" | "installed") => {
+            let found = argus_adapters::browser::Browser::installed();
+            assert!(
+                found.is_some() || name.is_empty(),
+                "no browser is installed"
+            );
+            found.map(|_| json!({}))
+        }
+        path => Some(json!({"path": path})),
+    }
+}
+
+/// A link can lead to any page. The test may look at it, but do nothing there (UNT-02).
+#[test]
+fn a_website_is_tested_within_its_limits() {
+    let Some(browser) = browser() else { return };
+    let other = "<title>Help</title><input aria-label='Ask us'>\
+                 <button style='margin-top:3000px'>Send</button>\
+                 <script>onscroll = () => document.title = 'Scrolled'</script>";
+    let other = site(other.to_owned());
+    let page = format!(
+        "<title>Shop</title><input aria-label='Name'><button onclick='hello.textContent = \
+         `Hello ${{document.querySelector(\"input\").value}}`'>Sign in</button>\
+         <a href='{other}/help'>Help</a><p id='hello'></p>"
+    );
+    let shop = site(page);
+    let act = |action: &str, element: i64| json!({"action": action, "element_id": element});
+    let typed =
+        |element: i64, text: &str| json!({"action": "type", "element_id": element, "text": text});
+    let done = json!({"action": "done", "success": true, "note": "done"});
+    for (may_ask, code) in [(true, 0), (false, 2)] {
+        let allowed = if may_ask { vec![other.clone()] } else { vec![] };
+        let test = json!({
+            "target": {"adapter": "browser", "launch": shop},
+            "allow": {"origins": allowed},
+            "steps": [
+                "Sign in as Ada",
+                {"assert": {"text_visible": "Hello Ada"}},
+                "Open the help",
+                {"assert": {"url_contains": "/help"}},
+                "Ask for a refund",
+            ],
+        });
+        let answers = vec![
+            typed(0, "Ada"),
+            act("click", 1),
+            done.clone(),
+            act("click", 2),
+            done.clone(),
+            typed(0, "a refund"),
+            act("click", 1),
+            done.clone(),
+        ];
+        let (model, questions) = ollama(answers);
+        let here = project(&model, &test);
+        let settings = here.path().join(".argus/config.yaml");
+        let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        config["browser"] = browser.clone();
+        fs::write(settings, config.to_string()).unwrap();
+        let (exit_code, text) = run(here.path(), &["run"]);
+        assert_eq!(exit_code, code, "{text}");
+        let hint = text.contains("the model wanted to do something that this test doesn't allow");
+        assert_eq!(hint, !may_ask, "{text}");
+        let questions: Vec<String> = questions.try_iter().collect();
+        assert!(
+            questions[0].contains("[1] button \"Sign in\""),
+            "{}",
+            questions[0]
+        );
+        assert!(questions[0].contains("This test may only open pages of: http://127.0.0.1:"));
+        let note = questions[5].contains("This page is somewhere else.");
+        assert_eq!(note, !may_ask, "{}", questions[5]);
+        let refused = questions[6].contains("type FAILED: action blocked: http://127.0.0.1:");
+        assert_eq!(refused, !may_ask, "{}", questions[6]);
+        assert_eq!(questions[6].contains("\"Ask us\" (filled)"), may_ask);
+        // A page that isn't allowed doesn't even notice that somebody wanted to click.
+        assert_eq!(
+            questions[7].contains("Scrolled"),
+            may_ask,
+            "{}",
+            questions[7]
+        );
+    }
+}
+
+/// A page can show one of somebody else inside of it. The limits hold there too (UNT-02).
+#[test]
+fn a_frame_of_somebody_else_is_out_of_bounds() {
+    let Some(browser) = browser() else { return };
+    let other = site("<button onclick='parent.postMessage(1, \"*\")'>Pay</button>".to_owned());
+    let shop = site(format!(
+        "<title>Shop</title><iframe style='border:0;display:block' src='{other}/pay'></iframe>\
+         <script>onmessage = () => document.title = 'Paid'</script>"
+    ));
+    let pay = json!({"action": "click", "x": 20, "y": 20});
+    let done = json!({"action": "done", "success": true, "note": "done"});
+    for (may_pay, code) in [(true, 0), (false, 2)] {
+        let allowed = if may_pay { vec![other.clone()] } else { vec![] };
+        let test = json!({
+            "target": {"adapter": "browser", "launch": shop},
+            "allow": {"origins": allowed},
+            "steps": [
+                "Pay",
+                {"assert": {"page_title_contains": if may_pay { "Paid" } else { "Shop" }}},
+            ],
+        });
+        // The frame may need a moment to be there, and then another one for its button.
+        let wait = json!({"action": "wait", "seconds": 1});
+        let (pay, done) = (pay.clone(), done.clone());
+        let (model, _) = ollama(vec![wait.clone(), pay.clone(), wait, pay, done]);
+        let here = project(&model, &test);
+        let settings = here.path().join(".argus/config.yaml");
+        let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        config["browser"] = browser.clone();
+        fs::write(settings, config.to_string()).unwrap();
+        let (exit_code, text) = run(here.path(), &["run"]);
+        assert_eq!(exit_code, code, "{text}");
+        let hint = text.contains("the model wanted to do something that this test doesn't allow");
+        assert_eq!(hint, !may_pay, "{text}");
+    }
+}
+
 #[test]
 fn a_model_that_is_away_is_no_failure_of_the_test() {
     let test = json!({
@@ -236,12 +399,20 @@ fn what_this_preview_cannot_do_is_refused() {
         assert_eq!(output.status.code(), Some(2));
         assert!(text.contains(answer), "{text}");
     }
-    let mut browser = test.clone();
-    browser["target"] = json!({"adapter": "browser", "launch": "http://127.0.0.1:9"});
-    let page = project(NOBODY, &browser);
-    let (code, text) = run(page.path(), &["run"]);
-    assert!(code == 2 && text.contains("not 'browser'"), "{text}");
-    for project in [here, page] {
+    let mut desktop = test.clone();
+    desktop["target"] = json!({"adapter": "desktop", "launch": "calc"});
+    let window = project(NOBODY, &desktop);
+    let (code, text) = run(window.path(), &["run"]);
+    assert!(code == 2 && text.contains("not 'desktop'"), "{text}");
+    // Evidence can't say yet that a browser ran like this (specification C-03).
+    let mut website = test.clone();
+    website["target"] = json!({"adapter": "browser", "launch": NOBODY});
+    let website = project(NOBODY, &website);
+    let settings = json!({"browser": {"sandbox": false}}).to_string();
+    fs::write(website.path().join(".argus/config.yaml"), settings).unwrap();
+    let (code, text) = run(website.path(), &["run"]);
+    assert!(code == 2 && text.contains("without its sandbox"), "{text}");
+    for project in [here, window, website] {
         assert!(!project.path().join(".argus/runs").exists());
     }
 }

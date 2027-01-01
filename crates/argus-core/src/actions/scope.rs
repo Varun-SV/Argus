@@ -175,8 +175,7 @@ impl Scope {
         ))
     }
 
-    /// Whether a page may be open. Following a link can lead anywhere, so this is asked
-    /// after an action too.
+    /// Whether the test may open a page, and do something there.
     ///
     /// # Errors
     /// The page is somewhere else.
@@ -191,6 +190,23 @@ impl Scope {
             "{place} is outside of what this test may open ({})",
             list(&self.origins)
         )))
+    }
+
+    /// Whether the test may do this with the page that is open now. Wherever a link has led,
+    /// the page can be looked at, and the test can leave it. For a page that another one made,
+    /// such as one at `about:blank`, this is the address of the other one.
+    ///
+    /// # Errors
+    /// The page is somewhere else, and the action would change something there.
+    pub fn check_on_page(&self, action: &Action, address: &str) -> Result<(), ActionError> {
+        match action.kind() {
+            Kind::Click(..)
+            | Kind::Type { .. }
+            | Kind::Key(_)
+            | Kind::Scroll { .. }
+            | Kind::Menu(_) => self.check_address(address),
+            _ => Ok(()),
+        }
     }
 
     /// Whether the test may do this.

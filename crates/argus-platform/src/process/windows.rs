@@ -1,11 +1,14 @@
-use std::io;
+use std::ffi::OsString;
+use std::io::{self, PipeReader, PipeWriter};
 use std::mem::size_of;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::os::windows::process::CommandExt as _;
 use std::process::{Child, Command};
 use std::ptr::{from_ref, null};
 
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+};
 use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
@@ -42,6 +45,38 @@ pub(super) fn start(command: &mut Command, console: Console) -> io::Result<(Chil
         return Err(error);
     }
     Ok((child, group))
+}
+
+/// The pipes over which a program is controlled. It inherits their handles.
+#[derive(Debug)]
+pub(super) struct ControlPipes {
+    input: PipeReader,
+    output: PipeWriter,
+}
+
+impl ControlPipes {
+    pub(super) fn new(input: PipeReader, output: PipeWriter) -> io::Result<Self> {
+        for handle in [input.as_raw_handle(), output.as_raw_handle()] {
+            // SAFETY: the handle is open.
+            #[allow(unsafe_code)]
+            done(unsafe {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
+            })?;
+        }
+        Ok(Self { input, output })
+    }
+
+    /// The pipes have to live until the program runs, and no longer.
+    pub(super) fn give_to(
+        &self,
+        command: &mut Command,
+        argument: impl FnOnce(usize, usize) -> OsString,
+    ) {
+        command.arg(argument(
+            self.input.as_raw_handle().addr(),
+            self.output.as_raw_handle().addr(),
+        ));
+    }
 }
 
 /// Windows keeps the number of a process for it while the child here exists.

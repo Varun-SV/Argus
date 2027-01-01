@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use argus_adapters::Adapter;
+use argus_adapters::browser::Browser;
 use argus_adapters::cli::CommandLine;
 use argus_core::actions::{Commands, Scope};
-use argus_core::config::{Config, process_environment};
+use argus_core::config::{BrowserConfig, Config, process_environment};
 use argus_core::spec::{TestSpec, discover};
 use argus_core::stop::Stop;
 use argus_core::tokens::{Budget, Tracker};
@@ -171,14 +173,21 @@ impl Runner<'_> {
         if self.stop.is_stopped() {
             return 2;
         }
-        let mut adapter = match test.adapter.trim().to_lowercase().as_str() {
-            "cli" => CommandLine::default(),
-            other => {
-                let _ = failed(format!(
-                    "{name}: this preview can only test programs of the command line so far \
-                     (adapter: cli), not '{}'. `argus run` of the argus-app-testing package can.",
+        let adapter: Result<Box<dyn Adapter>, String> =
+            match test.adapter.trim().to_lowercase().as_str() {
+                "cli" => Ok(Box::new(CommandLine::default())),
+                "browser" => browser(&self.config.browser).map(|browser| Box::new(browser) as _),
+                other => Err(format!(
+                    "this preview can only test websites and programs of the command line so far \
+                     (adapter: browser or cli), not '{}'. `argus run` of the argus-app-testing \
+                     package can.",
                     shown(other)
-                ));
+                )),
+            };
+        let mut adapter = match adapter {
+            Ok(adapter) => adapter,
+            Err(why) => {
+                let _ = failed(format!("{name}: {why}"));
                 return 2;
             }
         };
@@ -198,7 +207,7 @@ impl Runner<'_> {
         let result = Run {
             test,
             project_dir: &self.config.project_dir,
-            adapter: &mut adapter,
+            adapter: adapter.as_mut(),
             environment: Environment {
                 kind: "local".to_owned(),
                 isolated: false,
@@ -223,6 +232,23 @@ impl Runner<'_> {
         print_summary(&result);
         result.exit_code()
     }
+}
+
+/// The browser that the settings ask for.
+fn browser(settings: &BrowserConfig) -> Result<Browser, String> {
+    if !settings.sandbox {
+        // A run without it has to be on record, and evidence has no place for that yet.
+        return Err(
+            "this preview can't run a browser without its sandbox yet. Take `sandbox: false` \
+             out of the `browser` settings, and run Argus as an ordinary user."
+                .to_owned(),
+        );
+    }
+    let browser = Browser::default();
+    Ok(match &settings.path {
+        Some(path) => browser.with_program(path),
+        None => browser,
+    })
 }
 
 fn warn(message: &str) {
@@ -285,8 +311,9 @@ fn print_summary(result: &RunResult) {
     if result.out_of_scope {
         warn(
             "the model wanted to do something that this test doesn't allow. If it should be \
-             able to, add it to the test file, as in `allow: {commands: [\"npm test\"]}`. \
-             `--allow-any-command` allows every command for one run.",
+             able to, add it to the test file, as in `allow: {commands: [\"npm test\"], \
+             origins: [\"https://example.com\"]}`. `--allow-any-command` allows every command \
+             for one run.",
         );
     }
 }

@@ -329,9 +329,36 @@ fn refusals_name_the_setting() {
             "execution: {capsule: {allowed_execution_modes: [[isolated]]}}",
             "execution.capsule.allowed_execution_modes must list supported modes",
         ),
+        (
+            "browser: chrome",
+            "browser must be a mapping, for example browser: {path: ...}",
+        ),
+        (
+            "browser: {path: 1}",
+            "browser.path must be the path of a browser",
+        ),
+        (
+            "browser: {sandbox: \"no\"}",
+            "browser.sandbox must be true or false",
+        ),
     ] {
         assert_eq!(settings(text).unwrap_err().to_string(), message, "{text}");
     }
+}
+
+/// Without settings, an installed browser is used, and it walls its pages off.
+#[test]
+fn a_browser_can_be_set() {
+    for text in ["{}", "browser:", "browser: {path: null, headless: no}"] {
+        let browser = settings(text).unwrap().browser;
+        assert_eq!((browser.path, browser.sandbox), (None, true), "{text}");
+    }
+    let config = settings("browser: {path: tools/my chrome, sandbox: false}").unwrap();
+    let path = config.project_dir.join("tools/my chrome");
+    assert_eq!(
+        (config.browser.path, config.browser.sandbox),
+        (Some(path), false)
+    );
 }
 
 #[test]

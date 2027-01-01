@@ -287,7 +287,7 @@ impl Actor<'_> {
                     .unwrap_or_else(|| "target process exited".to_owned()),
             );
         }
-        let abilities = self.abilities(adapter);
+        let abilities = self.abilities(adapter, seen.address.as_deref());
         let user = prompt::question(goal, history, &seen, &abilities);
         let pictures: Vec<Vec<u8>> = seen.picture.into_iter().filter(|_| self.sees).collect();
         let question = Question {
@@ -331,8 +331,9 @@ impl Actor<'_> {
         }
     }
 
-    /// What can be done, with the limits of the test.
-    fn abilities(&self, adapter: &mut dyn Adapter) -> Abilities {
+    /// What can be done, with the limits of the test. The address is that of the page that is
+    /// open.
+    fn abilities(&self, adapter: &mut dyn Adapter, address: Option<&str>) -> Abilities {
         let mut abilities = adapter.abilities();
         let limits = abilities
             .actions
@@ -344,6 +345,10 @@ impl Actor<'_> {
             });
         let limits: Vec<String> = limits.collect();
         abilities.notes.extend(limits);
+        if address.is_some_and(|address| self.scope.check_address(address).is_err()) {
+            let note = "This page is somewhere else. Only look at it, or leave it with navigate.";
+            abilities.notes.push(note.to_owned());
+        }
         abilities
     }
 
@@ -356,13 +361,31 @@ impl Actor<'_> {
         watch: &mut Watch<'_>,
     ) -> Result<Result<String, AdapterError>, Trouble> {
         let proposed = watch.recorder.proposed(answer)?;
+        let mut blocked = |error| {
+            watch.is_out_of_scope |= matches!(error, ActionError::OutOfScope(_));
+            AdapterError::Refused(format!("action blocked: {error}"))
+        };
         let allowed = Action::from_model(answer)
             .and_then(|action| self.scope.check(&action).map(|()| action))
-            .map_err(|error| {
-                watch.is_out_of_scope |= matches!(error, ActionError::OutOfScope(_));
-                AdapterError::Refused(format!("action blocked: {error}"))
+            .map_err(&mut blocked)
+            .and_then(|action| adapter.check(&action).map(|()| action))
+            .and_then(|action| {
+                // A link may have led anywhere since the last look.
+                if let Some(address) = adapter.address()? {
+                    let checked = self.scope.check_on_page(&action, &address);
+                    checked.map_err(&mut blocked)?;
+                }
+                Ok(action)
             })
-            .and_then(|action| adapter.check(&action).map(|()| action));
+            // To find out, the browser scrolls. A page that isn't allowed would notice.
+            .and_then(|action| adapter.reach(&action).map(|()| action))
+            .and_then(|action| {
+                for address in adapter.frames(&action)? {
+                    let checked = self.scope.check_on_page(&action, &address);
+                    checked.map_err(&mut blocked)?;
+                }
+                Ok(action)
+            });
         let action = match allowed {
             Ok(action) => action,
             Err(error) => {

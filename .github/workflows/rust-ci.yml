@@ -120,6 +120,7 @@ jobs:
           python scripts/golden/export_actions.py --check
           python scripts/golden/export_commands.py --check
           python scripts/golden/export_runs.py --check
+          python scripts/golden/export_pages.py --check
           python scripts/golden/export_config.py --check
           python scripts/golden/export_state.py --check
           python scripts/golden/export_ates.py --check
@@ -186,6 +187,9 @@ jobs:
         run: cargo build --workspace --all-targets --locked
       - name: Test workspace
         run: cargo test --workspace --locked
+        env:
+          # With this, tests fail where no browser is found. GitHub has none for Linux ARM64.
+          ARGUS_TEST_BROWSER: ${{ matrix.runner != 'ubuntu-24.04-arm' && 'installed' || '' }}
       # Each version reads what the other one saved. On Windows that also checks the calls
       # that protect a value for the signed-in user.
       - name: Secret store shared with the Python version

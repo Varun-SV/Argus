@@ -121,6 +121,15 @@ pub struct Limits {
     pub max_tokens: Option<i64>,
 }
 
+/// The browser for websites. Only the Rust version reads these settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserConfig {
+    /// The program, where it isn't one that is installed.
+    pub path: Option<PathBuf>,
+    /// Whether the browser walls its pages off from the computer.
+    pub sandbox: bool,
+}
+
 /// The settings of a project.
 #[derive(Clone, PartialEq)]
 pub struct Config {
@@ -138,6 +147,8 @@ pub struct Config {
     pub max_tokens: Option<i64>,
     /// What an unproven step means. `None` if the project has not chosen.
     pub verdict_policy: Option<Policy>,
+    /// The browser for websites.
+    pub browser: BrowserConfig,
     /// The file as it is, with settings that Argus does not know. It can hold a key.
     pub raw: Mapping,
 }
@@ -152,6 +163,7 @@ impl fmt::Debug for Config {
             .field("time_minutes", &self.time_minutes)
             .field("max_tokens", &self.max_tokens)
             .field("verdict_policy", &self.verdict_policy)
+            .field("browser", &self.browser)
             .finish_non_exhaustive()
     }
 }
@@ -210,6 +222,7 @@ impl Config {
         let provider = provider(&root, &project_dir, session_provider, env)?;
         let budgets = root.section("budgets")?;
         let verdict_policy = verdict_policy(&root)?;
+        let browser = browser(&root, &project_dir)?;
         let knowledge = knowledge(&root.section("knowledge")?);
         let execution = root.section("execution")?;
         let execution = ExecutionConfig {
@@ -233,6 +246,7 @@ impl Config {
             time_minutes,
             max_tokens,
             verdict_policy,
+            browser,
             raw,
         })
     }
@@ -372,6 +386,33 @@ fn default_model(provider: &str) -> &'static str {
         "gemini" => "gemini-2.0-flash",
         _ => "gemma3:4b",
     }
+}
+
+fn browser(root: &Section<'_>, project_dir: &Path) -> Result<BrowserConfig, ConfigError> {
+    let invalid = |message: &str| Err(ConfigError::invalid(message.to_owned()));
+    let mut browser = BrowserConfig {
+        path: None,
+        sandbox: true,
+    };
+    let settings = match root.get("browser") {
+        None | Some(Value::Null) => return Ok(browser),
+        Some(Value::Map(settings)) => settings,
+        Some(_) => return invalid("browser must be a mapping, for example browser: {path: ...}"),
+    };
+    for (name, value) in settings.iter() {
+        match (name.as_str(), value) {
+            (Some("path"), Value::Str(path)) if !path.is_empty() => {
+                browser.path = Some(project_dir.join(&**path));
+            }
+            (Some("path"), Value::Null) => {}
+            (Some("path"), _) => return invalid("browser.path must be the path of a browser"),
+            (Some("sandbox"), Value::Bool(sandbox)) => browser.sandbox = *sandbox,
+            (Some("sandbox"), _) => return invalid("browser.sandbox must be true or false"),
+            // Older versions read no settings here, so a file may have any.
+            _ => {}
+        }
+    }
+    Ok(browser)
 }
 
 fn verdict_policy(root: &Section<'_>) -> Result<Option<Policy>, ConfigError> {

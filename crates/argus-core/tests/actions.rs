@@ -110,6 +110,11 @@ fn a_web_test_stays_on_its_site() {
         "/start",
     ] {
         assert!(!opens(&scope, url), "{url}");
+        // A link may have led there. Then a test can look and go back, and do nothing else.
+        let click = action(json!({"action": "click", "x": 1, "y": 1}));
+        assert!(scope.check_on_page(&click, url).is_err(), "{url}");
+        let back = action(json!({"action": "navigate", "url": "https://shop.example.test/"}));
+        assert!(scope.check_on_page(&back, url).is_ok(), "{url}");
     }
     // The message names the place and keeps the rest of the address to itself.
     let open = json!({"action": "navigate", "url": "https://a.test/private?word=1"});

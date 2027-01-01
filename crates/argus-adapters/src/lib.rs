@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod abilities;
+pub mod browser;
 pub mod cli;
 mod observation;
 
@@ -59,6 +60,14 @@ pub trait Adapter: fmt::Debug + Send {
     /// It can't be seen.
     fn observe(&mut self, with_picture: bool) -> Result<Observation, AdapterError>;
 
+    /// The address of the page that is open now. `None` if the application has no pages.
+    ///
+    /// # Errors
+    /// Nobody can tell.
+    fn address(&mut self) -> Result<Option<String>, AdapterError> {
+        Ok(None)
+    }
+
     /// What can be done with it now.
     fn abilities(&mut self) -> Abilities;
 
@@ -68,6 +77,24 @@ pub trait Adapter: fmt::Debug + Send {
     /// It can't. The error is [`AdapterError::Refused`].
     fn check(&mut self, action: &Action) -> Result<(), AdapterError> {
         self.abilities().allow(self.name(), action)
+    }
+
+    /// Whether the action can reach what it names, as the application is now. If it can't, the
+    /// one who asked for it has to look again. That is no fault of the application.
+    ///
+    /// # Errors
+    /// It can't. Nothing was changed.
+    fn reach(&mut self, _: &Action) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    /// The addresses of the frames in the page, if this action gets to one of them. A frame
+    /// shows a page of its own, and that can be anybody's. Call it after [`reach`](Self::reach).
+    ///
+    /// # Errors
+    /// Nobody can tell.
+    fn frames(&mut self, _: &Action) -> Result<Vec<String>, AdapterError> {
+        Ok(Vec::new())
     }
 
     /// Carry out an action. The answer is a short note for the model on what happened.
