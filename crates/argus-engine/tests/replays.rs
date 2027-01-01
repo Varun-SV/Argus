@@ -334,15 +334,26 @@ impl Project {
     }
 
     fn run(&mut self, test: &str, shop: &mut Shop, model: &Script, replay: Replay) -> RunResult {
+        shop.done.clear();
+        let clock = shop.clock.clone();
+        self.run_with(test, shop, &clock, model, replay)
+    }
+
+    fn run_with(
+        &mut self,
+        test: &str,
+        adapter: &mut dyn Adapter,
+        clock: &Time,
+        model: &Script,
+        replay: Replay,
+    ) -> RunResult {
         let path = self.folder.path().join(".argus/shop.test.yaml");
         let test = TestSpec::parse(test, Some(&path)).unwrap();
-        shop.done.clear();
         self.warnings.clear();
-        let clock = shop.clock.clone();
         let result = Run {
             test: &test,
             project_dir: self.folder.path(),
-            adapter: shop,
+            adapter,
             environment: here(),
             model,
             scope: &Scope::of_test(&test),
@@ -350,7 +361,7 @@ impl Project {
             replay,
             stop: &Stop::default(),
             limit: &TimeLimit(self.until, clock.clone()),
-            clock: &clock,
+            clock,
             signer: None,
             follower: None,
             on_step: &mut |_| {},
@@ -729,4 +740,79 @@ fn what_was_true_before_is_marked() {
         assert_eq!(result.document()["steps"][2]["already_true"], true);
         assert!(result.document()["steps"][0].get("already_true").is_none());
     }
+}
+
+/// A program that says where it is, and puts something there.
+#[derive(Debug)]
+struct Terminal {
+    place: &'static str,
+    done: usize,
+}
+
+impl Adapter for Terminal {
+    fn name(&self) -> &'static str {
+        "cli"
+    }
+
+    fn launch(&mut self, _: &str, _: &Stop) -> Result<(), AdapterError> {
+        self.done = 0;
+        Ok(())
+    }
+
+    fn observe(&mut self, _: bool) -> Result<Observation, AdapterError> {
+        let mut seen = Observation::new("deploy");
+        seen.stdout = Some(match self.done {
+            0 => format!("The place is {}", self.place),
+            _ => "It is there".to_owned(),
+        });
+        seen.exit_code = Some(0);
+        Ok(seen)
+    }
+
+    fn abilities(&mut self) -> Abilities {
+        Abilities {
+            actions: vec![Ability::Run, Ability::Done],
+            notes: Vec::new(),
+        }
+    }
+
+    fn act(&mut self, _: &Action, _: &Stop) -> Result<String, AdapterError> {
+        self.done += 1;
+        Ok("ran deploy".to_owned())
+    }
+
+    fn close(&mut self) -> Result<(), AdapterError> {
+        Ok(())
+    }
+}
+
+/// On the command line nothing but the output says where a command would go.
+#[test]
+fn a_command_is_only_for_what_the_program_said() {
+    const TEST: &str = "\
+target: {adapter: cli, launch: deploy}
+steps:
+  - Put it there
+  - assert: {stdout_contains: It is there}
+";
+    let clock = Time::default();
+    let mut terminal = Terminal {
+        place: "staging",
+        done: 0,
+    };
+    let mut project = Project::new();
+    let command = json!({"action": "run", "command": "deploy"});
+    let model = Script::of(&[command, done()]);
+    let result = project.run_with(TEST, &mut terminal, &clock, &model, Replay::Auto);
+    assert_eq!(result.status.name(), "pass", "{:?}", result.steps);
+    let result = project.run_with(TEST, &mut terminal, &clock, &Script::away(), Replay::Only);
+    assert_eq!(
+        of(&result),
+        ("pass", Some("replayed")),
+        "{:?}",
+        result.steps
+    );
+    terminal.place = "production";
+    let result = project.run_with(TEST, &mut terminal, &clock, &Script::away(), Replay::Only);
+    assert_eq!((of(&result), terminal.done), (("error", None), 0));
 }

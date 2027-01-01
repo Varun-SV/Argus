@@ -85,6 +85,11 @@ impl Target {
             return Err(format!("the {} that it uses has no name", target.kind));
         }
         let namesakes = target.namesakes(seen);
+        if seen.is_cut {
+            return Err(format!(
+                "there is too much to tell whether {target} is the only one"
+            ));
+        }
         if namesakes.len() > 1 {
             target.near = near(element).map(str::to_owned);
             let same = namesakes
@@ -105,6 +110,12 @@ impl Target {
     /// # Errors
     /// There is none, or nobody can tell which one it is.
     pub(crate) fn find<'a>(&self, seen: &'a Observation) -> Result<&'a Element, String> {
+        // Another one could be in the part that nobody has read.
+        if seen.is_cut {
+            return Err(format!(
+                "there is too much to tell whether {self} is the only one"
+            ));
+        }
         let mut found = self.namesakes(seen);
         if self.near.is_some() {
             found.retain(|element| near(element) == self.near.as_deref());
@@ -156,6 +167,8 @@ pub(crate) struct Taken {
     problem: Option<String>,
     /// Where a text goes that is typed without an element.
     keyboard: Keyboard,
+    /// The page where somebody could tell.
+    page: Option<String>,
     /// All that the test itself says.
     given: String,
 }
@@ -239,12 +252,16 @@ impl Taken {
                 Some(element) if element.value.is_some() => Keyboard::Plain,
                 _ => Keyboard::Unknown,
             };
+            self.page.clone_from(&seen.address);
         } else if seen.address.is_none() {
             self.keyboard = if asks_for_secret(seen) {
                 Keyboard::Secret
             } else {
                 Keyboard::Plain
             };
+        } else if self.keyboard == Keyboard::Plain && self.page != seen.address {
+            // Another page can have given it to a field for a password.
+            self.keyboard = Keyboard::Unknown;
         }
         let mut secrets = Vec::new();
         let writes = match action.kind() {
@@ -274,6 +291,15 @@ impl Taken {
                 }
             }
             _ => {}
+        }
+        let can_lead_on = match action.kind() {
+            Kind::Navigate(_) | Kind::Menu(_) => true,
+            // A new line can send a form.
+            Kind::Type { text, .. } => text.contains(['\n', '\r']),
+            _ => false,
+        };
+        if can_lead_on {
+            self.keyboard = Keyboard::Unknown;
         }
         Ok(Recorded {
             what,
@@ -389,6 +415,13 @@ mod tests {
         assert!(only.find(&same).unwrap_err().starts_with("there are 2 of"));
         assert!(only.find(&list).is_err());
         assert!(Target::of(0, &page(vec![element(0, " ", None)])).is_err());
+
+        // There is more, and nobody has read it.
+        let mut part = milk.clone();
+        part.is_cut = true;
+        for problem in [Target::of(0, &part).err(), only.find(&part).err()] {
+            assert!(problem.unwrap().starts_with("there is too much"));
+        }
     }
 
     #[test]
@@ -503,9 +536,20 @@ mod tests {
         assert_eq!(done(&[click(0), typed.clone()]), Ok(Vec::new()));
         assert_eq!(done(&[click(1), typed.clone()]), Ok(vec!["abc".to_owned()]));
         assert!(done(&[user.clone(), tab.clone()]).is_ok());
-        for last in [typed, letter] {
+        let away = json!({"action": "navigate", "url": "https://a.test/"});
+        let sent = json!({"action": "type", "element_id": 0, "text": "maria\n"});
+        for last in [&typed, &letter] {
             assert!(done(&[user.clone(), tab.clone(), last.clone()]).is_err());
-            assert!(done(&[last]).is_err());
+            assert!(done(&[user.clone(), away.clone(), last.clone()]).is_err());
+            assert!(done(&[sent.clone(), last.clone()]).is_err());
+            assert!(done(std::slice::from_ref(last)).is_err());
         }
+        // The page has led somewhere else by itself.
+        let mut elsewhere = seen.clone();
+        elsewhere.address = Some("https://a.test/password".to_owned());
+        let mut taken = Taken::new(String::new());
+        taken.add(&user, &seen);
+        taken.add(&typed, &elsewhere);
+        assert!(taken.actions().is_err());
     }
 }

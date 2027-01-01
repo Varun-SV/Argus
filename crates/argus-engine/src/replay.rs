@@ -105,12 +105,14 @@ fn can_work(answer: &Value, adapter: &mut dyn Adapter) -> Result<(), String> {
 impl Recorded {
     /// Whether only the looks of the application say that this is the right moment.
     fn needs_looks(&self, had_element: bool) -> bool {
+        if self.from.page.is_none() {
+            return true;
+        }
         let writes = matches!(
             self.what.get("action").and_then(Value::as_str),
             Some("type" | "key")
         );
-        let has_pages = self.from.page.is_some();
-        writes && self.on.is_none() && !(has_pages && had_element)
+        writes && self.on.is_none() && !had_element
     }
 
     /// The action for the application as it is now.
