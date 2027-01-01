@@ -13,6 +13,7 @@ use argus_core::tokens::Usage;
 use argus_core::verdicts::{self, Counts, Policy};
 
 use crate::clock::Clock;
+use crate::follow::{Begun, Ended, Follower};
 use crate::model::Model;
 use crate::result::{RunResult, Status, StepResult};
 use crate::step::{self, Actor, Limit, Trouble, Watch};
@@ -50,6 +51,8 @@ pub struct Run<'a> {
     pub limit: &'a dyn Limit,
     /// The time.
     pub clock: &'a dyn Clock,
+    /// Follows the run from elsewhere.
+    pub follower: Option<&'a mut dyn Follower>,
     /// Hears of every line that has ended.
     pub on_step: &'a mut dyn FnMut(&StepResult),
     /// Hears of everything else that somebody should know.
@@ -76,9 +79,14 @@ struct Course {
     unproven: Option<String>,
 }
 
+/// Where the evidence of a run is.
+pub(crate) fn folder_of(project_dir: &Path, run: &RunId) -> PathBuf {
+    project_dir.join(".argus/runs").join(run.folder_name())
+}
+
 /// Write the reports of a run that has ended. The answer is their folder.
 pub(crate) fn reports_of(project_dir: &Path, run: &RunId) -> Result<PathBuf, String> {
-    let folder = project_dir.join(".argus/runs").join(run.folder_name());
+    let folder = folder_of(project_dir, run);
     argus_ates::complete(&folder).map_err(|error| format!("the reports can't be written: {error}"))
 }
 
@@ -153,6 +161,19 @@ impl Run<'_> {
             }
         };
         result.run = Some(recorder.run().clone());
+        let mut follower = self.follower.take();
+        if let Some(follower) = &mut follower {
+            let run = recorder.run();
+            follower.begins(&Begun {
+                run,
+                folder: &folder_of(self.project_dir, run),
+                kind: "scripted",
+                name: &self.test.file_name(),
+                adapter: self.adapter.name(),
+                target: &self.test.launch,
+                steps: self.test.steps.iter().map(ToString::to_string).collect(),
+            });
+        }
         let mut watch = Watch {
             clock: self.clock,
             stop: self.stop,
@@ -161,9 +182,11 @@ impl Run<'_> {
             is_uncertain: false,
             is_out_of_scope: false,
             has_refused: false,
+            follower,
         };
         let reason = self.go(result, &mut watch);
         result.out_of_scope = watch.is_out_of_scope;
+        let follower = watch.follower.take();
         match watch.recorder.finish(reason, result.status.name()) {
             Ok(sealed) => {
                 let is_error = sealed.outcome.status == RunStatus::Error;
@@ -182,6 +205,13 @@ impl Run<'_> {
                 result.status = Status::Error;
                 result.add_error(&format!("the evidence can't be sealed: {error}"));
             }
+        }
+        if let Some(follower) = follower {
+            follower.ends(&Ended {
+                status: result.status.name(),
+                error: result.error.as_deref(),
+                steps: &result.steps,
+            });
         }
     }
 

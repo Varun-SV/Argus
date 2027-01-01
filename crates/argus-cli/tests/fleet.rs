@@ -5,6 +5,7 @@
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 fn fleet(root: &Path, arguments: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_argus-next"));
@@ -94,6 +95,41 @@ fn a_pc_joins_and_leaves() {
     let joined = join.wait_with_output().unwrap();
     assert!(joined.status.success(), "{}", text(&joined));
     assert!(text(&joined).contains("lab-1 now reports to"));
+    assert!(
+        text(&joined).contains("no texts or pictures"),
+        "{}",
+        text(&joined)
+    );
+    let more = done(&mut fleet(&lab, &["share", "details"]), 0);
+    assert!(more.contains("live pictures"), "{more}");
+    let more = done(&mut fleet(&lab, &["share"]), 0);
+    assert!(more.contains("what the steps and errors say too"), "{more}");
+
+    // A test of this version is reported from any folder.
+    let options = ["connect"];
+    let reports = Running(fleet(&lab, &options).stdout(Stdio::null()).spawn().unwrap());
+    let other = folder.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    // JSON is YAML too.
+    let test = serde_json::json!({
+        "target": {"adapter": "cli", "launch": format!("\"{}\" --version", env!("CARGO_BIN_EXE_argus-next"))},
+        "steps": [{"assert": {"exit_code_is": 0}}],
+    });
+    std::fs::write(other.join("one.test.yaml"), test.to_string()).unwrap();
+    let mut run = Command::new(env!("CARGO_BIN_EXE_argus-next"));
+    run.args(["run", "one.test.yaml"]);
+    run.current_dir(&other).env("ARGUS_FLEET_DIR", &lab);
+    done(&mut run, 0);
+    let began = Instant::now();
+    loop {
+        let status = done(&mut fleet(&desk, &["status"]), 0);
+        if status.contains("one.test.yaml") && status.contains("passed") {
+            break;
+        }
+        assert!(began.elapsed() < Duration::from_secs(30), "{status}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    drop(reports);
     let list = done(&mut fleet(&lab, &["projects"]), 0);
     assert!(list.trim().ends_with("project"), "{list}");
     let gone = done(&mut fleet(&lab, &["projects", project, "--remove"]), 0);

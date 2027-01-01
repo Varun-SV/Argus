@@ -8,6 +8,7 @@ use argus_core::stop::Stop;
 use argus_core::tokens::{Budget, Tracker};
 use argus_engine::{BudgetLimit, Exploration, LiveModel, RealClock, Roam, explored};
 
+use crate::follow::Followed;
 use crate::output::{FAILED, PATH, QUIET, STRONG, WARNING, failed, project_config, styled};
 use crate::run::{adapter, print_report, runs_here, shown, stop_on_interrupt, this_computer, warn};
 
@@ -114,6 +115,7 @@ pub(crate) fn run(options: &Options) -> ExitCode {
         } else {
             Vec::new()
         },
+        follower: Some(&mut Followed::new()),
         on_event: &mut |line| anstream::println!("  {}", styled(QUIET, shown(line))),
     }
     .start();

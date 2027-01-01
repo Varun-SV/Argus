@@ -11,6 +11,7 @@
 
 mod checks;
 mod clock;
+mod follow;
 mod model;
 mod prompt;
 mod reply;
@@ -21,6 +22,7 @@ mod run;
 mod step;
 
 pub use clock::{Clock, RealClock};
+pub use follow::{Begun, Ended, Follower};
 pub use model::{LiveModel, Model};
 pub use result::{RunResult, Status, StepResult};
 pub use roam::{Ending, Exploration, Finding, Roam, Tried, explored};

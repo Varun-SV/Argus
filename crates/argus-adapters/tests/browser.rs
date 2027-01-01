@@ -118,6 +118,7 @@ fn open(address: &str) -> Option<Browser> {
 fn act(browser: &mut Browser, action: &Value) -> Result<String, String> {
     let action = Action::from_model(action).unwrap();
     let done = browser.check(&action);
+    let done = done.and_then(|()| browser.reach(&action));
     let done = done.and_then(|()| browser.act(&action, &Stop::default()));
     done.map_err(|error| error.to_string())
 }
@@ -177,6 +178,9 @@ fn a_text_goes_into_the_field_that_was_seen() {
     let seen = browser.observe(true).unwrap();
     assert_eq!(seen.title, "hello");
     assert!(seen.picture.unwrap().starts_with(b"\x89PNG"));
+    // People elsewhere get a small one.
+    let live = browser.live_picture().unwrap();
+    assert!(live.starts_with(b"\xff\xd8\xff") && live.len() < 512 * 1024);
     assert!(
         seen.elements[1]
             .to_string()
@@ -184,6 +188,7 @@ fn a_text_goes_into_the_field_that_was_seen() {
     );
     browser.close().unwrap();
     browser.close().unwrap();
+    assert!(browser.live_picture().is_none());
 }
 
 /// An action never reaches another element than the one that was seen (ACT-02).
@@ -248,7 +253,7 @@ fn what_cannot_take_a_text_is_left_alone() {
     ] {
         let action = json!({"action": "type", "element_id": id(&seen, element), "text": "zz"});
         let action = Action::from_model(&action).unwrap();
-        let Err(AdapterError::Refused(problem)) = browser.check(&action) else {
+        let Err(AdapterError::Refused(problem)) = browser.reach(&action) else {
             panic!("{element}");
         };
         assert!(problem.contains(answer), "{problem}");

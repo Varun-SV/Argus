@@ -16,6 +16,7 @@ use argus_providers::Question;
 use serde_json::Value;
 
 use crate::clock::Clock;
+use crate::follow::Follower;
 use crate::model::{Model, STOPPED};
 use crate::result::{Status, StepResult};
 use crate::{checks, prompt, reply};
@@ -59,7 +60,6 @@ impl From<EvidenceError> for Trouble {
 }
 
 /// What every step needs of its run.
-#[derive(Debug)]
 pub(crate) struct Watch<'a> {
     pub(crate) clock: &'a dyn Clock,
     pub(crate) stop: &'a Stop,
@@ -71,6 +71,7 @@ pub(crate) struct Watch<'a> {
     pub(crate) is_out_of_scope: bool,
     /// The model wanted something that can't be done, or that it may not do.
     pub(crate) has_refused: bool,
+    pub(crate) follower: Option<&'a mut dyn Follower>,
 }
 
 /// Says why a run has to end, if it has to.
@@ -124,7 +125,7 @@ impl Watch<'_> {
             return Err(Trouble::Uncertain);
         }
         let seen = adapter.observe(with_picture)?;
-        self.recorder.seen(&Seen {
+        let name = self.recorder.seen(&Seen {
             alive: seen.alive,
             elements: seen.elements.len(),
             dialogs: seen.dialogs.len(),
@@ -134,6 +135,12 @@ impl Watch<'_> {
             address: seen.address.is_some(),
             picture: seen.picture.is_some(),
         })?;
+        if let Some(follower) = &mut self.follower
+            && follower.wants_picture()
+            && let Some(picture) = adapter.live_picture()
+        {
+            follower.sees(&picture, &name);
+        }
         Ok(seen)
     }
 

@@ -14,7 +14,7 @@ use argus_adapters::{Abilities, Ability, Adapter, AdapterError, Element, Element
 use argus_core::actions::{Action, Click, CommandRule, Commands, Scope};
 use argus_core::stop::Stop;
 use argus_core::tokens::Usage;
-use argus_engine::{Clock, Environment, Limit, Model};
+use argus_engine::{Begun, Clock, Ended, Environment, Finding, Follower, Limit, Model};
 use argus_providers::Question;
 use regex::{Captures, Regex};
 use serde::Deserialize;
@@ -173,6 +173,10 @@ impl Adapter for Application {
         Ok(seen)
     }
 
+    fn live_picture(&mut self) -> Option<Vec<u8>> {
+        Some(b"live".to_vec())
+    }
+
     fn abilities(&mut self) -> Abilities {
         let optional = Elements::Optional;
         let (actions, notes): (_, &[&str]) = if self.case.adapter == "cli" {
@@ -224,6 +228,42 @@ impl Adapter for Application {
 
     fn close(&mut self) -> Result<(), AdapterError> {
         Ok(())
+    }
+}
+
+/// Somebody who follows a run. The recorded results are the same with and without one.
+#[derive(Debug, Default)]
+pub(crate) struct Heard(pub(crate) Vec<String>);
+
+impl Follower for Heard {
+    fn begins(&mut self, run: &Begun<'_>) {
+        assert!(run.folder.join("evidence.jsonl").is_file());
+        let (kind, name, steps) = (run.kind, run.name, run.steps.join("; "));
+        self.0
+            .push(format!("{kind} {name} of {}: {steps}", run.target));
+    }
+
+    fn wants_picture(&mut self) -> bool {
+        // Only now and then.
+        self.0.last().is_some_and(|last| last != "a picture")
+    }
+
+    fn sees(&mut self, picture: &[u8], observation: &str) {
+        assert!(picture == b"live" && observation.starts_with("OBS-"));
+        self.0.push("a picture".to_owned());
+    }
+
+    fn finds(&mut self, name: &str, finding: &Finding) {
+        assert!(name.starts_with("FINDING-"));
+        self.0.push(format!("found: {}", finding.title));
+    }
+
+    fn ends(&mut self, run: &Ended<'_>) {
+        let steps = run.steps.iter().map(|step| step.status.name());
+        let steps: Vec<_> = steps.collect();
+        let error = run.error.unwrap_or("-");
+        self.0
+            .push(format!("{} ({error}) {}", run.status, steps.join(", ")));
     }
 }
 

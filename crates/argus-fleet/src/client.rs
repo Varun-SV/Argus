@@ -12,7 +12,8 @@ use serde_json::Value;
 
 use crate::certificate;
 use crate::error::{FleetError, Trouble};
-use crate::gateway::{CALLS, LONGEST};
+use crate::feed::Taken;
+use crate::gateway::{CALLS, CAPTURED_AT, LONGEST, OBSERVATION};
 
 /// A connection to one Control Center, at whichever of its addresses answers.
 ///
@@ -26,6 +27,13 @@ pub(crate) struct Client {
     pub(crate) token: Option<String>,
     /// Somebody with another certificate answered.
     saw_other: Arc<AtomicBool>,
+}
+
+/// What goes with a call.
+#[derive(Clone, Copy)]
+enum Body<'a> {
+    Json(&'a [u8]),
+    Picture(&'a [u8], &'a Taken),
 }
 
 impl Client {
@@ -79,14 +87,28 @@ impl Client {
         call: &str,
         body: Vec<u8>,
     ) -> Result<T, FleetError> {
-        understand(self.send(Method::POST, call, Some(&body)).await?)
+        understand(
+            self.send(Method::POST, call, Some(Body::Json(&body)))
+                .await?,
+        )
+    }
+
+    /// Show the newest picture of a run.
+    pub(crate) async fn post_picture(
+        &mut self,
+        call: &str,
+        jpeg: &[u8],
+        taken: &Taken,
+    ) -> Result<(), FleetError> {
+        let body = Body::Picture(jpeg, taken);
+        self.send(Method::POST, call, Some(body)).await.map(drop)
     }
 
     async fn send(
         &mut self,
         method: Method,
         call: &str,
-        body: Option<&Vec<u8>>,
+        body: Option<Body<'_>>,
     ) -> Result<Value, FleetError> {
         self.saw_other.store(false, Ordering::Relaxed);
         for place in 0..self.addresses.len() {
@@ -125,7 +147,7 @@ impl Client {
         method: &Method,
         address: &str,
         call: &str,
-        body: Option<&Vec<u8>>,
+        body: Option<Body<'_>>,
     ) -> reqwest::RequestBuilder {
         let address = format!("https://{address}:{}{CALLS}{call}", self.port);
         let mut request = self.requests.request(method.clone(), address);
@@ -134,9 +156,14 @@ impl Client {
         }
         match body {
             None => request,
-            Some(text) => request
+            Some(Body::Json(text)) => request
                 .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
-                .body(text.clone()),
+                .body(text.to_vec()),
+            Some(Body::Picture(jpeg, taken)) => request
+                .header(CONTENT_TYPE, HeaderValue::from_static("image/jpeg"))
+                .header(CAPTURED_AT, taken.captured_at.to_string())
+                .header(OBSERVATION, &taken.observation_id)
+                .body(jpeg.to_vec()),
         }
     }
 }

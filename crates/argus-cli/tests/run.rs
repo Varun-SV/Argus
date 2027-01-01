@@ -417,7 +417,7 @@ fn a_program_is_explored() {
     assert!(!text.contains('\u{1b}'), "{text}");
     let questions: Vec<String> = questions.try_iter().collect();
     assert!(
-        questions[1].contains("Usage: argus-next tokens"),
+        questions[1].contains("Show cumulative token usage"),
         "{}",
         questions[1]
     );
@@ -460,7 +460,8 @@ fn a_website_is_explored() {
         "<title>Shop</title><button>Buy</button><a href='{other}'>Help</a>"
     ));
     let act = |element: i64| json!({"action": "click", "element_id": element});
-    let (address, questions) = ollama(vec![act(0)]);
+    let typed = json!({"action": "type", "element_id": 0, "text": "one"});
+    let (address, questions) = ollama(vec![typed, act(0)]);
     let here = project(&address, &json!({}));
     let config = json!({
         "provider": "ollama",
@@ -470,9 +471,15 @@ fn a_website_is_explored() {
     fs::write(here.path().join(".argus/config.yaml"), config.to_string()).unwrap();
     let (code, text) = run(here.path(), &["roam", &shop]);
     assert!(code == 1 && text.contains("clicked element 0"), "{text}");
+    // A plan that doesn't fit is no failed action.
+    assert!(
+        text.contains("type skipped: element 0 (button) is not editable"),
+        "{text}"
+    );
+    assert!(!text.contains("something that was refused"), "{text}");
     let questions: Vec<String> = questions.try_iter().collect();
     assert!(
-        questions[0].contains("Buy") && questions.len() == 6,
+        questions[0].contains("Buy") && questions.len() == 7,
         "{questions:?}"
     );
 }

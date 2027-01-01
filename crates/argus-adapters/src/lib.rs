@@ -60,6 +60,13 @@ pub trait Adapter: fmt::Debug + Send {
     /// It can't be seen.
     fn observe(&mut self, with_picture: bool) -> Result<Observation, AdapterError>;
 
+    /// A small picture (JPEG) of the application as it is now, for people who follow the run
+    /// from elsewhere. `None` if there is none to show. It must never show anything else of
+    /// this computer, such as its desktop.
+    fn live_picture(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+
     /// The address of the page that is open now. `None` if the application has no pages.
     ///
     /// # Errors

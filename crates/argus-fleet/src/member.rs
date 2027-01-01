@@ -11,6 +11,7 @@ use crate::certificate::Certificate;
 use crate::client::Client;
 use crate::code::JoinCode;
 use crate::error::{FleetError, Trouble};
+use crate::feed;
 use crate::files::{self, Lease, clean};
 use crate::gateway::sha256_text;
 use crate::gateway::{AskChallenge, Bootstrap, Enroll, Hello, OpenSession, session_payload};
@@ -121,8 +122,24 @@ impl Membership {
             name: self.name().to_owned(),
             os: system,
             argus_version: env!("CARGO_PKG_VERSION").to_owned(),
-            shares_details: false,
+            shares_details: self.shares_details(),
         }
+    }
+
+    /// Whether the other PC sees texts and live pictures of the runs here, or only how far
+    /// they are.
+    #[must_use]
+    pub fn shares_details(&self) -> bool {
+        feed::shares_details(&self.folder)
+    }
+
+    /// Share texts and live pictures of runs that begin from now on, or none any more. Then
+    /// the other PC deletes what it has of them.
+    ///
+    /// # Errors
+    /// The choice can't be saved.
+    pub fn share_details(&self, shares: bool) -> Result<(), FleetError> {
+        Ok(feed::share_details(&self.folder, shares)?)
     }
 
     /// The name of this PC there.
@@ -196,7 +213,7 @@ impl Membership {
         for name in [MEMBERSHIP, KEY, STATUS] {
             files::remove(&self.folder.join(name))?;
         }
-        Ok(())
+        Ok(feed::forget(&self.folder)?)
     }
 }
 
