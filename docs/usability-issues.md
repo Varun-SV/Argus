@@ -41,7 +41,7 @@ This register supplements PR #29's Environment Matrix plan. It records existing 
 
 Found while checking the documents against `main` at `316be2a` (version 0.1.8) for the [gap analysis](gap-analysis.md). The table describes that version; what has been fixed since is in the [state table](#state-of-the-items-on-2027-01-01) below. ARG-14 to ARG-18 were reproduced with a scripted model and owned fixtures on Linux. ARG-19 to ARG-23 were found by the Capsule work running real libvirt; their causes were checked against the same code. ARG-24 to ARG-26 come from the same work, on real hypervisors: the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) start Capsules on Hyper-V (Windows Server 2025) and on Linux KVM. ARG-27 was found by reading only.
 
-**In version 0.1.8 no Capsule can start, on Linux (ARG-19, ARG-20) or on Windows (ARG-24).** That holds for every later Python release too, until the repairs of PR #47 are shipped, and it holds for the desktop app of December 25.
+**In version 0.1.8 no Capsule can start, on Linux (ARG-19, ARG-20) or on Windows (ARG-24).** That holds for every release up to 0.1.12 and for the first builds of the desktop app of December 25. The repairs of PR #47 are on `main` since [PR #57](https://github.com/Varun-SV/Argus/pull/57) and come with the next release.
 
 | ID | Priority | Area and observed problem | Evidence / confidence | Required outcome |
 |---|---|---|---|---|
@@ -79,7 +79,7 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 |---|---|
 | SEC-1, ARG-06 | Fixed (PR #31, PR #30) |
 | ARG-01 | Partly fixed on `main`, not published. The app says when the chosen model has no usable key or sign-in, and "Check saved model" tests the model and its picture support apart. A service's error is named by category, without the service's own text, and the settings page says that Argus has to be restarted after an environment variable changed (CFG-03). Open: ARG-30, and separate states in the command line |
-| ARG-02 | Partly fixed on `main`, not published. The app refuses an ISO as a disk, a missing disk or certificate, and lists all blockers on one page before a start. Open: the command line has no such check; the page does not check memory, disk space, DHCP on the switch (only the built-in Default Switch has a server) or the host setting of ARG-26; and ARG-28. The rest is P6 |
+| ARG-02 | Partly fixed on `main`, not published. The app refuses an ISO as a disk, a missing disk or certificate, and lists all blockers on one page before a start. Open: the command line has no such check; the page does not check memory, disk space, DHCP on the switch (only the built-in Default Switch has a server) or the host setting of ARG-26. The rest is P6 |
 | ARG-03 | Partly fixed. An existing file with spaces in its path is started as it is, and the test form takes arguments separately (on `main`, not published). Finding an installed Chrome and handing over to a running one are open |
 | ARG-04, local half | Fixed (PR #38 with #41, version 0.1.12). The Capsule half is open |
 | ARG-05 | Fixed for interactive sessions (0.1.12). Regression drafts keep the real adapter (on `main`, not published) |
@@ -95,9 +95,10 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 | ARG-17 | Open |
 | ARG-18 | Open. The instructions for exploration now ask the model for made-up input only and to leave files, accounts and settings alone, and the Windows adapter stops at a standard file dialog. An instruction is not a limit, so UNT-02 stays open. It is proposed to treat that limit as a critical fix for the Python line ([R-10](rearchitecture/specification.md#193-rules-proposed)) |
 | ARG-21 | Fixed (PR #46, 0.1.10): no proxy and no redirects |
-| ARG-19, ARG-20, ARG-22 to ARG-26 | P6, because new Python work is limited to critical fixes ([Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)). The repairs are written in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is a reference, and Capsules start there on real Hyper-V and KVM. Not in it: a command that lists and removes leftovers (CAP-10). Not covered by its native checks: the clean-up after an interrupt (unit tests only) and the rules after a restart of the PC. Shipping the repairs in the Python version is an operator decision |
-| ARG-27 | P6. Only the wait for Sysprep is in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47); nothing of it has run on a Windows guest |
-| ARG-28 to ARG-30 | Open. ARG-28 belongs to the Capsule repairs |
+| ARG-19, ARG-20, ARG-22 to ARG-26 | Fixed on `main`, not published ([PR #57](https://github.com/Varun-SV/Argus/pull/57), the operator's exception to [Amendment C](rearchitecture/specification.md#19-amendment-c--rust-first)). Capsules with Ubuntu guests start, run a test and clean up on real Hyper-V (Windows Server 2025) and KVM in the [native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml). Not in it: a command that lists and removes leftovers (CAP-10). Not covered on a real host: a Windows guest, Windows 10 or 11 with the *Default Switch*, the clean-up after an interrupt (unit tests only) and the rules after a restart of the PC |
+| ARG-27 | Partly fixed on `main`, not published ([PR #57](https://github.com/Varun-SV/Argus/pull/57)): the build is refused before it installs anything, and it waits for Sysprep. The waits for Windows setup and for the startup disk on the first start are P6. Nothing of it has run on a Windows guest |
+| ARG-28 | Fixed on `main`, not published ([PR #57](https://github.com/Varun-SV/Argus/pull/57)): the page reads the address in the same way as the Capsule, checked on real Hyper-V |
+| ARG-29, ARG-30 | Open |
 | ARG-31 | Fixed on `main` after `fb0cbfe`, not published: links on the way to the user's own folders are accepted, links below them are refused ([PTH-02](desktop-app-rules.md#8-folders-that-lead-elsewhere)). Tested with junctions on Windows and links on Linux and macOS |
 
 ## Reproduction status and follow-up

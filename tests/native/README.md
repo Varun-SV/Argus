@@ -42,7 +42,7 @@ You need Windows 10 or 11 Pro, Enterprise or Education with Hyper-V turned on, G
    .\.venv\Scripts\python -m pytest tests/native/test_hyperv_host.py -v -rA | Tee-Object capsule-check.txt
    ```
 
-4. Read the last line. `4 passed` proves this part. Anything else: keep `capsule-check.txt`, it holds the reason.
+4. Read the last line. `5 passed` proves this part. Anything else: keep `capsule-check.txt`, it holds the reason.
 
 If the run is cut off, remove what it left:
 

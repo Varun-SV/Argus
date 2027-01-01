@@ -14,6 +14,7 @@ from pathlib import Path
 import secrets
 import sys
 import tempfile
+import time
 
 import pytest
 
@@ -25,6 +26,7 @@ from argus.capsule.windows_bootstrap import create_windows_bootstrap_disk
 from argus.capsule.hyperv_isolated import (
     _GUEST_SERVICE_INTERFACE_ID, _KVP_EXCHANGE_ID, IsolatedHyperVProvider,
 )
+from argus.gui import capsule_checks
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "win32" or os.environ.get("ARGUS_NATIVE_CAPSULE") != "1",
@@ -127,6 +129,18 @@ def test_host_address_is_found_although_hyperv_reports_none(provider, switch):
     print("host address", found)
     assert len(found) == 1
     assert found == [HOST_IP] or os.environ.get("ARGUS_NATIVE_SWITCH")
+
+
+def test_readiness_page_accepts_the_switch(switch):
+    started = time.monotonic()
+    host = capsule_checks.hyperv_host()
+    print("host", json.dumps(host), f"{time.monotonic() - started:.1f}s")
+    rows = {}
+    usable = capsule_checks._windows_checks(
+        lambda label, ok, yes, no: rows.update({label: yes if ok else no}), switch,
+    )
+    assert switch in usable
+    assert rows["Internal switch"] == f"{switch} has a host IPv4 address."
 
 
 def test_capsule_lifecycle(provider, switch, workspace, media):
