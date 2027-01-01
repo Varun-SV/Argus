@@ -1,6 +1,6 @@
 # Multi-OS Argus Capsules
 
-> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See [ARG-19, ARG-20 and ARG-24](usability-issues.md#added-on-2026-12-31). This guide describes how Capsules are meant to work.
+> **Current state (2027-01-01):** up to version 0.1.12 no Capsule can start, on Windows or on Linux. The repairs are on `main` and come with the next release. They pass on real Hyper-V and KVM hosts with Linux guests ([native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml)). Not tried yet: a Windows guest, and Windows 10 or 11 as the host. See the [issue register](usability-issues.md#state-of-the-items-on-2027-01-01).
 
 PR7 extends the Capsule provider boundary beyond Windows/Hyper-V while keeping the security and transfer invariants established by PR5 and PR6.
 
@@ -23,6 +23,7 @@ The first Linux Capsule provider targets local KVM/QEMU managed through libvirt:
 - Linux host with hardware virtualization/KVM available;
 - `virsh`, `qemu-img`, and the iproute2 `ip` command installed;
 - access to the local `qemu:///system` libvirt connection;
+- a kernel that hands bridged packets to its packet filter (`net.bridge.bridge-nf-call-iptables=1`). Without it a guest would not be isolated, so Argus stops the Capsule and says so;
 - a Linux qcow2 or raw golden image whose architecture matches the KVM host;
 - a system-accessible Capsule storage root usable by both the Argus host process and the system QEMU account;
 - the secure Argus guest agent configured to start automatically in the test-user session;
@@ -288,7 +289,7 @@ The secure environment also uses the provider contract to resolve `guest_os: aut
 
 Hosted CI can validate provider selection, XML generation, ordering, rollback behavior, path semantics, network-pool and host-route allocation, same-process concurrent allocation, ambiguous-create reconciliation, capability enforcement, staged POSIX execute authorization, descriptor-relative POSIX collection/rollback under directory replacement, aarch64 NVRAM teardown, and simulated libvirt command flows on Ubuntu and Windows runners. The regular CI does not start a real Capsule.
 
-GitHub's `ubuntu-24.04` runners do have KVM. The [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) start real Ubuntu guests there. They cover isolation from the host and the internet, two Capsules side by side, a failed Capsule that is kept and reconnected, and an attempt by the test user to read the new credentials. They run Argus as root and use no desktop guest.
+GitHub's `ubuntu-24.04` runners do have KVM. The [native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml) start real Ubuntu guests there whenever a change touches the Capsule code. They cover isolation from the host and the internet, two Capsules side by side, a failed Capsule that is kept and reconnected, and an attempt by the test user to read the new credentials. They run Argus as root and use no desktop guest.
 
 Before claiming hardware-backed Linux isolation, verify the whole list on a real host:
 

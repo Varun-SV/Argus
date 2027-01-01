@@ -154,7 +154,7 @@ The effective project and session environment accepts `local` or `capsule`. To f
 
 Capsule sessions accept only `auto`, `hyperv`, or `libvirt` as the effective provider. Invalid selections are rejected before jobs start; choose a valid session provider or correct the project/environment setting. Local execution remains usable when an unused Capsule provider setting is invalid.
 
-> **Known problems (2027-01-01):** no Capsule can start yet ([issue register](usability-issues.md#added-on-2026-12-31)). On Windows, the readiness check can also say that a correct switch "needs a usable host IPv4 address", and then **Install Windows in Hyper-V** is refused ([ARG-28](usability-issues.md#added-on-2027-01-01)). Changing the switch does not help.
+> **Versions up to 0.1.12** cannot start a Capsule. The repairs are on `main`. They are tested with Linux guests only, so **Test guest boot** with a Windows guest is a first try ([issue register](usability-issues.md#state-of-the-items-on-2027-01-01)).
 
 Open **Settings → Capsules → Readiness** or ask “Check Hyper-V”. The read-only check lists what needs attention. Expand the passed checks to see what Argus could verify. If a Capsule run is blocked, choose **Capsule setup** in chat.
 

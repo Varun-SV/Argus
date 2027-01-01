@@ -52,7 +52,7 @@ ExecutionEnvironment
 
 Use a **Capsule** for production, destructive, exploratory, or otherwise high-risk testing. Capsules execute inside disposable virtual machines and preserve the isolation boundary between Argus-driven input and the operator's desktop.
 
-> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. See the [issue register](docs/usability-issues.md#added-on-2026-12-31).
+> **Current state (2027-01-01):** up to version 0.1.12 no Capsule can start, on Windows or on Linux. The repairs are on `main` and come with the next release. They pass on real Hyper-V and KVM hosts with Linux guests ([native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml)). Not tried yet: a Windows guest, and Windows 10 or 11 as the host. See the [issue register](docs/usability-issues.md#state-of-the-items-on-2027-01-01).
 
 Capsule providers in the code:
 

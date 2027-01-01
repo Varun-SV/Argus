@@ -12,10 +12,11 @@ from pathlib import Path
 
 from argus._path_safety import has_redirected_ancestor
 from argus.capsule.base import CapsuleRequest
+from argus.capsule.hyperv import HOST_SWITCH_IPV4_FUNCTION, powershell_environment
 from argus.gui import iso_images
 
 # Fixed script. Do not interpolate switch names, paths or other project data.
-_HOST = r"""
+_HOST = HOST_SWITCH_IPV4_FUNCTION + r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $r = [ordered]@{hypervisor=$null; service=$false; tools=$false; access='unknown'; switches=@()}
@@ -30,10 +31,7 @@ try {
     foreach ($s in $switches) {
         $ips = @()
         if ($s.SwitchType -eq 'Internal') {
-            try {
-                $ips = @(Get-VMNetworkAdapter -ManagementOS -SwitchName $s.Name -ErrorAction Stop |
-                         ForEach-Object { $_.IPAddresses })
-            } catch {}
+            try { $ips = @(Get-ArgusSwitchIPv4 $s.Name) } catch {}
         }
         $r.switches += @{name=$s.Name; kind=[string]$s.SwitchType; addresses=$ips}
     }
@@ -61,7 +59,8 @@ def hyperv_host() -> dict:
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     result = subprocess.run(
         [str(powershell), "-NoProfile", "-NonInteractive", "-Command", _HOST],
-        capture_output=True, timeout=25, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        capture_output=True, timeout=25, check=True, env=powershell_environment(),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     return json.loads(result.stdout.decode("utf-8-sig"))
 
