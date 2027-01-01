@@ -60,6 +60,14 @@ pub trait Adapter: fmt::Debug + Send {
     /// It can't be seen.
     fn observe(&mut self, with_picture: bool) -> Result<Observation, AdapterError>;
 
+    /// The address of the page that is open now. `None` if the application has no pages.
+    ///
+    /// # Errors
+    /// Nobody can tell.
+    fn address(&mut self) -> Result<Option<String>, AdapterError> {
+        Ok(None)
+    }
+
     /// What can be done with it now.
     fn abilities(&mut self) -> Abilities;
 

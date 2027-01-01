@@ -53,7 +53,8 @@ const ARGUMENTS: [&str; 20] = [
     "--mute-audio",
     "--password-store=basic",
     "--use-mock-keychain",
-    "--disable-features=Translate,MediaRouter,OptimizationHints",
+    "--disable-features=Translate,MediaRouter,OptimizationHints,NetworkTimeServiceQuerying,\
+     AimServerEligibilityEnabled",
 ];
 
 const PAGE: &str = include_str!("page.js");

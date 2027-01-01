@@ -517,7 +517,10 @@ fn keys_and_the_wheel_reach_the_page() {
     }
     let seen = look(&mut browser);
     assert_eq!(seen.title, "300");
-    assert_eq!(seen.page_text.as_deref(), Some("a b c ctrl+Control ctrl+a B 1"));
+    assert_eq!(
+        seen.page_text.as_deref(),
+        Some("a b c ctrl+Control ctrl+a B 1")
+    );
     act(&mut browser, &json!({"action": "key", "keys": "enter"})).unwrap();
     assert_eq!(look(&mut browser).title, "found");
 }
@@ -538,6 +541,7 @@ fn another_page_is_waited_for() {
     act(&mut browser, &click(id(&seen, "a:Part"))).unwrap();
     let address = look(&mut browser).address.unwrap();
     assert!(address.ends_with("/#part"), "{address}");
+    assert_eq!(browser.address().unwrap(), Some(address));
     for link in ["a:Go", "button:Later"] {
         act(
             &mut browser,

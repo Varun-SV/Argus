@@ -29,6 +29,7 @@ const ELEMENTS: usize = 150;
 const WHEEL: i64 = 100;
 /// So often a page is looked at again that changes while Argus looks at it.
 const LOOKS: usize = 5;
+const CHANGES: &str = "the page changes all the time, so nobody can read it";
 
 /// A browser with one page.
 #[derive(Debug)]
@@ -337,9 +338,7 @@ impl Adapter for Browser {
         }
         let Some((seen, nodes)) = found else {
             if session.is_alive() {
-                return Err(failed(
-                    "the page changes all the time, so nobody can read it",
-                ));
+                return Err(failed(CHANGES));
             }
             return Ok(Observation {
                 error: Some("the page or the browser has crashed".to_owned()),
@@ -363,6 +362,18 @@ impl Adapter for Browser {
         }
         self.nodes = Some(nodes);
         Ok(observation)
+    }
+
+    fn address(&mut self) -> Result<Option<String>, AdapterError> {
+        let session = self.session()?;
+        for _ in 0..LOOKS {
+            match session.call("address", Vec::new(), false) {
+                // The page went away.
+                Err(Trouble::Refused(_)) => session.start_anew(),
+                address => return Ok(address?.as_str().map(str::to_owned)),
+            }
+        }
+        Err(failed(CHANGES))
     }
 
     fn abilities(&mut self) -> Abilities {

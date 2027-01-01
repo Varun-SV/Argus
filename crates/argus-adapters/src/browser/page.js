@@ -298,6 +298,11 @@
         return active === node || active?.contains(node) ? {done: false} : {problem: 'no focus'};
     },
 
+    // Where the page is.
+    address() {
+        return document.URL;
+    },
+
     // What an element holds now.
     value(nodes, index) {
         const node = nodes[index];

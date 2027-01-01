@@ -200,6 +200,109 @@ fn a_model_runs_what_the_test_allows() {
     }
 }
 
+/// Pages that are the same for every address.
+fn site(page: String) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut reader = BufReader::new(stream.unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|length| length > 2) {
+                line.clear();
+            }
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\
+                 connection: close\r\n\r\n",
+                page.len()
+            );
+            let _ = reader.into_inner().write_all((head + &page).as_bytes());
+        }
+    });
+    address
+}
+
+/// The browser for this test, as in the tests of `argus-adapters`. `None` if there is none.
+fn with_browser(command: &mut Command) -> Option<()> {
+    match std::env::var("ARGUS_TEST_BROWSER") {
+        Ok(name) if name != "installed" => {
+            command.env("ARGUS_BROWSER", name);
+        }
+        named => {
+            let found = argus_adapters::browser::Browser::installed();
+            assert!(found.is_some() || named.is_err(), "no browser is installed");
+            found?;
+        }
+    }
+    // Root has no walls in Linux, so the browser can't build any.
+    if cfg!(target_os = "linux") && fs::read("/etc/shadow").is_ok() {
+        command.env("ARGUS_BROWSER_SANDBOX", "0");
+    }
+    Some(())
+}
+
+/// A link can lead to any page. The test may look at it, but do nothing there (UNT-02).
+#[test]
+fn a_website_is_tested_within_its_limits() {
+    let other = site("<title>Help</title><input aria-label='Ask us'>".to_owned());
+    let page = format!(
+        "<title>Shop</title><input aria-label='Name'><button onclick='hello.textContent = \
+         `Hello ${{document.querySelector(\"input\").value}}`'>Sign in</button>\
+         <a href='{other}/help'>Help</a><p id='hello'></p>"
+    );
+    let shop = site(page);
+    let act = |action: &str, element: i64| json!({"action": action, "element_id": element});
+    let typed =
+        |element: i64, text: &str| json!({"action": "type", "element_id": element, "text": text});
+    let done = json!({"action": "done", "success": true, "note": "done"});
+    for (may_ask, code) in [(true, 0), (false, 2)] {
+        let allowed = if may_ask { vec![other.clone()] } else { vec![] };
+        let test = json!({
+            "target": {"adapter": "browser", "launch": shop},
+            "allow": {"origins": allowed},
+            "steps": [
+                "Sign in as Ada",
+                {"assert": {"text_visible": "Hello Ada"}},
+                "Open the help",
+                {"assert": {"url_contains": "/help"}},
+                "Ask for a refund",
+            ],
+        });
+        let answers = vec![
+            typed(0, "Ada"),
+            act("click", 1),
+            done.clone(),
+            act("click", 2),
+            done.clone(),
+            typed(0, "a refund"),
+            done.clone(),
+        ];
+        let (model, questions) = ollama(answers);
+        let here = project(&model, &test);
+        let mut command = argus_next(here.path());
+        let Some(()) = with_browser(&mut command) else {
+            return;
+        };
+        let output = command.arg("run").output().unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(code), "{text}");
+        let hint = text.contains("the model wanted to do something that this test doesn't allow");
+        assert_eq!(hint, !may_ask, "{text}");
+        let questions: Vec<String> = questions.try_iter().collect();
+        assert!(
+            questions[0].contains("[1] button \"Sign in\""),
+            "{}",
+            questions[0]
+        );
+        assert!(questions[0].contains("This test may only open pages of: http://127.0.0.1:"));
+        let note = questions[5].contains("This page is somewhere else.");
+        assert_eq!(note, !may_ask, "{}", questions[5]);
+        let refused = questions[6].contains("type FAILED: action blocked: http://127.0.0.1:");
+        assert_eq!(refused, !may_ask, "{}", questions[6]);
+        assert_eq!(questions[6].contains("\"Ask us\" (filled)"), may_ask);
+    }
+}
+
 #[test]
 fn a_model_that_is_away_is_no_failure_of_the_test() {
     let test = json!({
@@ -236,12 +339,12 @@ fn what_this_preview_cannot_do_is_refused() {
         assert_eq!(output.status.code(), Some(2));
         assert!(text.contains(answer), "{text}");
     }
-    let mut browser = test.clone();
-    browser["target"] = json!({"adapter": "browser", "launch": "http://127.0.0.1:9"});
-    let page = project(NOBODY, &browser);
-    let (code, text) = run(page.path(), &["run"]);
-    assert!(code == 2 && text.contains("not 'browser'"), "{text}");
-    for project in [here, page] {
+    let mut desktop = test.clone();
+    desktop["target"] = json!({"adapter": "desktop", "launch": "calc"});
+    let window = project(NOBODY, &desktop);
+    let (code, text) = run(window.path(), &["run"]);
+    assert!(code == 2 && text.contains("not 'desktop'"), "{text}");
+    for project in [here, window] {
         assert!(!project.path().join(".argus/runs").exists());
     }
 }

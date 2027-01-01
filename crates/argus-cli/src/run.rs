@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use argus_adapters::Adapter;
+use argus_adapters::browser::Browser;
 use argus_adapters::cli::CommandLine;
 use argus_core::actions::{Commands, Scope};
 use argus_core::config::{Config, process_environment};
@@ -171,12 +173,14 @@ impl Runner<'_> {
         if self.stop.is_stopped() {
             return 2;
         }
-        let mut adapter = match test.adapter.trim().to_lowercase().as_str() {
-            "cli" => CommandLine::default(),
+        let mut adapter: Box<dyn Adapter> = match test.adapter.trim().to_lowercase().as_str() {
+            "cli" => Box::new(CommandLine::default()),
+            "browser" => Box::new(browser()),
             other => {
                 let _ = failed(format!(
-                    "{name}: this preview can only test programs of the command line so far \
-                     (adapter: cli), not '{}'. `argus run` of the argus-app-testing package can.",
+                    "{name}: this preview can only test websites and programs of the command line \
+                     so far (adapter: browser or cli), not '{}'. `argus run` of the \
+                     argus-app-testing package can.",
                     shown(other)
                 ));
                 return 2;
@@ -198,7 +202,7 @@ impl Runner<'_> {
         let result = Run {
             test,
             project_dir: &self.config.project_dir,
-            adapter: &mut adapter,
+            adapter: adapter.as_mut(),
             environment: Environment {
                 kind: "local".to_owned(),
                 isolated: false,
@@ -223,6 +227,20 @@ impl Runner<'_> {
         print_summary(&result);
         result.exit_code()
     }
+}
+
+/// The browser for a test. Two variables change it, for computers where none is installed or
+/// where a browser can't wall off its pages, such as some containers.
+fn browser() -> Browser {
+    let mut browser = Browser::default();
+    let set = |name: &str| process_environment(name).filter(|value| !value.is_empty());
+    if let Some(program) = set("ARGUS_BROWSER") {
+        browser = browser.with_program(program);
+    }
+    if set("ARGUS_BROWSER_SANDBOX").is_some_and(|value| value == "0") {
+        browser = browser.without_sandbox();
+    }
+    browser
 }
 
 fn warn(message: &str) {
@@ -285,8 +303,9 @@ fn print_summary(result: &RunResult) {
     if result.out_of_scope {
         warn(
             "the model wanted to do something that this test doesn't allow. If it should be \
-             able to, add it to the test file, as in `allow: {commands: [\"npm test\"]}`. \
-             `--allow-any-command` allows every command for one run.",
+             able to, add it to the test file, as in `allow: {commands: [\"npm test\"], \
+             origins: [\"https://example.com\"]}`. `--allow-any-command` allows every command \
+             for one run.",
         );
     }
 }
