@@ -1,0 +1,51 @@
+name: Try Ubuntu ISO build (temporary)
+on:
+  push:
+    branches: [try/ubuntu-iso-build]
+permissions:
+  contents: read
+concurrency:
+  group: try-iso
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip}
+      - name: Hypervisor and host-local mirror
+        run: |
+          df -h / /mnt; sudo apt-get update -q
+          echo "apt-cacher-ng apt-cacher-ng/tunnelenable boolean false" | sudo debconf-set-selections
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients dnsmasq-base acl xorriso cloud-image-utils apt-cacher-ng netpbm
+          sudo systemctl start libvirtd apt-cacher-ng
+          cat > net.xml <<X
+          <network><name>argus-build</name><bridge name='virbr240'/><ip address='192.168.240.1' netmask='255.255.255.0'><dhcp><range start='192.168.240.50' end='192.168.240.99'/></dhcp></ip></network>
+          X
+          sudo virsh net-define net.xml && sudo virsh net-start argus-build
+          curl -sI http://192.168.240.1:3142/archive.ubuntu.com/ubuntu/dists/noble/InRelease | head -3
+      - name: Argus and guest runtime
+        run: |
+          python -m pip install -q -e ".[dev,linux,guest-runtime-build]"
+          argus-guest-runtime-build dist/argus-guest-linux.zip --runtime-version 0.1.0
+      - name: Installation media
+        run: |
+          B=/mnt/argus; sudo mkdir -p $B/cache $B/vm; sudo chown -R "$USER" $B; chmod 755 $B
+          curl -fsSL -o $B/ubuntu.iso https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso
+          echo "97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8  $B/ubuntu.iso" | sha256sum -c
+          cp dist/argus-guest-linux.zip $B/runtime.zip
+      - name: Build the image
+        run: |
+          mkdir -p shots
+          sudo sg kvm -c "PYTHONPATH=$PWD $(which python) tests/native/try_iso_build.py /mnt/argus 97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8 $(sha256sum /mnt/argus/runtime.zip | cut -d' ' -f1)"
+      - if: always()
+        run: |
+          set +e
+          sudo virsh net-dhcp-leases argus-build; sudo virsh list --all
+          sudo ls -lR /mnt/argus/cache | head -40; sudo tail -n 15 /var/log/apt-cacher-ng/apt-cacher.log
+          sudo ls -l /var/log/argus-serial.log
+          echo "=== serial"; sudo cat /var/log/argus-serial.log | tr -d '\000' | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr '\r' '\n' | grep -v '^ *$' | (head -n 60; echo ...; tail -n 60)
+          echo "=== capsule"; sudo cat /var/log/argus-capsule.log | tr -d '\000' | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr '\r' '\n' | grep -v '^ *$' | grep -v "^\[ *[0-9.]*\]" | tail -n 250
