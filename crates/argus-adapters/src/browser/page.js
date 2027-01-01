@@ -310,6 +310,23 @@
         return active === node || active?.contains(node) ? {done: false} : {problem: 'no focus'};
     },
 
+    // Where the page is scrolled to.
+    scrolled() {
+        return [scrollX, scrollY];
+    },
+
+    // Whether what is typed can get to a frame.
+    typesInFrame() {
+        let active = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        if (!active || active === document.body || active === document.documentElement) return false;
+        if (/^(iframe|frame|object|embed|fencedframe|portal)$/.test(active.localName)) return true;
+        // Only an element that can't get the keyboard itself has something behind a closed wall
+        // that did.
+        const own = 'input, textarea, select, button, a, area, summary, audio, video, [tabindex], [contenteditable]';
+        return !active.matches(own) && !active.isContentEditable;
+    },
+
     // Where the page is. One without an address of its own belongs to the page that made it.
     address() {
         const isMade = location.protocol === 'about:' || location.protocol === 'blob:';

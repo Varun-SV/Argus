@@ -682,6 +682,105 @@ fn a_page_without_an_address_belongs_to_who_made_it() {
     }
 }
 
+/// A frame shows a page of its own. Whether a test may use it depends on whose page that is.
+#[test]
+fn what_gets_to_a_frame_is_known() {
+    let (site, other) = (Site::new(), Site::new());
+    let field = "<body style='margin:0'><input style='height:90px' onclick='this.value = 1'>";
+    let inner = other.page("/inner", field);
+    // The browser keeps the pages of another name apart, in a program of their own.
+    let far = inner.replace("127.0.0.1", "localhost");
+    let own = site.page("/own", field);
+    let frame = |attributes: &str| {
+        format!(
+            "<iframe style='border:0;display:block;width:300px;height:100px' {attributes}></iframe>"
+        )
+    };
+    let Some(mut browser) = open(&site.page("/", "")) else {
+        return;
+    };
+    let point = json!({"action": "click", "x": 20, "y": 20});
+    let key = json!({"action": "key", "keys": "a"});
+    let typed = json!({"action": "type", "text": "a"});
+    let scroll = json!({"action": "scroll", "direction": "down"});
+    let frames = |browser: &mut Browser, action: &Value| {
+        browser
+            .frames(&Action::from_model(action).unwrap())
+            .unwrap()
+    };
+    let hidden = |inside: &str| {
+        format!(
+            "<div id='host'></div><script>host.attachShadow({{mode: 'closed'}}).innerHTML = \
+             `{inside}`</script>"
+        )
+    };
+    let made = frame("srcdoc='<input>'");
+    for (page, found) in [
+        (frame(&format!("src='{inner}'")), &inner),
+        (frame(&format!("src='{far}'")), &far),
+        (frame(&format!("src='{own}'")), &own),
+        (made.clone(), &format!("{}/", site.address)),
+        (hidden(&frame(&format!("src='{far}'"))), &far),
+        (
+            format!(
+                "<div style='height:1500px'></div>{}<div style='height:1500px'>\
+             </div><script>scrollTo(0, 1500)</script>",
+                frame(&format!("src='{far}'"))
+            ),
+            &far,
+        ),
+        (
+            format!(
+                "<div role='button' aria-label='Pay' style='width:300px'>{}</div>",
+                frame(&format!("src='{far}'"))
+            ),
+            &far,
+        ),
+    ] {
+        let address = site.page("/with", &format!("<body style='margin:0'>{page}<p>Text"));
+        act(&mut browser, &json!({"action": "navigate", "url": address})).unwrap();
+        // The frame may need a moment to be there.
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(frames(&mut browser, &key).is_empty(), "{page}");
+        assert_eq!(
+            frames(&mut browser, &point),
+            std::slice::from_ref(found),
+            "{page}"
+        );
+        act(&mut browser, &point).unwrap();
+        for action in [&key, &typed, &scroll] {
+            assert_eq!(
+                frames(&mut browser, action),
+                std::slice::from_ref(found),
+                "{action} {page}"
+            );
+        }
+        if page.contains("role=") {
+            let element = id(&look(&mut browser), "div:Pay");
+            let click = json!({"action": "click", "element_id": element});
+            assert_eq!(frames(&mut browser, &click), std::slice::from_ref(found));
+        }
+    }
+    // Everything else belongs to the page itself.
+    let page = format!(
+        "<body style='margin:0'><input id='field'><p>Text</p><div id='host'></div>{}<script>\
+         host.attachShadow({{mode: 'open'}}).innerHTML = '<button>Inside</button>'</script>",
+        frame(&format!("src='{far}'"))
+    );
+    let address = site.page("/with", &page);
+    act(&mut browser, &json!({"action": "navigate", "url": address})).unwrap();
+    let seen = look(&mut browser);
+    let field = json!({"action": "type", "text": "a", "element_id": 0});
+    let inside = json!({"action": "click", "element_id": id(&seen, "button:Inside")});
+    for action in [&json!({"action": "click", "x": 9, "y": 9}), &field, &inside] {
+        assert!(frames(&mut browser, action).is_empty(), "{action}");
+        act(&mut browser, action).unwrap();
+        for action in [&key, &typed] {
+            assert!(frames(&mut browser, action).is_empty(), "{action}");
+        }
+    }
+}
+
 /// Whoever runs a test, and wherever, sees the same page.
 #[test]
 fn a_page_looks_the_same_everywhere() {

@@ -419,6 +419,81 @@ impl Session {
         result_of(answer, stays)
     }
 
+    /// Whether a click at a point gets to a frame.
+    pub(super) fn is_frame_at(&mut self, x: f64, y: f64) -> Result<bool, Trouble> {
+        /// What shows a page of its own.
+        const FRAMES: [&str; 6] = [
+            "iframe",
+            "frame",
+            "object",
+            "embed",
+            "fencedframe",
+            "portal",
+        ];
+        // The browser counts from the start of the page here, and also looks behind closed walls.
+        let scrolled = self.call("scrolled", Vec::new(), false)?;
+        let from_start =
+            |at: f64, axis: usize| (at + scrolled[axis].as_f64().unwrap_or(0.0)).floor();
+        #[allow(clippy::cast_possible_truncation)] // No page is that large.
+        let (x, y) = (from_start(x, 0) as i64, from_start(y, 1) as i64);
+        self.tell("DOM.enable", json!({}))?;
+        let found = self.tell("DOM.getNodeForLocation", json!({"x": x, "y": y}));
+        let is_frame = match found {
+            // There is nothing at all.
+            Err(Trouble::Refused(_)) => Ok(false),
+            Err(trouble) => return Err(trouble),
+            Ok(found) if found["frameId"] != self.target.as_str() => Ok(true),
+            Ok(found) => {
+                let node = json!({"backendNodeId": found["backendNodeId"]});
+                let node = self.tell("DOM.describeNode", node);
+                node.map(|found| {
+                    let name = found["node"]["localName"].as_str();
+                    name.is_some_and(|name| FRAMES.contains(&name))
+                })
+            }
+        };
+        self.tell("DOM.disable", json!({}))?;
+        is_frame
+    }
+
+    /// The addresses of all frames in the page.
+    pub(super) fn frames(&mut self) -> Result<Vec<String>, Trouble> {
+        fn below(tree: &Value, addresses: &mut Vec<String>) {
+            for child in tree["childFrames"].as_array().into_iter().flatten() {
+                let part = |name: &str| child["frame"][name].as_str().unwrap_or_default();
+                // One without an address of its own belongs to the page that made it.
+                let is_made = ["about:", "blob:"]
+                    .iter()
+                    .any(|made| part("url").starts_with(made));
+                addresses.push(if is_made {
+                    format!("{}/", part("securityOrigin"))
+                } else {
+                    part("url").to_owned()
+                });
+                below(child, addresses);
+            }
+        }
+        let mut addresses = Vec::new();
+        below(
+            &self.tell("Page.getFrameTree", json!({}))?["frameTree"],
+            &mut addresses,
+        );
+        // The frames of other sites live in programs of their own.
+        let targets = self.ask(
+            None,
+            "Target.getTargets",
+            json!({}),
+            Instant::now() + ANSWERS,
+        )?;
+        let targets = targets["targetInfos"].as_array().into_iter().flatten();
+        let targets = targets.filter(|target| {
+            let kind = target["type"].as_str().unwrap_or_default();
+            !matches!(kind, "page" | "tab" | "browser") && !kind.contains("work")
+        });
+        addresses.extend(targets.filter_map(|target| target["url"].as_str().map(str::to_owned)));
+        Ok(addresses)
+    }
+
     /// Something that stayed in the page isn't needed any more.
     pub(super) fn forget(&mut self, object: &str) -> Result<(), Trouble> {
         self.tell("Runtime.releaseObject", json!({"objectId": object}))?;

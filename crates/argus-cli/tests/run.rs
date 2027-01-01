@@ -326,6 +326,42 @@ fn a_website_is_tested_within_its_limits() {
     }
 }
 
+/// A page can show one of somebody else inside of it. The limits hold there too (UNT-02).
+#[test]
+fn a_frame_of_somebody_else_is_out_of_bounds() {
+    let Some(browser) = browser() else { return };
+    let other = site("<button onclick='parent.postMessage(1, \"*\")'>Pay</button>".to_owned());
+    let shop = site(format!(
+        "<title>Shop</title><iframe style='border:0;display:block' src='{other}/pay'></iframe>\
+         <script>onmessage = () => document.title = 'Paid'</script>"
+    ));
+    let pay = json!({"action": "click", "x": 20, "y": 20});
+    let done = json!({"action": "done", "success": true, "note": "done"});
+    for (may_pay, code) in [(true, 0), (false, 2)] {
+        let allowed = if may_pay { vec![other.clone()] } else { vec![] };
+        let test = json!({
+            "target": {"adapter": "browser", "launch": shop},
+            "allow": {"origins": allowed},
+            "steps": [
+                "Pay",
+                {"assert": {"page_title_contains": if may_pay { "Paid" } else { "Shop" }}},
+            ],
+        });
+        // The frame may need a moment to be there.
+        let wait = json!({"action": "wait", "seconds": 0.5});
+        let (model, _) = ollama(vec![wait, pay.clone(), done.clone()]);
+        let here = project(&model, &test);
+        let settings = here.path().join(".argus/config.yaml");
+        let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        config["browser"] = browser.clone();
+        fs::write(settings, config.to_string()).unwrap();
+        let (exit_code, text) = run(here.path(), &["run"]);
+        assert_eq!(exit_code, code, "{text}");
+        let hint = text.contains("the model wanted to do something that this test doesn't allow");
+        assert_eq!(hint, !may_pay, "{text}");
+    }
+}
+
 #[test]
 fn a_model_that_is_away_is_no_failure_of_the_test() {
     let test = json!({

@@ -378,7 +378,14 @@ impl Actor<'_> {
                 Ok(action)
             })
             // To find out, the browser scrolls. A page that isn't allowed would notice.
-            .and_then(|action| adapter.reach(&action).map(|()| action));
+            .and_then(|action| adapter.reach(&action).map(|()| action))
+            .and_then(|action| {
+                for address in adapter.frames(&action)? {
+                    let checked = self.scope.check_on_page(&action, &address);
+                    checked.map_err(&mut blocked)?;
+                }
+                Ok(action)
+            });
         let action = match allowed {
             Ok(action) => action,
             Err(error) => {

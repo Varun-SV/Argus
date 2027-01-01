@@ -467,6 +467,39 @@ impl Adapter for Browser {
         })
     }
 
+    fn frames(&mut self, action: &Action) -> Result<Vec<String>, AdapterError> {
+        #[allow(clippy::cast_precision_loss)] // It lies inside of the page.
+        let point = match action.kind() {
+            Kind::Click(_, place) => match (place.element, place.point) {
+                (Some(element), _) => {
+                    // An element can have a frame in its middle.
+                    let ready = self.ready(element, false)?;
+                    let at = |name: &str| ready[name].as_f64().unwrap_or_default();
+                    Some((at("x"), at("y")))
+                }
+                (None, point) => point.map(|(x, y)| (x as f64, y as f64)),
+            },
+            Kind::Scroll { .. } => Some(self.pointer),
+            Kind::Key(_) | Kind::Type { element: None, .. } => None,
+            _ => return Ok(Vec::new()),
+        };
+        let session = self.session()?;
+        let gets_there = match point {
+            Some((x, y)) => session.is_frame_at(x, y)?,
+            None => session.call("typesInFrame", Vec::new(), false)? == true,
+        };
+        if !gets_there {
+            return Ok(Vec::new());
+        }
+        let frames = session.frames()?;
+        if frames.is_empty() {
+            return Err(refused(
+                "it would get to a part of the page that Argus can't tell the address of",
+            ));
+        }
+        Ok(frames)
+    }
+
     fn act(&mut self, action: &Action, stop: &Stop) -> Result<String, AdapterError> {
         self.session()?;
         self.abilities().allow(self.name(), action)?;
