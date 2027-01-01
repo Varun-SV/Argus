@@ -67,9 +67,16 @@ fn talk() {
         io::stdout().flush().unwrap();
     };
     prompt();
-    for line in io::stdin().lock().lines() {
-        let line = line.unwrap();
-        match line.split_once(' ').unwrap_or((&line, "")) {
+    let mut input = io::stdin().lock();
+    loop {
+        // On Windows, this isn't UTF-8 but the older encoding, as for most programs there.
+        let mut line = Vec::new();
+        if input.read_until(b'\n', &mut line).unwrap() == 0 {
+            break;
+        }
+        let line = line.trim_ascii_end();
+        let text = String::from_utf8_lossy(line);
+        match text.split_once(' ').unwrap_or((&text, "")) {
             ("quit", code) => exit(code.parse().unwrap()),
             ("crash", _) => abort(),
             ("work", _) => {
@@ -78,7 +85,10 @@ fn talk() {
             }
             ("sleep", _) => sleep(Duration::from_secs(600)),
             ("start", file) => start(file),
-            _ => println!("you said {line:?}"),
+            _ => {
+                let answer = [b"you said \"", line, b"\"\n"].concat();
+                io::stdout().write_all(&answer).unwrap();
+            }
         }
         prompt();
     }
