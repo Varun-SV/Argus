@@ -31,7 +31,7 @@ def host_blocker(profile: str) -> str:
             return "Ubuntu ISO builds require an x86-64 Linux host with KVM."
         if not LibvirtProvider.provider_capabilities.protected_bootstrap_media:
             return "This build does not support protected libvirt bootstrap media."
-        missing = [command for command in ("virsh", "qemu-img", "setfacl", "xorriso") if not shutil.which(command)]
+        missing = [command for command in ("virsh", "qemu-img", "setfacl", "xorriso", "cloud-localds") if not shutil.which(command)]
         if missing:
             return "Host tools needed: " + ", ".join(missing) + "."
         if not os.access("/dev/kvm", os.R_OK | os.W_OK):
@@ -120,6 +120,11 @@ def prepare_build(values: dict, *, on_stage, sleeper):
     provider = (HyperVProvisioner(switch_name=network, **kwargs) if windows else
                 LibvirtProvisioner(network_name=network, qemu_group=qemu_group, **kwargs))
     evidence_root = cache / "evidence"
+    try:
+        # A new image library has none yet, and the evidence store expects its folder.
+        evidence_root.mkdir(exist_ok=True)
+    except OSError as exc:
+        raise ProvisioningError("Argus cannot write to the image library folder.") from exc
     plan = build_provisioning_plan(definition, provider.capabilities(), output_format=format_name,
                                    cache_root=cache, evidence_root=evidence_root)
     binding = {"provider": provider_name, "image_cache_root": str(cache), "vm_root": vm_root,
