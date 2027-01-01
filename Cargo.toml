@@ -55,6 +55,8 @@ serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # release for Rust 1.85, the earlier minimum.
 sysinfo = "=0.36.1"
 tempfile = "=3.27.0"
+# Width of the terminal, for tables.
+terminal_size = "=0.4.4"
 thiserror = "=2.0.21"
 toml = "=1.1.6"
 # Width of text in a terminal, for tables.

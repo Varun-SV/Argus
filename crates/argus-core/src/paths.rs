@@ -48,6 +48,45 @@ pub fn is_link(entry: &std::fs::Metadata) -> bool {
     entry.file_type().is_symlink()
 }
 
+/// A folder in a project, created where it is missing. A link in place of one of the `names`
+/// would send files out of the project.
+pub(crate) fn own_folder(project_dir: &Path, names: &[&str]) -> std::io::Result<PathBuf> {
+    use std::io::{Error, ErrorKind};
+    let mut folder = std::fs::canonicalize(project_dir).and_then(|_| resolve(project_dir))?;
+    for name in names {
+        folder.push(name);
+        refuse_link(&folder)?;
+        match std::fs::create_dir(&folder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        refuse_link(&folder)?;
+        if !folder.is_dir() {
+            return Err(Error::new(
+                ErrorKind::NotADirectory,
+                format!("{} is not a folder", folder.display()),
+            ));
+        }
+    }
+    Ok(folder)
+}
+
+/// # Errors
+/// There is a link, or it can't be looked at.
+pub(crate) fn refuse_link(path: &Path) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    match std::fs::symlink_metadata(path) {
+        Ok(found) if is_link(&found) => Err(Error::new(
+            ErrorKind::InvalidInput,
+            format!("{} cannot be a link to somewhere else", path.display()),
+        )),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Windows answers with `\\?\C:\...`, which other programs and Python do not use.
 fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     if !cfg!(windows) {
