@@ -813,7 +813,8 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
     ]
     hidden = [
         "you very", "Not displayed", "See-through", "Invisible", "Tucked away", "Folded paragraph",
-        "Cut row", "too long", "Collapsed panel", "Under the edge", "Held back", "Upper lower", "Off screen", "Left of the page", "For readers", "Typed in",
+        "Cut row", "too long", "Collapsed panel", "Under the edge", "Held back", "Upper lower",
+        "Off screen", "Left of the page", "For readers", "Typed in",
         "In a script", "color: red", "Nowhere", "Unused", "margin",
     ]
     add_shadow_roots = f"""() => {{

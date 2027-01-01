@@ -14,7 +14,7 @@
     "type": "ValueError"
   },
   "implementation": {
-    "loader_sources_sha256": "4f08db54445c758645b0e9423f6fa58a815a1800b3dfa0b11fa331af67394ae5",
+    "loader_sources_sha256": "fac9589b68ce73016aabab317fe7a3690bab21331094f5af2fabfa01c6c8c059",
     "name": "argus (Python)"
   },
   "input": {

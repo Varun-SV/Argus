@@ -139,7 +139,7 @@ config's `raw`. The exception is `staging[]` entries, which reject unknown field
 - **Ollama budgets.** With provider `ollama`, `max_tokens` is kept in the config but
   `make_budget()` never limits tokens.
 - **Provider name is not validated.** An unknown provider name loads and falls back
-  to the model `gemma3:9b`; it fails only when a client is created. A numeric
+  to the model `gemma3:4b`; it fails only when a client is created. A numeric
   provider (`provider: 42`) stays an integer. `provider: no` (YAML false) falls back
   to `ollama`.
 - **`api_key` is used verbatim.** A `secret://argus/...` value in `api_key` is not

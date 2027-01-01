@@ -272,6 +272,8 @@ The model that carries out a sentence also says whether it worked. Argus does no
 | `strict` | Does not pass. It ends as an error, exit code 2, and says how many sentences are unproven. New projects start with this. |
 | `report` | Can still pass, and the unproven sentences are counted beside the result. |
 
+The evidence reports of a run count them too. Under `report` a build server still sees a pass in `junit.xml`, with the number of unproven steps in the test case's output and in the properties `ates.steps.*`.
+
 A project without the setting gets `report` with a warning until Argus 0.2.0, and `strict` from then on. Set it yourself to start earlier, or to keep `report`.
 
 A proven sentence is only as good as its assert, so assert what should have changed. In a command-line test, `process_running` and the window title say nothing about what the command did, so they prove no sentence, and `text_visible` looks only at what the command printed. A program that is missing or runs out of time counts as having printed nothing. In a browser test, `text_visible` looks at all the text the page shows, also where it needs scrolling, but not inside frames and not at text that only a stylesheet adds.

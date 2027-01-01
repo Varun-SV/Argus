@@ -1,0 +1,2 @@
+# Compared byte for byte: never convert line endings on checkout.
+*.json -text

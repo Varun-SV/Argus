@@ -1,0 +1,12 @@
+name: CLI passes on the model's word
+target:
+  adapter: cli
+  launch: 'python3 -c "print(''OK'')"'
+steps:
+  - "Check that the invoice total is 500 dollars"
+  - "Check that the program says OK"
+  - assert:
+      text_visible: "OK"
+  - "Check that the program ends normally"
+  - assert:
+      exit_code_is: 0

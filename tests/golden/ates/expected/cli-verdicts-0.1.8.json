@@ -1,0 +1,95 @@
+{
+  "api": "argus run <spec>; argus.ates.inspect_finalization_trust / verify_finalized_run / verify_report_bundle",
+  "case": "cli-verdicts-0.1.8",
+  "note": "a run that passes although a sentence has no check, recorded by a version whose text_visible proves nothing: unproven, unproven, proven",
+  "schema": "argus-golden-ates-v1",
+  "value": {
+    "argus_run_exit_code": 0,
+    "effective_status": "passed",
+    "event_types": [
+      "RUN_STARTED",
+      "ENVIRONMENT_PREPARED",
+      "TARGET_LAUNCHED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "ASSERTION_EVALUATED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "STEP_ATTEMPT_COMPLETED",
+      "STEP_ATTEMPT_STARTED",
+      "OBSERVATION_CAPTURED",
+      "ASSERTION_EVALUATED",
+      "STEP_ATTEMPT_COMPLETED",
+      "TARGET_CLOSED",
+      "ENVIRONMENT_RELEASED",
+      "RUN_MARKED_INCOMPLETE",
+      "RUN_COMPLETED"
+    ],
+    "files": [
+      ".argus/runs/.ates-runtime-identity.key",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/approvals.jsonl",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/audit.jsonl",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/evidence.jsonl",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/manifests/manifest-0001.json",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/manifests/package-manifest-0001.json",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/junit.xml",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report-manifest-0001.json",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report.html",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report.json",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report.md",
+      ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/run.json"
+    ],
+    "run_dir": ".argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435",
+    "trust_state": "bound_verified",
+    "verifiers": {
+      "inspect_finalization_trust": {
+        "value": {
+          "error": null,
+          "run_dir": "<PROJECT>/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435",
+          "trust_state": "bound_verified"
+        }
+      },
+      "verify_finalized_run": {
+        "value": {
+          "binding_path": "<PROJECT>/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/run.json",
+          "evidence_manifest_bytes": {
+            "sha256": "sha256:a174c7cb04bddf810a322b91703528a974b73df755a2bd6f750c66a38ca6f814",
+            "size": 977
+          },
+          "evidence_manifest_path": "<PROJECT>/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/manifests/manifest-0001.json",
+          "outcome": {
+            "authorization": null,
+            "correction_ids": [],
+            "effective_status": "passed",
+            "evidence_revision": 1,
+            "finalization_id": "FINAL-cc4875b290ab4729b1a538fe642de1bb",
+            "finalized_at": "2026-01-01T00:00:00.328000+00:00",
+            "revision": 1,
+            "run_id": "RUN-5fc81f1d59c8477fb766f39284cd7435",
+            "status_policy_version": "ates-status-v1",
+            "supersedes_finalization_id": null,
+            "verification": null
+          },
+          "package_manifest_path": "<PROJECT>/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/manifests/package-manifest-0001.json",
+          "run_dir": "<PROJECT>/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435",
+          "trust_state": "bound_verified"
+        }
+      },
+      "verify_report_bundle": {
+        "value": {
+          "error": null,
+          "manifest_path": "<PROJECT>/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report-manifest-0001.json",
+          "report_dir": "<PROJECT>/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports",
+          "trust_state": "regenerated_verified"
+        }
+      }
+    }
+  }
+}
