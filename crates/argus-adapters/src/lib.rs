@@ -79,6 +79,15 @@ pub trait Adapter: fmt::Debug + Send {
         self.abilities().allow(self.name(), action)
     }
 
+    /// Whether the action can reach what it names, as the application is now. If it can't, the
+    /// one who asked for it has to look again. That is no fault of the application.
+    ///
+    /// # Errors
+    /// It can't. Nothing was changed.
+    fn reach(&mut self, _: &Action) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
     /// Carry out an action. The answer is a short note for the model on what happened.
     ///
     /// # Errors

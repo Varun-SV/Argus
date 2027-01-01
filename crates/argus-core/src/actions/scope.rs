@@ -223,7 +223,7 @@ impl Scope {
             Kind::Run(command) => match &self.commands {
                 Commands::Listed(rules) if !rules.iter().any(|rule| rule.allows(command)) => {
                     Err(ActionError::OutOfScope(format!(
-                        "{} is not a command that this test may run ({})",
+                        "{} is not a command that may run here ({})",
                         repr_str(command),
                         list(rules)
                     )))

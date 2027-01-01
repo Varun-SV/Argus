@@ -273,6 +273,41 @@ fn a_problem_is_said_in_plain_words() {
     );
 }
 
+/// The same as in the desktop app of the Python version.
+#[test]
+fn a_draft_says_what_is_missing() {
+    let missing = |launch: &str, step: &str| {
+        let text = format!("target: {{adapter: cli, launch: '{launch}'}}\nsteps: [{step}]\n");
+        let test = TestSpec::parse(&text, None).unwrap();
+        test.missing().map(str::to_owned)
+    };
+    for (launch, step, place) in [
+        (
+            "tool",
+            "'[TODO: say how] and wait'",
+            Some("[TODO: say how]"),
+        ),
+        (
+            "tool",
+            "'press [Save] and [insert-NAME]'",
+            Some("[insert-NAME]"),
+        ),
+        ("tool", "'press [TODOS]'", None),
+        (
+            "tool",
+            "{assert: {text_visible: ' [EXPECTED] '}}",
+            Some("[EXPECTED]"),
+        ),
+        ("tool", "{assert: {text_visible: '[TODO] milk'}}", None),
+        ("tool", "{assert: {exit_code_is: 0}}", None),
+        ("tool [REPLACE_FILE]", "wait", Some("[REPLACE_FILE]")),
+        ("tool [TODO]", "wait", None),
+        ("tool [ü", "'[expecteü]'", None),
+    ] {
+        assert_eq!(missing(launch, step).as_deref(), place, "{launch} {step}");
+    }
+}
+
 /// What a test file allows comes on top of its target (UNT-02).
 #[test]
 fn a_test_can_allow_more_than_its_target() {

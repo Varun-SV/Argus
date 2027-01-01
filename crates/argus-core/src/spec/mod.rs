@@ -367,6 +367,24 @@ impl TestSpec {
         Self::parse(&universal_newlines(&text), Some(path))
     }
 
+    /// What somebody still has to fill in, such as `[EXPECTED TEXT]`. A test with such a place
+    /// is a draft and must not run (DRF-01).
+    ///
+    /// An expected value has to be nothing else, because an app may print `[TODO] milk`. A
+    /// sentence can hold one anywhere. So can a target, if it says what is missing: a command
+    /// may pass `[TODO]` on.
+    #[must_use]
+    pub fn missing(&self) -> Option<&str> {
+        let in_steps = self.steps.iter().find_map(|step| match step {
+            Step::Sentence { text, .. } => places(text).next(),
+            Step::Check(check) => is_place(&check.expected),
+        });
+        // `[TODO]` is as long as its word and the two brackets.
+        let says_what = |place: &&str| WORDS.iter().all(|word| place.len() != word.len() + 2);
+        let in_target = || places(&self.launch).find(says_what);
+        in_steps.or_else(in_target)
+    }
+
     /// Whether a model is needed to run it.
     #[must_use]
     pub fn requires_model(&self) -> bool {
@@ -380,6 +398,35 @@ impl TestSpec {
             Some(name) => name.to_string_lossy().into_owned(),
             None => self.name.clone(),
         }
+    }
+}
+
+/// What the name of a place in a draft begins with.
+const WORDS: [&str; 4] = ["EXPECTED", "TODO", "REPLACE", "INSERT"];
+
+/// The places in a text that somebody has to fill in, such as `[TODO: say how]`.
+fn places(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices('[').filter_map(|(start, _)| {
+        let end = start + text[start..].find(']')?;
+        let inside = &text[start + 1..end];
+        let is_one = WORDS.iter().any(|word| {
+            let (Some(begin), Some(rest)) = (inside.get(..word.len()), inside.get(word.len()..))
+            else {
+                return false;
+            };
+            begin.eq_ignore_ascii_case(word)
+                && (rest.is_empty() || rest.starts_with([' ', '_', ':', '-']))
+        });
+        is_one.then_some(&text[start..=end])
+    })
+}
+
+/// The expected value, or a part of it, if it is only such a place.
+fn is_place(expected: &Value) -> Option<&str> {
+    match expected {
+        Value::Str(text) => places(text).find(|place| *place == text.trim()),
+        Value::Map(parts) => parts.iter().find_map(|(_, part)| is_place(part)),
+        _ => None,
     }
 }
 

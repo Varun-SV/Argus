@@ -120,6 +120,7 @@ jobs:
           python scripts/golden/export_actions.py --check
           python scripts/golden/export_commands.py --check
           python scripts/golden/export_runs.py --check
+          python scripts/golden/export_roams.py --check
           python scripts/golden/export_pages.py --check
           python scripts/golden/export_config.py --check
           python scripts/golden/export_state.py --check

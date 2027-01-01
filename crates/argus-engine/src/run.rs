@@ -1,7 +1,7 @@
 //! One run of one test.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use argus_adapters::Adapter;
 use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus};
@@ -75,6 +75,16 @@ struct Course {
     /// Why a run that didn't fail still doesn't pass.
     unproven: Option<String>,
 }
+
+/// Write the reports of a run that has ended. The answer is their folder.
+pub(crate) fn reports_of(project_dir: &Path, run: &RunId) -> Result<PathBuf, String> {
+    let folder = project_dir.join(".argus/runs").join(run.folder_name());
+    argus_ates::complete(&folder).map_err(|error| format!("the reports can't be written: {error}"))
+}
+
+/// Why the evidence of a run says `error` though nothing went wrong.
+pub(crate) const REFUSED: &str = "the model wanted something that was refused, and the evidence \
+                                  counts a run with such an action as an error";
 
 impl Run<'_> {
     /// Run the test. Whatever goes wrong is part of the result.
@@ -158,10 +168,7 @@ impl Run<'_> {
             Ok(sealed) => {
                 let is_error = sealed.outcome.status == RunStatus::Error;
                 if is_error && result.status != Status::Error && watch.has_refused {
-                    result.add_error(
-                        "the model wanted something that was refused, and the evidence counts a \
-                         run with such an action as an error",
-                    );
+                    result.add_error(REFUSED);
                 }
                 result.status = match sealed.outcome.status {
                     RunStatus::Passed => Status::Pass,
@@ -181,12 +188,11 @@ impl Run<'_> {
     /// Write the reports. Somebody may count on them, such as a build server on `junit.xml`, so
     /// without them the run is an error, as in the Python version. Its evidence stays.
     fn write_reports(&self, result: &mut RunResult, run: &RunId) {
-        let folder = self.project_dir.join(".argus/runs").join(run.folder_name());
-        match argus_ates::complete(&folder) {
+        match reports_of(self.project_dir, run) {
             Ok(reports) => result.reports = Some(reports),
-            Err(error) => {
+            Err(problem) => {
                 result.status = Status::Error;
-                result.add_error(&format!("the reports can't be written: {error}"));
+                result.add_error(&problem);
             }
         }
     }

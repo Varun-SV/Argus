@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use argus_adapters::{Abilities, Ability, Adapter, AdapterError, Observation};
-use argus_ates::{AttemptEnd, CheckResult, EvidenceError, NoPicture, Recorder, Seen};
+use argus_ates::{AttemptEnd, CheckResult, EvidenceError, NoPicture, Recorder, Seen, Shows};
 use argus_core::actions::{Action, ActionError, Scope};
 use argus_core::python::strip;
 use argus_core::spec::Check;
@@ -23,7 +23,7 @@ use crate::{checks, prompt, reply};
 /// So many actions may one sentence take.
 const ACTIONS: usize = 10;
 /// How long an application gets to react to an action.
-const REACTS: Duration = Duration::from_millis(400);
+pub(crate) const REACTS: Duration = Duration::from_millis(400);
 
 /// Why a run can't go on.
 #[derive(Debug)]
@@ -77,6 +77,9 @@ pub(crate) struct Watch<'a> {
 pub trait Limit: fmt::Debug {
     /// The reason, or `None` while it may go on.
     fn reason(&self) -> Option<String>;
+
+    /// The limits in a few words.
+    fn describe(&self) -> String;
 }
 
 /// The limits of a run in time and tokens.
@@ -91,6 +94,10 @@ pub struct BudgetLimit {
 impl Limit for BudgetLimit {
     fn reason(&self) -> Option<String> {
         self.budget.exhausted(self.tracker.usage())
+    }
+
+    fn describe(&self) -> String {
+        self.budget.describe()
     }
 }
 
@@ -134,15 +141,17 @@ impl Watch<'_> {
     fn look_after_failure(&mut self, adapter: &mut dyn Adapter) -> Result<(), Trouble> {
         match self.look(adapter, true) {
             Err(Trouble::Evidence(error)) => Err(error.into()),
-            Err(_) => Ok(self.recorder.no_picture(NoPicture::NotSeen)?),
-            Ok(seen) => self.keep(seen.picture.as_deref()),
+            Err(_) => Ok(self
+                .recorder
+                .no_picture(NoPicture::NotSeen, Shows::Failure)?),
+            Ok(seen) => self.keep(seen.picture.as_deref(), Shows::Failure),
         }
     }
 
-    fn keep(&mut self, picture: Option<&[u8]>) -> Result<(), Trouble> {
+    pub(crate) fn keep(&mut self, picture: Option<&[u8]>, of: Shows<'_>) -> Result<(), Trouble> {
         let kept = match picture {
-            Some(picture) => self.recorder.picture(picture),
-            None => self.recorder.no_picture(NoPicture::NotShown),
+            Some(picture) => self.recorder.picture(picture, of),
+            None => self.recorder.no_picture(NoPicture::NotShown, of),
         };
         Ok(kept?)
     }
@@ -178,7 +187,7 @@ pub(crate) fn check(
     };
     result.actual = Some(actual);
     if !outcome.holds {
-        watch.keep(outcome.picture.as_deref())?;
+        watch.keep(outcome.picture.as_deref(), Shows::Failure)?;
     }
     watch.recorder.checked(check, recorded)?;
     watch.recorder.end(result.status.as_end())?;
@@ -217,6 +226,19 @@ pub(crate) fn sentence(
         number += 1;
         watch.recorder.begin_again(index, &attempt, number.into())?;
     }
+}
+
+/// What came of an action.
+#[derive(Debug)]
+pub(crate) enum Done {
+    /// It was carried out. The note says what happened.
+    Well(String),
+    /// Nothing happened, because what it names can't be reached now.
+    Missed(AdapterError),
+    /// Nothing happened, because it can't be done here or isn't allowed.
+    Refused(AdapterError),
+    /// It went wrong.
+    Failed(AdapterError),
 }
 
 /// What came of one question to the model.
@@ -305,21 +327,17 @@ impl Actor<'_> {
             return Ok(Turn::Over(status, text("note").unwrap_or_default()));
         }
         match self.act(&answer, adapter, watch)? {
-            Ok(mut note) => {
-                let why = answer.get("why").map(yaml::Value::from);
-                if let Some(why) = why.filter(yaml::Value::is_truthy) {
-                    note += &format!(" \u{2014} {}", why.to_text());
-                }
-                Ok(Turn::Next(note))
+            Done::Well(note) => Ok(Turn::Next(note + &why(&answer))),
+            Done::Failed(AdapterError::Stopped) => wrong(STOPPED.to_owned()),
+            Done::Missed(error) | Done::Refused(error) | Done::Failed(error) => {
+                Ok(Turn::Next(format!("{kind} FAILED: {error}")))
             }
-            Err(AdapterError::Stopped) => wrong(STOPPED.to_owned()),
-            Err(error) => Ok(Turn::Next(format!("{kind} FAILED: {error}"))),
         }
     }
 
     /// What can be done, with the limits of the test. The address is that of the page that is
     /// open.
-    fn abilities(&self, adapter: &mut dyn Adapter, address: Option<&str>) -> Abilities {
+    pub(crate) fn abilities(&self, adapter: &mut dyn Adapter, address: Option<&str>) -> Abilities {
         let mut abilities = adapter.abilities();
         let limits = abilities
             .actions
@@ -340,13 +358,12 @@ impl Actor<'_> {
 
     /// Carry out an action. From the moment when it is committed, nobody knows what it
     /// changed until it is done.
-    fn act(
+    pub(crate) fn act(
         &self,
         answer: &Value,
         adapter: &mut dyn Adapter,
         watch: &mut Watch<'_>,
-    ) -> Result<Result<String, AdapterError>, Trouble> {
-        let proposed = watch.recorder.proposed(answer)?;
+    ) -> Result<Done, Trouble> {
         let mut blocked = |error| {
             watch.is_out_of_scope |= matches!(error, ActionError::OutOfScope(_));
             AdapterError::Refused(format!("action blocked: {error}"))
@@ -362,23 +379,43 @@ impl Actor<'_> {
                 let checked = self.scope.check_on_page(&action, address);
                 checked.map(|()| action).map_err(&mut blocked)
             });
+        // A button that is covered or gone is a plan that no longer fits. It is no action.
+        if let Ok(action) = &allowed
+            && let Err(error) = adapter.reach(action)
+        {
+            return Ok(match error {
+                AdapterError::Stopped => Done::Failed(error),
+                _ => Done::Missed(error),
+            });
+        }
+        let proposed = watch.recorder.proposed(answer)?;
         let action = match allowed {
             Ok(action) => action,
             Err(error) => {
                 watch.has_refused = true;
-                return Ok(Err(error));
+                return Ok(Done::Refused(error));
             }
         };
         watch.recorder.committed(&proposed, &action)?;
-        let done = adapter.act(&action, watch.stop);
-        if done.is_ok() {
-            watch.recorder.executed(&proposed)?;
-        } else {
-            watch.is_uncertain = true;
-            watch.recorder.unknown(&proposed)?;
+        match adapter.act(&action, watch.stop) {
+            Ok(note) => {
+                watch.recorder.executed(&proposed)?;
+                Ok(Done::Well(note))
+            }
+            Err(error) => {
+                watch.is_uncertain = true;
+                watch.recorder.unknown(&proposed)?;
+                Ok(Done::Failed(error))
+            }
         }
-        Ok(done)
     }
+}
+
+/// Why the model wanted something, to put after a note.
+pub(crate) fn why(answer: &Value) -> String {
+    let why = answer.get("why").map(yaml::Value::from);
+    let why = why.filter(yaml::Value::is_truthy);
+    why.map_or_else(String::new, |why| format!(" \u{2014} {}", why.to_text()))
 }
 
 impl Status {

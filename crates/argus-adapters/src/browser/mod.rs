@@ -429,6 +429,17 @@ impl Adapter for Browser {
         Ok(())
     }
 
+    fn reach(&mut self, action: &Action) -> Result<(), AdapterError> {
+        match action.kind() {
+            Kind::Click(_, place) => place.element.map(|element| (element, false)),
+            Kind::Type { element, .. } => element.map(|element| (element, true)),
+            _ => None,
+        }
+        .map_or(Ok(()), |(element, typing)| {
+            self.ready(element, typing).map(|_| ())
+        })
+    }
+
     fn act(&mut self, action: &Action, stop: &Stop) -> Result<String, AdapterError> {
         self.session()?;
         self.abilities().allow(self.name(), action)?;

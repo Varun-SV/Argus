@@ -1,4 +1,4 @@
-//! `argus-next run` with real programs, and a small web server in place of Ollama.
+//! `argus-next run` and `argus-next roam` with real programs, and a small web server in place of Ollama.
 
 #![allow(clippy::unwrap_used)] // a broken fixture should stop the test
 
@@ -63,7 +63,7 @@ fn results(project: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// An Ollama that says this, one after the other. Each question comes back on the channel.
+/// An Ollama that says this, one after the other, and then nothing that can be used. Each question comes back on the channel.
 fn ollama(answers: Vec<Value>) -> (String, Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -75,7 +75,7 @@ fn ollama(answers: Vec<Value>) -> (String, Receiver<String>) {
             let answer = if path == "/api/chat" {
                 let question = body.pointer("/messages/1/content").unwrap();
                 let _ = told.send(question.as_str().unwrap().to_owned());
-                let text = answers.next().unwrap().to_string();
+                let text = answers.next().unwrap_or_else(|| json!("?")).to_string();
                 json!({
                     "message": {"role": "assistant", "content": text},
                     "prompt_eval_count": 100,
@@ -391,6 +391,90 @@ fn what_this_preview_cannot_do_is_refused() {
     for project in [here, window, website] {
         assert!(!project.path().join(".argus/runs").exists());
     }
+}
+
+/// A program is explored with any arguments, and no other one is started. The next roam goes on
+/// from there, and the draft of a test for a finding can't run yet (DRF-01).
+#[test]
+fn a_program_is_explored() {
+    let target = program("tokens");
+    let wants = |command: &str| json!({"action": "run", "command": command});
+    let bug =
+        json!({"action": "report_bug", "title": "It counts\u{1b}[31m wrong", "severity": "High"});
+    let answers = vec![
+        wants(&program("tokens --help")),
+        wants(&program("--help")),
+        bug,
+    ];
+    let (address, questions) = ollama(answers);
+    let here = project(&address, &json!({}));
+    fs::remove_file(here.path().join(".argus/one.test.yaml")).unwrap();
+    let roam = ["roam", &target, "--adapter", "cli"];
+    let (code, text) = run(here.path(), &roam);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("1 finding\n  high    It counts"), "{text}");
+    assert!(text.contains("run only the given command"), "{text}");
+    assert!(!text.contains('\u{1b}'), "{text}");
+    let questions: Vec<String> = questions.try_iter().collect();
+    assert!(
+        questions[1].contains("Usage: argus-next tokens"),
+        "{}",
+        questions[1]
+    );
+    assert!(!questions[2].contains("Explore TARGET"), "{}", questions[2]);
+
+    let folders = fs::read_dir(here.path().join(".argus/roam")).unwrap();
+    let mut folders = folders.map(|entry| entry.unwrap().path());
+    let folder = folders.find(|folder| !folder.ends_with("memory")).unwrap();
+    let report = fs::read_to_string(folder.join("report.md")).unwrap();
+    assert!(text.contains(&format!("{}", Path::new("report.md").display())));
+    assert!(report.contains("It counts"), "{report}");
+    let draft = folder.join("regression-01-it-counts-31m-wrong.test.yaml");
+    let (code, text) = run(here.path(), &["run", draft.to_str().unwrap()]);
+    assert!(
+        code == 2 && text.contains("this is a draft. Put what you mean"),
+        "{text}"
+    );
+    assert!(results(here.path()).is_empty());
+
+    let (address, questions) = ollama(Vec::new());
+    let config = json!({
+        "provider": "ollama",
+        "providers": {"ollama": {"model": "model-1", "base_url": address}},
+    });
+    fs::write(here.path().join(".argus/config.yaml"), config.to_string()).unwrap();
+    for (option, knows) in [(&["--memory"], true), (&["--no-memory"], false)] {
+        let (code, text) = run(here.path(), &[&roam[..], option].concat());
+        assert!(code == 1 && text.contains("5 answers in a row"), "{text}");
+        let asked: Vec<String> = questions.try_iter().collect();
+        assert_eq!(asked[0].contains("tokens --help"), knows, "{}", asked[0]);
+    }
+}
+
+/// An address alone says that it is a website. What links to another one can be looked at only.
+#[test]
+fn a_website_is_explored() {
+    let Some(browser) = browser() else { return };
+    let other = site("<title>Help</title><input aria-label='Ask us'>".to_owned());
+    let shop = site(format!(
+        "<title>Shop</title><button>Buy</button><a href='{other}'>Help</a>"
+    ));
+    let act = |element: i64| json!({"action": "click", "element_id": element});
+    let (address, questions) = ollama(vec![act(0)]);
+    let here = project(&address, &json!({}));
+    let config = json!({
+        "provider": "ollama",
+        "providers": {"ollama": {"model": "model-1", "base_url": address}},
+        "browser": browser,
+    });
+    fs::write(here.path().join(".argus/config.yaml"), config.to_string()).unwrap();
+    let (code, text) = run(here.path(), &["roam", &shop]);
+    assert!(code == 1 && text.contains("clicked element 0"), "{text}");
+    let questions: Vec<String> = questions.try_iter().collect();
+    assert!(
+        questions[0].contains("Buy") && questions.len() == 6,
+        "{questions:?}"
+    );
 }
 
 /// Ctrl+C ends the test, and what it found until then is kept.
