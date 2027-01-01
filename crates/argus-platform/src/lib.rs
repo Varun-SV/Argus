@@ -4,6 +4,8 @@
 
 #[cfg(windows)]
 pub mod code_page;
+#[cfg(windows)]
+pub mod desktop;
 pub mod process;
 #[cfg(windows)]
 pub mod protect;

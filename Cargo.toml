@@ -104,7 +104,9 @@ unicode-width = "=0.2.3"
 url = "=2.5.9"
 # Identity and number of names of an open file on Windows.
 winapi-util = "=0.1.11"
-# Calls to Windows. Only argus-platform uses it, because they are unsafe.
+# Calls to Windows. Only argus-platform uses these, because they are unsafe. The first one is
+# for what has objects, such as UI Automation.
+windows = "=0.61.3"
 windows-sys = "=0.61.2"
 
 # Internal crates.

@@ -212,6 +212,7 @@ name = "argus-platform"
 version = "0.0.0"
 dependencies = [
  "rustix",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
