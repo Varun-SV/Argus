@@ -6,12 +6,11 @@
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read as _};
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use argus_adapters::{Element, End, Observation};
 use argus_core::python::{repr_str, strip};
-use argus_core::spec::{Assertion, Condition, GuestPath, Wanted, Which};
+use argus_core::spec::{Assertion, Condition, Excerpt, GuestPath, Wanted, Which};
 use regex::Regex;
 
 use super::Answer;
@@ -36,46 +35,6 @@ pub(super) fn evaluate(condition: &Condition, place: &Place<'_>) -> (Answer, Str
         (Condition::NoText(text), None) => place.no_text(text),
         (Condition::Elements(which, wanted), None) => elements(which, wanted, place.seen),
         (Condition::Pattern(pattern), None) => place.pattern(pattern),
-    }
-}
-
-/// A text that the application shows.
-struct Text<'a> {
-    text: &'a str,
-    /// Something is missing before it.
-    is_cut_before: bool,
-    /// Something may be missing after it.
-    is_cut_after: bool,
-}
-
-impl Text<'_> {
-    /// Where the pattern is found. What is missing could change where a text, a line or a word
-    /// begins or ends, so the pattern has to be found whatever is there.
-    fn find(&self, pattern: &Regex) -> Option<Range<usize>> {
-        if !self.is_cut_before && !self.is_cut_after {
-            return Some(pattern.find(self.text)?.range());
-        }
-        // A pattern sees no more of it than whether it is a letter, in the sense of ASCII or of
-        // Unicode, or the end of a line.
-        let unknown: &[&str] = &["x", "é", " ", "\n", "\r"];
-        let beside = |is_cut: bool| if is_cut { unknown } else { &[""] };
-        let mut all = None;
-        for before in beside(self.is_cut_before) {
-            for after in beside(self.is_cut_after) {
-                let whole = [before, self.text, after].concat();
-                let found = pattern.find_at(&whole, before.len())?;
-                let (start, end) = (found.start() - before.len(), found.end() - before.len());
-                let end = end.min(self.text.len());
-                // It may go on into what is missing, but must neither begin there nor need it.
-                self.text.get(start..)?;
-                let own = pattern.find_at(self.text, start)?.range();
-                if own != (start..end) {
-                    return None;
-                }
-                all = Some(own);
-            }
-        }
-        all
     }
 }
 
@@ -109,9 +68,9 @@ impl<'a> Place<'a> {
     }
 
     /// Every text in which a pattern can be found.
-    fn texts(&self) -> Vec<Text<'a>> {
+    fn texts(&self) -> Vec<Excerpt<'a>> {
         let seen = self.seen;
-        let printed = |text: &'a Option<String>, dropped: u64| Text {
+        let printed = |text: &'a Option<String>, dropped: u64| Excerpt {
             text: text.as_deref().unwrap_or_default(),
             is_cut_before: dropped > 0,
             is_cut_after: false,
@@ -124,7 +83,7 @@ impl<'a> Place<'a> {
             Assertion::StderrMatches => return vec![stderr],
             _ => vec![stdout, stderr],
         };
-        let shown = |text: &'a str, is_cut_after: bool| Text {
+        let shown = |text: &'a str, is_cut_after: bool| Excerpt {
             text,
             is_cut_before: false,
             is_cut_after,
