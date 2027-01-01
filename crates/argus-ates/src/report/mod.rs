@@ -78,7 +78,28 @@ pub fn complete(run_dir: &Path) -> Result<PathBuf, EvidenceError> {
     let whole = std::path::absolute(run_dir);
     let whole = whole.map_err(|error| EvidenceError::unreadable(REPORT, error))?;
     let project_dir = whole.ancestors().nth(3).unwrap_or(&whole);
-    let (folder, _run) = patiently(|| lock(project_dir, &sealed.outcome.run))?;
+    let run = &sealed.outcome.run;
+    // A copy can lie somewhere else, and there may be another run where this one would belong.
+    let its_place = project_dir.join(".argus/runs").join(run.folder_name());
+    let is_the_same = |place: &Path| {
+        let (place, given) = (place.canonicalize()?, run_dir.canonicalize()?);
+        Ok::<_, io::Error>(place == given)
+    };
+    if !is_the_same(&its_place).unwrap_or(false) {
+        return Err(EvidenceError::unwritable(
+            REPORT,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "{} isn't a run in the .argus folder of a project",
+                    run_dir.display()
+                ),
+            ),
+        ));
+    }
+    let (folder, _run) = patiently(|| lock(project_dir, run))?;
+    // Nobody else changes it from here on.
+    let sealed = verify(&folder)?;
     let manifest = model::digest_of_manifest(&folder)?;
     ledger::add_result(&folder, &sealed.outcome, &manifest)?;
     write(&folder, &sealed)
@@ -188,8 +209,17 @@ pub fn step_counts(sealed: &Sealed) -> StepCounts {
 /// Write a file that nobody sees half written.
 pub(crate) fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     paths::refuse_link(path)?;
-    if fs::read(path).is_ok_and(|found| found == bytes) {
-        return Ok(());
+    match fs::symlink_metadata(path) {
+        Ok(found) if !found.is_file() => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} isn't a file", path.display()),
+            ));
+        }
+        Ok(_) if read_file(path, LARGEST_REPORT).is_ok_and(|found| found == bytes) => {
+            return Ok(());
+        }
+        _ => {}
     }
     let folder = path.parent().unwrap_or(path);
     let mut file = tempfile::Builder::new()
