@@ -22,7 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal
-      - run: cargo test --locked -p argus-adapters --test desktop -- --nocapture --test-threads 1
+      - run: cargo test --locked -p argus-platform desktop::probe::wha -- --nocapture --test-threads 1
+      - if: always()
+        run: cargo test --locked -p argus-adapters --test desktop -- --nocapture --test-threads 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:

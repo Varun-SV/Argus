@@ -7,6 +7,8 @@
 
 mod controls;
 mod picture;
+#[cfg(test)]
+mod probe;
 mod windows;
 
 use std::sync::OnceLock;

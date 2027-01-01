@@ -273,3 +273,32 @@ fn encode(drawn: &Drawn, how: Picture) -> windows::core::Result<Vec<u8>> {
         Ok(bytes)
     }
 }
+
+/// The darkest place of each part of a picture, for the trial.
+#[cfg(test)]
+pub(super) fn overview(windows: &[WindowId]) -> Vec<String> {
+    let windows = windows.to_vec();
+    let drawn = super::within(LIMIT, move || draw(&windows), || false);
+    let Some(drawn) = drawn.flatten() else {
+        return vec!["nothing".to_owned()];
+    };
+    let size = |size: i32| usize::try_from(size).unwrap_or_default();
+    let (width, height) = (size(drawn.width), size(drawn.height));
+    let part = |across: usize, down: usize| {
+        let mut darkest = 255_u8;
+        for y in (down * 10..(down * 10 + 10).min(height)).step_by(1) {
+            for x in across * 5..(across * 5 + 5).min(width) {
+                let place = y * stride(drawn.width) + x * 3;
+                darkest = darkest.min(drawn.pixels[place + 1]);
+            }
+        }
+        b"#%*+=-:. "[usize::from(darkest) * 8 / 255] as char
+    };
+    let lines = (0..height.div_ceil(10)).map(|down| {
+        let parts = (0..width.div_ceil(5)).map(|across| part(across, down));
+        parts.collect()
+    });
+    std::iter::once(format!("{width} x {height}"))
+        .chain(lines)
+        .collect()
+}
