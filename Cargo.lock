@@ -158,6 +158,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "argus-engine"
+version = "0.0.0"
+dependencies = [
+ "argus-adapters",
+ "argus-ates",
+ "argus-core",
+ "argus-providers",
+ "aws-lc-rs",
+ "jiff",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "argus-platform"
 version = "0.0.0"
 dependencies = [

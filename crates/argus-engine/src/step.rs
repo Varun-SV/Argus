@@ -1,0 +1,335 @@
+//! The steps of a test: sentences that a model carries out, and checks.
+
+use std::fmt;
+use std::time::Duration;
+
+use argus_adapters::{Adapter, AdapterError, Observation};
+use argus_ates::{AttemptEnd, CheckResult, EvidenceError, NoPicture, Recorder, Seen};
+use argus_core::actions::{Action, Scope};
+use argus_core::python::strip;
+use argus_core::spec::Check;
+use argus_core::stop::Stop;
+use argus_core::yaml;
+use argus_providers::Question;
+use serde_json::Value;
+
+use crate::clock::Clock;
+use crate::model::{Model, STOPPED};
+use crate::result::{Status, StepResult};
+use crate::{checks, prompt, reply};
+
+/// So many actions may one sentence take.
+const ACTIONS: usize = 10;
+/// How long an application gets to react to an action.
+const REACTS: Duration = Duration::from_millis(400);
+
+/// Why a run can't go on.
+#[derive(Debug)]
+pub(crate) enum Trouble {
+    Adapter(AdapterError),
+    Evidence(EvidenceError),
+    /// An action went wrong, and nobody knows what it changed.
+    Uncertain,
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Adapter(error) => error.fmt(f),
+            Self::Evidence(error) => error.fmt(f),
+            Self::Uncertain => f.write_str(
+                "an action went wrong, and nobody knows what it changed, so nothing more was done",
+            ),
+        }
+    }
+}
+
+impl From<AdapterError> for Trouble {
+    fn from(error: AdapterError) -> Self {
+        Self::Adapter(error)
+    }
+}
+
+impl From<EvidenceError> for Trouble {
+    fn from(error: EvidenceError) -> Self {
+        Self::Evidence(error)
+    }
+}
+
+/// What every step needs of its run.
+#[derive(Debug)]
+pub(crate) struct Watch<'a> {
+    pub(crate) clock: &'a dyn Clock,
+    pub(crate) stop: &'a Stop,
+    pub(crate) limit: &'a dyn Limit,
+    pub(crate) recorder: Recorder,
+    /// See [`Trouble::Uncertain`].
+    pub(crate) is_uncertain: bool,
+}
+
+/// Says why a run has to end, if it has to. `None` while it may go on.
+pub trait Limit: fmt::Debug {
+    /// The reason.
+    fn reason(&self) -> Option<String>;
+}
+
+impl Watch<'_> {
+    /// Why the run has to end, or `None` while it may go on.
+    pub(crate) fn is_over(&self) -> Option<String> {
+        if self.stop.is_stopped() {
+            return Some(STOPPED.to_owned());
+        }
+        self.limit.reason()
+    }
+
+    pub(crate) fn pause(&self, time: Duration) {
+        self.clock.sleep(time, self.stop);
+    }
+
+    /// Look at the application, and record that.
+    pub(crate) fn look(
+        &mut self,
+        adapter: &mut dyn Adapter,
+        with_picture: bool,
+    ) -> Result<Observation, Trouble> {
+        if self.is_uncertain {
+            return Err(Trouble::Uncertain);
+        }
+        let seen = adapter.observe(with_picture)?;
+        self.recorder.seen(&Seen {
+            alive: seen.alive,
+            elements: seen.elements.len(),
+            dialogs: seen.dialogs.len(),
+            error: seen.error.as_ref().is_some_and(|error| !error.is_empty()),
+            stdout: seen.stdout.is_some(),
+            stderr: seen.stderr.is_some(),
+            address: seen.address.is_some(),
+            picture: seen.picture.is_some(),
+        })?;
+        Ok(seen)
+    }
+
+    /// Look once more after a failure, because a picture can show what went wrong.
+    fn look_after_failure(&mut self, adapter: &mut dyn Adapter) -> Result<(), Trouble> {
+        match self.look(adapter, true) {
+            Err(Trouble::Evidence(error)) => Err(error.into()),
+            Err(_) => Ok(self.recorder.no_picture(NoPicture::NotSeen)?),
+            Ok(seen) => self.keep(seen.picture.as_deref()),
+        }
+    }
+
+    fn keep(&mut self, picture: Option<&[u8]>) -> Result<(), Trouble> {
+        let kept = match picture {
+            Some(picture) => self.recorder.picture(picture),
+            None => self.recorder.no_picture(NoPicture::NotShown),
+        };
+        Ok(kept?)
+    }
+}
+
+/// Evaluate a check.
+pub(crate) fn check(
+    check: &Check,
+    index: usize,
+    adapter: &mut dyn Adapter,
+    watch: &mut Watch<'_>,
+) -> Result<StepResult, Trouble> {
+    watch.recorder.begin(index)?;
+    let outcome = checks::wait_for(check, adapter, watch)?;
+    let mut result = StepResult::new(index, "assert", check.to_string());
+    result.expected = Some(check.to_string());
+    let mut actual = outcome.actual;
+    let recorded = if outcome.holds {
+        result.status = Status::Pass;
+        CheckResult::Passed
+    } else if let Some(reason) = outcome.interrupted {
+        // Nobody waited long enough, so it decided nothing.
+        result.status = Status::Error;
+        result.note = Some(format!("check not finished: {reason}"));
+        CheckResult::Error
+    } else {
+        result.status = Status::Fail;
+        let waited = outcome.waited.as_secs_f64();
+        if waited >= 0.1 {
+            actual += &format!(" (waited {waited:.1}s)");
+        }
+        CheckResult::Failed
+    };
+    result.actual = Some(actual);
+    if !outcome.holds {
+        watch.keep(outcome.picture.as_deref())?;
+    }
+    watch.recorder.checked(check, recorded)?;
+    watch.recorder.end(result.status.as_end())?;
+    Ok(result)
+}
+
+/// Who carries out the sentences.
+#[derive(Debug)]
+pub(crate) struct Actor<'a> {
+    pub(crate) model: &'a dyn Model,
+    pub(crate) scope: &'a Scope,
+    pub(crate) sees: bool,
+}
+
+/// Carry out a sentence, and try it again if it doesn't work.
+pub(crate) fn sentence(
+    (text, kind): (&str, &str),
+    index: usize,
+    retries: i64,
+    actor: &Actor<'_>,
+    adapter: &mut dyn Adapter,
+    watch: &mut Watch<'_>,
+) -> Result<StepResult, Trouble> {
+    watch.recorder.begin(index)?;
+    let mut number = 1_u32;
+    loop {
+        let mut result = StepResult::new(index, kind, text.to_owned());
+        actor.carry_out(text, &mut result, adapter, watch)?;
+        let attempt = watch.recorder.end(result.status.as_end())?;
+        // It worked at last, or never.
+        result.flaky = number > 1;
+        let is_last = i64::from(number) > retries || watch.stop.is_stopped();
+        if result.status == Status::Pass || is_last {
+            return Ok(result);
+        }
+        number += 1;
+        watch.recorder.begin_again(index, &attempt, number.into())?;
+    }
+}
+
+/// What came of one question to the model.
+enum Turn {
+    /// The step is finished, or can't go on.
+    Over(Status, String),
+    /// An action was done, or refused. This goes into the next question.
+    Next(String),
+}
+
+impl Actor<'_> {
+    fn carry_out(
+        &self,
+        goal: &str,
+        result: &mut StepResult,
+        adapter: &mut dyn Adapter,
+        watch: &mut Watch<'_>,
+    ) -> Result<(), Trouble> {
+        for _ in 0..ACTIONS {
+            match self.turn(goal, &result.actions, adapter, watch)? {
+                Turn::Over(status, note) => {
+                    result.status = status;
+                    result.note = Some(note);
+                    if status != Status::Pass {
+                        watch.look_after_failure(adapter)?;
+                    }
+                    return Ok(());
+                }
+                Turn::Next(what) => result.actions.push(what),
+            }
+            watch.pause(REACTS);
+        }
+        result.status = Status::Fail;
+        result.note = Some(format!("step not completed within {ACTIONS} actions"));
+        watch.look_after_failure(adapter)
+    }
+
+    /// Look, ask the model and do what it says.
+    fn turn(
+        &self,
+        goal: &str,
+        history: &[String],
+        adapter: &mut dyn Adapter,
+        watch: &mut Watch<'_>,
+    ) -> Result<Turn, Trouble> {
+        let wrong = |note: String| Ok(Turn::Over(Status::Error, note));
+        if watch.stop.is_stopped() {
+            return wrong(STOPPED.to_owned());
+        }
+        let seen = watch.look(adapter, self.sees)?;
+        if !seen.alive {
+            return wrong(
+                seen.error
+                    .unwrap_or_else(|| "target process exited".to_owned()),
+            );
+        }
+        let user = prompt::question(goal, history, &seen, &adapter.abilities());
+        let pictures: Vec<Vec<u8>> = seen.picture.into_iter().filter(|_| self.sees).collect();
+        let question = Question {
+            system: prompt::SYSTEM,
+            user: &user,
+            pictures: &pictures,
+        };
+        let answer = match self.model.ask(&question, watch.stop) {
+            Ok(answer) => answer,
+            Err(problem) => return wrong(problem),
+        };
+        let answer = match reply::action_in(&answer) {
+            Ok(action) => action,
+            Err(problem) => return wrong(problem),
+        };
+        let text = |name: &str| {
+            let value = answer.get(name)?;
+            Some(yaml::Value::from(value).to_text())
+        };
+        let kind = text("action").unwrap_or_default();
+        if kind == "done" {
+            // Some models put the value in quotes.
+            let success = text("success").unwrap_or_default();
+            let status = if strip(&success).eq_ignore_ascii_case("true") {
+                Status::Pass
+            } else {
+                Status::Fail
+            };
+            return Ok(Turn::Over(status, text("note").unwrap_or_default()));
+        }
+        match self.act(&answer, adapter, watch)? {
+            Ok(mut note) => {
+                let why = answer.get("why").map(yaml::Value::from);
+                if let Some(why) = why.filter(yaml::Value::is_truthy) {
+                    note += &format!(" \u{2014} {}", why.to_text());
+                }
+                Ok(Turn::Next(note))
+            }
+            Err(AdapterError::Stopped) => wrong(STOPPED.to_owned()),
+            Err(error) => Ok(Turn::Next(format!("{kind} FAILED: {error}"))),
+        }
+    }
+
+    /// Carry out an action. From the moment when it is committed, nobody knows what it
+    /// changed until it is done.
+    fn act(
+        &self,
+        answer: &Value,
+        adapter: &mut dyn Adapter,
+        watch: &mut Watch<'_>,
+    ) -> Result<Result<String, AdapterError>, Trouble> {
+        let proposed = watch.recorder.proposed(answer)?;
+        let allowed = Action::from_model(answer)
+            .and_then(|action| self.scope.check(&action).map(|()| action))
+            .map_err(|error| AdapterError::Refused(format!("action blocked: {error}")))
+            .and_then(|action| adapter.check(&action).map(|()| action));
+        let action = match allowed {
+            Ok(action) => action,
+            Err(error) => return Ok(Err(error)),
+        };
+        watch.recorder.committed(&proposed, &action)?;
+        let done = adapter.act(&action, watch.stop);
+        if done.is_ok() {
+            watch.recorder.executed(&proposed)?;
+        } else {
+            watch.is_uncertain = true;
+            watch.recorder.unknown(&proposed)?;
+        }
+        Ok(done)
+    }
+}
+
+impl Status {
+    fn as_end(self) -> AttemptEnd {
+        match self {
+            Self::Pass => AttemptEnd::Passed,
+            Self::Fail => AttemptEnd::Failed,
+            Self::Error | Self::Skipped => AttemptEnd::Error,
+        }
+    }
+}

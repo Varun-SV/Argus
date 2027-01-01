@@ -29,6 +29,11 @@ const STATUS_RULES: &str = "ates-status-v1";
 const LARGEST_EVIDENCE: u64 = 1024 * 1024 * 1024;
 const LARGEST_DOCUMENT: u64 = 64 * 1024 * 1024;
 
+/// A picture or a file of the run, in messages.
+pub(crate) const KEPT_FILE: &str = "a kept file";
+/// The key for the numbers of kept files. It stays in the folder of the run.
+pub(crate) const KEPT_FILE_KEY: &str = ".ates-artifact-hmac-key";
+
 /// How a run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunStatus {
@@ -436,9 +441,8 @@ fn kept_file(artifact: Option<&Value>) -> Option<Value> {
 }
 
 fn check_kept_file(run_dir: &Path, record: &Value) -> Result<(), EvidenceError> {
-    const FILE: &str = "a kept file";
     let wrong = |what: &str| EvidenceError::not_genuine(what);
-    let unreadable = |error| EvidenceError::unreadable(FILE, error);
+    let unreadable = |error| EvidenceError::unreadable(KEPT_FILE, error);
     let path = record["path"].as_str().filter(|path| is_kept_path(path));
     let path = path.ok_or_else(|| wrong("artifact path is invalid"))?;
     let (size, digest) = digest_of(run_dir, path).map_err(unreadable)?;
@@ -457,7 +461,7 @@ fn check_kept_file(run_dir: &Path, record: &Value) -> Result<(), EvidenceError> 
             "retained artifact SHA-256 does not match canonical evidence",
         ));
     }
-    let key = read_file(&run_dir.join(".ates-artifact-hmac-key"), 32).map_err(unreadable)?;
+    let key = read_file(&run_dir.join(KEPT_FILE_KEY), 32).map_err(unreadable)?;
     let key = hmac::Key::new(hmac::HMAC_SHA256, &key);
     let found = format!("hmac:{}", hex(hmac::sign(&key, digest.as_ref()).as_ref()));
     constant_time::verify_slices_are_equal(expected.as_bytes(), found.as_bytes())
