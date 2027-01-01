@@ -5,8 +5,8 @@ needs a Windows guest that only exists once [ADR-002](../../docs/rearchitecture/
 is decided and built.
 
 GitHub already runs part of this for every pull request that touches the Capsule code
-(workflow *Capsule native checks*): a real Hyper-V on Windows Server 2025, and real Linux
-guests on KVM and Hyper-V.
+(workflow *Capsule native checks*): a real Hyper-V on Windows Server 2025, real Linux
+guests on KVM and Hyper-V, and an Ubuntu image that Argus builds from the official installer.
 
 ## Part 1: your Windows PC, about ten minutes
 
