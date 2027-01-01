@@ -6,7 +6,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::identity::{NodeKey, fingerprint, sha256, signed_message, verify_signature};
+use crate::identity::{
+    IdentityError, NodeKey, fingerprint, random, sha256, signed_message, verify_signature,
+};
 
 /// A message that can't be accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +39,12 @@ pub(crate) fn is_id(text: &str, prefix: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     })
+}
+
+/// A name that nothing else has.
+pub(crate) fn new_id(prefix: &str) -> Result<String, IdentityError> {
+    let number = u128::from_be_bytes(random()?);
+    Ok(format!("{prefix}-{number:032x}"))
 }
 
 fn expect_id(text: &str, prefix: &str, what: &str) -> Result<(), MessageError> {
@@ -210,7 +218,7 @@ impl EnrollmentAcknowledgement {
 }
 
 /// What a Node could take on. Nobody uses it while runs are only watched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capacity {
     /// Most runs at once.
@@ -398,6 +406,16 @@ impl Heartbeat {
         payload
     }
 
+    /// The message as it is sent.
+    pub(crate) fn on_the_wire(&self) -> Value {
+        let mut message = self.payload();
+        if let Some(message) = message.as_object_mut() {
+            let proof = self.proof_signature.clone();
+            message.insert("proof_signature".to_owned(), proof.into());
+        }
+        message
+    }
+
     /// Digest of what is signed. Two messages with the same name must have the same.
     #[must_use]
     pub fn request_digest(&self) -> String {
@@ -515,6 +533,11 @@ impl ClockAnswer {
             );
         }
         payload
+    }
+
+    /// Digest of what is signed.
+    pub(crate) fn request_digest(&self) -> String {
+        sha256(&argus_ates::json::canonical(&self.payload()))
     }
 
     /// Check the form and the proof.

@@ -93,6 +93,23 @@ impl EvidenceReader {
         })
     }
 
+    /// Go on behind an event that another reader has read: its number, and the
+    /// [`Self::position`] behind it. What comes before isn't read again.
+    ///
+    /// # Errors
+    /// As for [`Self::open`].
+    pub fn open_after(
+        run_dir: &Path,
+        run: RunId,
+        last_sequence: u64,
+        position: u64,
+    ) -> Result<Self, EvidenceError> {
+        let mut reader = Self::open(run_dir, run)?;
+        reader.lines.last_sequence = last_sequence;
+        reader.position = position;
+        Ok(reader)
+    }
+
     /// The events that came since the last call, or a part of them if there are many. Empty
     /// if there are none.
     ///
@@ -100,13 +117,22 @@ impl EvidenceReader {
     /// The file can't be read, or a line is not genuine. Nothing after such a line can be
     /// trusted, and each further call finds it again.
     pub fn read_new(&mut self) -> Result<Vec<Event>, EvidenceError> {
+        let lines = self.read_new_lines()?;
+        Ok(lines.into_iter().map(|(event, _)| event).collect())
+    }
+
+    /// As [`Self::read_new`], with the line of each event, without its end.
+    ///
+    /// # Errors
+    /// As there.
+    pub fn read_new_lines(&mut self) -> Result<Vec<(Event, Vec<u8>)>, EvidenceError> {
         let bytes = self
             .whole_lines()
             .map_err(|error| EvidenceError::unreadable(EVIDENCE, error))?;
         let mut events = Vec::new();
         for line in bytes.split_inclusive(|byte| *byte == b'\n') {
             match self.lines.read(line) {
-                Ok(event) => events.push(event),
+                Ok(event) => events.push((event, line[..line.len() - 1].to_vec())),
                 // What came before it is genuine. The next call finds it again.
                 Err(_) if !events.is_empty() => break,
                 Err(error) => return Err(error),
@@ -151,6 +177,12 @@ impl EvidenceReader {
     #[must_use]
     pub fn last_sequence(&self) -> u64 {
         self.lines.last_sequence
+    }
+
+    /// Where the last whole line that was read ends in the file.
+    #[must_use]
+    pub fn position(&self) -> u64 {
+        self.position
     }
 
     /// Whether everything in the file was read.

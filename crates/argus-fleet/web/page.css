@@ -1,0 +1,77 @@
+/* The page that `argus-next fleet start` opens. Colors are those of the desktop app. */
+
+:root {
+  --ivory: #FAF9F5; --oat: #F0EEE6; --cloud: #E8E6DC; --white: #FFFFFF;
+  --ink: #141413; --ink-2: #3D3D3A; --ink-3: #5E5D59;
+  --clay: #D97757;
+  --pass: #3F6B30; --pass-bg: #E6EEDD;
+  --fail: #B42318; --fail-bg: #FBEFEC;
+  --error: #9A4A12;
+  --run: #B6532F; --run-bg: #F7E7E0;
+  --muted-bg: #F0EEE6;
+  --line: rgba(31,30,29,.15); --line-faint: rgba(31,30,29,.08); --line-strong: rgba(31,30,29,.3);
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Consolas, "Courier New", monospace;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--sans); font-size: 14px; color: var(--ink); background: var(--ivory); -webkit-font-smoothing: antialiased; }
+button { font-family: inherit; cursor: pointer; color: inherit; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+
+
+.fleet-page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 20px 24px 0; }
+.fleet-page-head h1 { margin: 0; font-family: var(--serif); font-size: 26px; font-weight: 500; }
+.fleet-page main { padding: 12px 24px 32px; }
+
+.fleet-view h2 { margin: 0 0 10px; font-family: var(--serif); font-size: 19px; font-weight: 500; overflow-wrap: anywhere; }
+.fleet-view h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.fleet-view p { margin: 0; }
+.fleet-summary { min-height: 20px; margin-bottom: 14px !important; color: var(--ink-2); }
+.fleet-summary.bad { color: var(--fail); }
+.fleet-columns { display: grid; grid-template-columns: minmax(210px, 260px) minmax(250px, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.fleet-list { display: flex; flex-direction: column; gap: 8px; }
+.fleet-list h3:first-child { margin-top: 0; }
+.fleet-muted { color: var(--ink-3); font-size: 13px; }
+
+.fleet-pc { display: flex; flex-direction: column; gap: 4px; }
+.fleet-card { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 12px 14px; text-align: left; font-size: 13px; color: var(--ink-2); background: var(--white); border: 1px solid var(--line); border-radius: 12px; }
+.fleet-card:hover { border-color: var(--line-strong); }
+.fleet-card[aria-pressed="true"] { border-color: var(--clay); box-shadow: inset 0 0 0 1px var(--clay); }
+.fleet-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fleet-card-top > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.fleet-card b { font-size: 14px; font-weight: 500; color: var(--ink); }
+.fleet-progress { width: 100%; height: 5px; margin-top: 4px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--cloud); accent-color: var(--clay); }
+.fleet-progress::-webkit-progress-bar { background: var(--cloud); }
+.fleet-progress::-webkit-progress-value { background: var(--clay); }
+.fleet-progress::-moz-progress-bar { background: var(--clay); }
+
+.fleet-badge { flex-shrink: 0; padding: 3px 9px; border-radius: 8px; font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--ink-3); background: var(--muted-bg); }
+.fleet-badge.tone-good { color: var(--pass); background: var(--pass-bg); }
+.fleet-badge.tone-bad { color: var(--fail); background: var(--fail-bg); }
+.fleet-badge.tone-warn { color: var(--error); background: var(--run-bg); }
+.fleet-badge.tone-live { color: var(--run); background: var(--run-bg); }
+
+.fleet-detail { min-width: 0; min-height: 320px; padding: 18px 20px; background: var(--white); border: 1px solid var(--line); border-radius: 16px; }
+.fleet-detail h2 { margin: 0; }
+.fleet-empty { min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--ink-3); }
+.fleet-empty b { font-family: var(--serif); font-size: 18px; font-weight: 400; color: var(--ink); }
+.fleet-picture { margin: 14px 0; min-height: 140px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--oat); }
+.fleet-picture img { display: block; max-width: 100%; max-height: 56vh; pointer-events: none; }
+.fleet-picture p { max-width: 46ch; padding: 20px; text-align: center; font-size: 13px; line-height: 19px; color: var(--ink-3); }
+.fleet-note { margin: 10px 0 0 !important; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 19px; background: var(--run-bg); color: var(--ink-2); overflow-wrap: anywhere; }
+.fleet-note.bad { background: var(--fail-bg); color: var(--fail); }
+.fleet-target { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; }
+.fleet-steps, .fleet-findings, .fleet-log ol { margin: 0; padding: 0; list-style: none; }
+.fleet-steps li, .fleet-findings li { display: flex; flex-direction: column; gap: 3px; padding: 9px 0; border-top: 1px solid var(--line-faint); line-height: 20px; }
+.fleet-findings p { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fleet-log { margin-top: 18px; font-size: 13px; }
+.fleet-log summary { cursor: pointer; color: var(--ink-3); }
+.fleet-log ol { margin-top: 8px; max-height: 260px; overflow-y: auto; font-family: var(--mono); font-size: 12px; line-height: 20px; }
+
+@media (max-width: 1080px) {
+  .fleet-columns { grid-template-columns: minmax(210px, 280px) minmax(0, 1fr); }
+  .fleet-detail { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) { .fleet-columns { grid-template-columns: minmax(0, 1fr); } }

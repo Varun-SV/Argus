@@ -6,7 +6,41 @@
 
 #![forbid(unsafe_code)]
 
+mod agent;
+mod center;
+mod certificate;
+mod client;
+mod code;
+mod error;
+mod files;
+mod gateway;
 mod identity;
+mod local;
+mod member;
 pub mod messages;
+mod page;
+mod pc;
+mod progress;
+mod refusal;
+mod registry;
+mod runs;
+mod server;
+mod store;
+mod view;
 
+pub use agent::Agent;
+pub use center::{ControlCenter, PORT};
+pub use code::{CodeError, JoinCode};
+pub use error::{FleetError, Trouble};
 pub use identity::{IdentityError, NodeKey, fingerprint, signed_message, verify_signature};
+pub use local::{Project, Projects};
+pub use member::{AgentStatus, Membership, join, leave};
+pub use page::Page;
+pub use progress::State;
+pub use refusal::{Refusal, RefusalKind};
+pub use runs::Note;
+pub use server::Watching;
+pub use view::{
+    ClockView, EventView, FindingView, Observer, Overview, Pc, PictureView, Presence, RunSummary,
+    RunView, StepView,
+};
