@@ -22,7 +22,7 @@ python scripts/golden/export_ates.py --check   # exit 1 and name each drifting f
 | `stores/<case>/project/.argus/runs/RUN-<id>/run.json` | finalization binding (`ates-finalization-binding-v1`) | C-03 |
 | `stores/<case>/project/.argus/runs/RUN-<id>/manifests/` | `manifest-0001.json` (evidence) and `package-manifest-0001.json` | C-03 |
 | `stores/<case>/project/.argus/runs/RUN-<id>/audit.jsonl`, `approvals.jsonl` | audit ledger (`ates-audit-ledger-v1`) and approvals | C-03 |
-| `stores/<case>/project/.argus/runs/RUN-<id>/reports/` | derived reports (`report.json`, `report.md`, `report.html`, `junit.xml`) and `report-manifest-0001.json` | C-03 derived reports |
+| `stores/<case>/project/.argus/runs/RUN-<id>/reports/` | derived reports (`report.json`, `report.md`, `report.html`, `junit.xml`) and `report-manifest-0001.json`. Version 1 in the first three stores, version 2 in the `cli-verdicts` stores | C-03 derived reports |
 | `stores/<case>/project/.argus/runs/.ates-runtime-identity.key` | the project's runtime identity key, which keys the `hmac-sha256` commitments in `RUN_STARTED` | C-03 |
 | `expected/<case>.json` | `argus run` exit code, effective status, event types in order, exported files, and `inspect_finalization_trust`, `verify_finalized_run` and `verify_report_bundle` on the untouched store | C-03 verify (Python → Rust) |
 | `expected/tamper.json` | the same three verifiers on copies of `stores/cli-pass` with one member changed, truncated or removed | C-03 rejection |
@@ -35,6 +35,11 @@ Cases:
 | `cli-pass` | `python3 -c "print('OK')"`, two passing assertions | `passed` |
 | `cli-fail` | a command that writes `boom` to stderr and exits 3; one assertion fails | `failed` |
 | `cli-launch-error` | a program that does not exist | `failed` |
+| `cli-verdicts` | five plain-language steps and two teardown steps, recorded as version 0.1.13: unproven, proven, failed and not classified | `failed` |
+| `cli-verdicts-0.1.8` | three plain-language steps, recorded as version 0.1.8: the run passes, and two steps are unproven | `passed` |
+
+The first three stores keep reports of version 1 (`ates-report-v1`), as releases up to 0.1.12 wrote
+them. A verifier has to accept both versions, each in its own format.
 
 Lock files (`*.lock`) are not part of a store: the writer and the verifiers create them on
 demand. Legacy run history files (`<stamp>-<spec>.json`) are C-02 and live in
@@ -50,8 +55,9 @@ made with it, is the same on every run. It protects nothing.
 
 The run happens in a child process with a scrubbed environment: `HOME` and the XDG
 directories point into a fresh temporary directory, `TZ=UTC`, no `ARGUS_*` or provider
-variables are inherited, sockets are refused and no model is called (every step is a
-deterministic assertion). The worker imports every `argus` module and then:
+variables are inherited, sockets are refused and no real model is called: the first three cases
+have only assertions, and in the `cli-verdicts` cases the exporter answers every sentence with a
+fixed "done". The worker imports every `argus` module and then:
 
 - replaces `datetime.datetime` in every `argus.*` module with a subclass whose `now()` starts
   at 2026-01-01T00:00:00Z and advances 1 ms per call;
@@ -59,7 +65,8 @@ deterministic assertion). The worker imports every `argus` module and then:
   same 1 ms steps;
 - replaces `uuid.uuid4`, `secrets.token_bytes`, `secrets.token_hex` and `os.urandom` with
   SHA-256 counters over fixed labels;
-- pins `argus.__version__`, which `RUN_STARTED` records, to `0.0.0+golden`.
+- pins `argus.__version__`, which `RUN_STARTED` records, to `0.0.0+golden`, or to the version named
+  by a `cli-verdicts` case.
 
 The CLI targets run `python3` from `PATH`, so neither the spec nor its HMAC source commitment
 contains a host path. The exporter refuses to commit a store that verifies differently from the
