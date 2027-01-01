@@ -1,13 +1,13 @@
 use std::ffi::OsString;
 use std::io::{self, PipeReader, PipeWriter};
-use std::mem::size_of;
+use std::mem::{offset_of, size_of};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::os::windows::process::CommandExt as _;
 use std::process::{Child, Command};
-use std::ptr::{from_ref, null};
+use std::ptr::{from_ref, null, null_mut};
 
 use windows_sys::Win32::Foundation::{
-    HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+    ERROR_MORE_DATA, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
 };
 use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -15,7 +15,8 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
     SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
@@ -189,6 +190,46 @@ impl Group {
         unsafe {
             TerminateJobObject(self.0.as_raw_handle(), 1);
         }
+    }
+
+    /// The numbers of all processes in the job now. They are its own as long as they are in it.
+    pub(super) fn processes(&self) -> io::Result<Vec<u32>> {
+        let start = offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / size_of::<usize>();
+        // Two small numbers and then the list. A list of addresses has the right place for both.
+        let mut answer = vec![0_usize; start + 64];
+        loop {
+            let size =
+                u32::try_from(answer.len() * size_of::<usize>()).map_err(io::Error::other)?;
+            // SAFETY: the handle is open, and the pointer and the size are those of the list.
+            #[allow(unsafe_code)]
+            let result = unsafe {
+                QueryInformationJobObject(
+                    self.0.as_raw_handle(),
+                    JobObjectBasicProcessIdList,
+                    answer.as_mut_ptr().cast(),
+                    size,
+                    null_mut(),
+                )
+            };
+            let error = io::Error::last_os_error();
+            if result != 0 {
+                break;
+            }
+            let is_short = error.raw_os_error().map(i32::cast_unsigned) == Some(ERROR_MORE_DATA);
+            if !is_short || answer.len() > 1 << 20 {
+                return Err(error);
+            }
+            answer.resize(answer.len() * 2, 0);
+        }
+        // SAFETY: Windows has filled in the beginning, which is larger than this, and it has the
+        // place that it needs.
+        #[allow(unsafe_code)]
+        let about = unsafe { &*answer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+        let count = usize::try_from(about.NumberOfProcessIdsInList).map_err(io::Error::other)?;
+        let all = answer.iter().skip(start).take(count);
+        Ok(all
+            .filter_map(|number| u32::try_from(*number).ok())
+            .collect())
     }
 
     pub(super) fn let_go(&self) -> io::Result<()> {

@@ -12,7 +12,7 @@ pub(super) fn find(name: &str, _: Option<&Path>) -> OsString {
 /// On Windows, a program in the folder of the project comes first. One that is a script, as
 /// `npm` is, has to be found here, because Windows looks only for `.exe` files.
 #[cfg(windows)]
-pub(super) fn find(name: &str, directory: Option<&Path>) -> OsString {
+pub(crate) fn find(name: &str, directory: Option<&Path>) -> OsString {
     use std::env;
 
     let here = directory.map_or_else(|| env::current_dir().unwrap_or_default(), Path::to_owned);

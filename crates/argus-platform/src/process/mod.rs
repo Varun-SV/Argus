@@ -87,6 +87,15 @@ impl Program {
         system::exit_code(&mut self.child)
     }
 
+    /// The numbers of its processes that run now: its own and those of all that it has started.
+    ///
+    /// # Errors
+    /// The system doesn't tell.
+    #[cfg(windows)]
+    pub fn processes(&self) -> io::Result<Vec<u32>> {
+        self.group.processes()
+    }
+
     /// Interrupt it, as Ctrl+C does in a terminal. On Windows it is Ctrl+Break, which ends
     /// most programs.
     ///

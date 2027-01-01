@@ -89,10 +89,23 @@ pub enum Problem {
     Disabled,
     /// It has no way to do that.
     Impossible,
+    /// It doesn't say whether it is still there. Nothing was done.
+    Silent,
+    /// It was asked, and is gone since, as a button that closes its window.
+    Vanished,
     /// It was asked, and Windows says that it went wrong.
     Failed(String),
     /// It was asked, and hasn't answered yet.
     Waits,
+}
+
+/// What somebody wants to do with a control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    /// Click on it.
+    Press,
+    /// Put a text into it.
+    Write,
 }
 
 /// An object of UI Automation.
@@ -493,7 +506,7 @@ impl Controls {
     pub fn press(&self, number: usize, is_enough: impl FnMut() -> bool) -> Result<(), Problem> {
         self.act(number, is_enough, |element, kind| {
             let way = Way::of(element, kind).ok_or(Problem::Impossible)?;
-            way.go().map_err(problem)
+            way.go().map_err(|error| problem(&error))
         })
     }
 
@@ -511,9 +524,27 @@ impl Controls {
         let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
         self.act(number, is_enough, move |element, _| {
             let value = writable(element).ok_or(Problem::Impossible)?;
-            ask!(value.SetValue(&BSTR::from(text))).map_err(problem)?;
+            ask!(value.SetValue(&BSTR::from(text))).map_err(|error| problem(&error))?;
             Ok(holds(element))
         })
+    }
+
+    /// Whether a control is still there and can be used.
+    ///
+    /// # Errors
+    /// It can't. Nothing was done.
+    pub fn ready(&self, number: usize, to: Use) -> Result<(), Problem> {
+        self.act(
+            number,
+            || false,
+            move |element, kind| {
+                let is_possible = match to {
+                    Use::Press => Way::of(element, kind).is_some(),
+                    Use::Write => writable(element).is_some(),
+                };
+                is_possible.then_some(()).ok_or(Problem::Impossible)
+            },
+        )
     }
 
     fn act<T: Send + 'static>(
@@ -530,10 +561,14 @@ impl Controls {
         }
         let (object, control) = (Object(object.get()), control.clone());
         let work = move || {
-            let automation = automation(ACTS).map_err(problem)?;
-            let questions = questions(&automation).map_err(problem)?;
+            let before = |error: windows::core::Error| match code(&error) {
+                UIA_E_ELEMENTNOTAVAILABLE => Problem::Gone,
+                _ => Problem::Silent,
+            };
+            let automation = automation(ACTS).map_err(before)?;
+            let questions = questions(&automation).map_err(before)?;
             let old = object.get();
-            let now = ask!(old.BuildUpdatedCache(&questions)).map_err(problem)?;
+            let now = ask!(old.BuildUpdatedCache(&questions)).map_err(before)?;
             let about = describe(&now, control.depth, true);
             // Windows can have put another one in its place.
             if (about.kind, &about.name, &about.hint)
@@ -550,12 +585,16 @@ impl Controls {
     }
 }
 
-fn problem(error: windows::core::Error) -> Problem {
-    let code = error.code().0.cast_unsigned();
-    match code {
-        UIA_E_ELEMENTNOTAVAILABLE => Problem::Gone,
+fn code(error: &windows::core::Error) -> u32 {
+    error.code().0.cast_unsigned()
+}
+
+/// What went wrong after a control was asked to do something.
+fn problem(error: &windows::core::Error) -> Problem {
+    match code(error) {
         UIA_E_TIMEOUT => Problem::Waits,
-        _ => Problem::Failed(format!("{} ({code:#010x})", error.message())),
+        UIA_E_ELEMENTNOTAVAILABLE => Problem::Vanished,
+        code => Problem::Failed(format!("{} ({code:#010x})", error.message())),
     }
 }
 

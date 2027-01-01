@@ -19,7 +19,7 @@ use ::windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
 
-pub use controls::{Control, Controls, Problem, read};
+pub use controls::{Control, Controls, Problem, Use, read};
 pub use picture::{Picture, take};
 pub use windows::{Foreground, Window, WindowId, classes_in, close, foreground, windows_of};
 

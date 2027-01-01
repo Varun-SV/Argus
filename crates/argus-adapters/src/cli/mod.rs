@@ -4,7 +4,7 @@
 //! A session goes through pipes and not through a terminal, as in the Python version. Text
 //! for it is only ever its input. No shell reads it (CLI-02).
 
-mod find;
+pub(crate) mod find;
 mod output;
 mod program;
 pub mod split;

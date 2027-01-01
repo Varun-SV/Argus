@@ -11,6 +11,8 @@
 mod abilities;
 pub mod browser;
 pub mod cli;
+#[cfg(windows)]
+pub mod desktop;
 mod observation;
 
 use std::fmt;
