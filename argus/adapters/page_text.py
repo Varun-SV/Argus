@@ -21,7 +21,11 @@ PAGE_TEXT_JS = r"""limit => {
         left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
         right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom),
     });
-    const hasSize = r => r.right - r.left > 1 && r.bottom - r.top > 1;
+    const hasSize = (r, height = 0) => r.right - r.left > 1 && r.bottom - r.top > Math.max(1, height);
+    // A line counts once a third of its height can be seen.
+    const isShown = (r, area) => hasSize(cut(r, area), (r.bottom - r.top) / 3);
+    const isWhole = (r, area) => r.left > area.left - 1 && r.right < area.right + 1
+        && r.top > area.top - 1 && r.bottom < area.bottom + 1;
 
     // The area in which an element's content can be seen, given the area for the element.
     const inside = (node, style, area) => {
@@ -42,14 +46,38 @@ PAGE_TEXT_JS = r"""limit => {
         return touching ? '' : ' ';
     };
 
+    const range = document.createRange();
+    const letters = new Intl.Segmenter();
+    const rects = (node, start, end) => {
+        range.setStart(node, start);
+        range.setEnd(node, end);
+        return [...range.getClientRects()];
+    };
+
+    // What is left of a text when the edge of its area runs through it.
+    const shownPart = (node, area) => {
+        let part = '';
+        for (const {0: word, index} of node.data.matchAll(/\s+|\S+/g)) {
+            const places = rects(node, index, index + word.length);
+            if (/\s/.test(word) || places.every(r => isWhole(r, area))) part += word;
+            else if (places.some(r => isShown(r, area))) {
+                for (const {segment, index: at} of letters.segment(word)) {
+                    const place = rects(node, index + at, index + at + segment.length);
+                    if (place.some(r => isShown(r, area))) part += segment;
+                }
+            }
+        }
+        return part;
+    };
+
     const readText = (node, style, area) => {
         if (style.visibility !== 'visible') return;
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        const shown = [...range.getClientRects()].filter(rect => hasSize(cut(rect, area)));
+        const all = rects(node, 0, node.data.length);
+        const shown = all.filter(r => isShown(r, area));
         if (!shown.length) return;
+        const part = all.every(r => isWhole(r, area)) ? node.data : shownPart(node, area);
         text += separator(shown[0]);
-        text += style.whiteSpace.startsWith('pre') ? node.data : node.data.replace(/\s+/g, ' ');
+        text += style.whiteSpace.startsWith('pre') ? part : part.replace(/\s+/g, ' ');
         last = shown[shown.length - 1];
         apart = false;
     };
