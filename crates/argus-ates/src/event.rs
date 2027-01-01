@@ -198,6 +198,15 @@ mod tests {
         assert_eq!(event.payload["x"], 1.5);
     }
 
+    /// An application can show any number, and Python keeps it.
+    #[test]
+    fn a_line_with_a_large_number_is_read() {
+        let line = String::from_utf8(canonical(&document())).unwrap();
+        let line = line.replace("1.5", "18446744073709551617");
+        let event = Event::read(line.as_bytes()).unwrap();
+        assert_eq!(canonical(&event.payload["x"]), b"18446744073709551617");
+    }
+
     #[test]
     fn anything_else_is_refused() {
         for (name, value, message) in [
