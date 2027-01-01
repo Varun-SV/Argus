@@ -127,6 +127,12 @@ jobs:
           Copy-Item LICENSE release/stage/LICENSE
           Copy-Item README.md release/stage/README.md
           Compress-Archive -Path release/stage/* -DestinationPath "release/Argus-${{ inputs.version }}-windows-${{ matrix.label }}-portable.zip"
+      # Not on ARM64: the window library finds no usable .NET there, and the app ends
+      # with an error at the start. Released versions have the same defect.
+      - name: Open the frozen desktop app and run its sample test
+        if: matrix.label == 'x64'
+        shell: pwsh
+        run: python packaging/check_desktop_app.py build/pyi-dist/Argus/Argus.exe
       - name: Build MSI with pinned WiX
         shell: pwsh
         run: |
