@@ -1,7 +1,8 @@
 //! Tokens of model services: counted while something runs, kept in `.argus/usage.json`, and
 //! limited by a budget.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use crate::config::Limits;
+use crate::paths;
 use crate::python::{json_text, parse_json};
 
 /// A number of tokens and calls.
@@ -56,9 +58,10 @@ impl Usage {
     /// Add this to what the project has used.
     ///
     /// # Errors
-    /// The file can't be written.
+    /// The file can't be written, or `.argus` is a link to somewhere else.
     pub fn add_to_project(self, project_dir: &Path) -> io::Result<()> {
-        let path = file_of(project_dir);
+        let folder = paths::own_folder(project_dir, &[".argus"])?;
+        let path = folder.join("usage.json");
         let saved = read(&path);
         let mut sum = Self::from_document(&saved);
         sum.add(self);
@@ -75,12 +78,13 @@ impl Usage {
         for (name, value) in saved {
             document.entry(name).or_insert(value);
         }
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
         // Another program never sees half of the file.
         let unfinished = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&unfinished, json_text(&Value::Object(document)))?;
+        // What a stopped program left here goes away. A new file is never opened through a link.
+        let _ = std::fs::remove_file(&unfinished);
+        let mut file = File::create_new(&unfinished)?;
+        file.write_all(json_text(&Value::Object(document)).as_bytes())?;
+        drop(file);
         std::fs::rename(&unfinished, &path).inspect_err(|_| {
             let _ = std::fs::remove_file(&unfinished);
         })

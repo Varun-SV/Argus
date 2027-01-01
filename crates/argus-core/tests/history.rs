@@ -192,6 +192,7 @@ fn links_out_of_the_project_are_refused() {
     let linked = project("linked-argus");
     symlink(&outside, linked.join(".argus")).unwrap();
     assert!(history::reserve(&linked, None).is_err());
+    assert!(Usage::default().add_to_project(&linked).is_err());
 
     let linked = project("linked-runs");
     fs::create_dir(linked.join(".argus")).unwrap();
@@ -208,6 +209,20 @@ fn links_out_of_the_project_are_refused() {
     fs::remove_file(&counter).unwrap();
     fs::hard_link(&precious, &counter).unwrap();
     assert!(history::reserve(&linked, None).is_err());
+
+    // Token use replaces links in place of its files and leaves what they lead to alone.
+    let linked = project("linked-usage");
+    fs::create_dir(linked.join(".argus")).unwrap();
+    let unfinished = format!("usage.json.{}.tmp", std::process::id());
+    for name in ["usage.json", &unfinished] {
+        symlink(&precious, linked.join(".argus").join(name)).unwrap();
+    }
+    let used = Usage {
+        calls: 1,
+        ..Usage::default()
+    };
+    used.add_to_project(&linked).unwrap();
+    assert_eq!(Usage::of_project(&linked), used);
 
     assert_eq!(fs::read_to_string(&precious).unwrap(), "7");
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
