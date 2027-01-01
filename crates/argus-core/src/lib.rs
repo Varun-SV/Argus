@@ -28,6 +28,11 @@ pub mod yaml;
 /// its own version until then.
 pub const PREVIEW_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Version that evidence of this preview names. Argus goes by it to tell what a run could
+/// prove: a plain-language step of a run from before 0.1.9 may have passed without a check. The
+/// first release in Rust is 0.2.0, and this comes before it and after every release in Python.
+pub const EVIDENCE_VERSION: &str = "0.2.0.dev0";
+
 /// Name of the preview command-line binary (spec §12: `argus-next` until G-SWITCH).
 pub const PREVIEW_BINARY_NAME: &str = "argus-next";
 

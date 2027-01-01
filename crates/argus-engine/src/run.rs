@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::Path;
 
 use argus_adapters::Adapter;
-use argus_ates::{About, AttemptEnd, Recorder, RunStatus};
+use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus};
 use argus_core::actions::Scope;
 use argus_core::history;
 use argus_core::spec::{Step, TestSpec, unusable_checks};
@@ -97,6 +97,7 @@ impl Run<'_> {
             policy_is_chosen: policy.is_some(),
             run: None,
             finalization: None,
+            reports: None,
             number: None,
         };
         // Without a place in the history, nobody would find the result later.
@@ -127,7 +128,7 @@ impl Run<'_> {
     /// Run it with evidence.
     fn record(&mut self, result: &mut RunResult) {
         let about = About {
-            argus: argus_core::PREVIEW_VERSION,
+            argus: argus_core::EVIDENCE_VERSION,
             provider: self.model.service(),
             model: self.model.name(),
             adapter: self.adapter.name(),
@@ -168,10 +169,24 @@ impl Run<'_> {
                     _ => Status::Fail,
                 };
                 result.finalization = Some(sealed.outcome.id);
+                self.write_reports(result, &sealed.outcome.run);
             }
             Err(error) => {
                 result.status = Status::Error;
                 result.add_error(&format!("the evidence can't be sealed: {error}"));
+            }
+        }
+    }
+
+    /// Write the reports. Somebody may count on them, such as a build server on `junit.xml`, so
+    /// without them the run is an error, as in the Python version. Its evidence stays.
+    fn write_reports(&self, result: &mut RunResult, run: &RunId) {
+        let folder = self.project_dir.join(".argus/runs").join(run.folder_name());
+        match argus_ates::complete(&folder) {
+            Ok(reports) => result.reports = Some(reports),
+            Err(error) => {
+                result.status = Status::Error;
+                result.add_error(&format!("the reports can't be written: {error}"));
             }
         }
     }
