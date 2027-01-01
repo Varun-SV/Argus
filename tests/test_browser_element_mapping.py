@@ -513,10 +513,13 @@ def test_contenteditable_normalizes_intended_and_read_back_text_alike(text):
 
 def test_text_outside_the_listed_elements_counts_as_visible():
     page, *_ = _fixture_page()
-    page.text = "Title\nTotal:\u00a05 items\n"
+    page.text = "Title\n\n  Total:\u00a05  items \n"
     obs = _adapter(page).observe(include_screenshot=False)
     assert obs.find_text("total: 5 ITEMS") and obs.find_text("Total:\u00a05") and obs.find_text("query")
     assert not obs.find_text("6 items")
+    page.text = "10 errors"
+    obs = _adapter(page).observe(include_screenshot=False)
+    assert obs.find_text("0 errors") and not obs.find_text(" 0 errors")
     assert "items" not in obs.tree_text()  # the model still gets the short list
 
 
@@ -558,7 +561,7 @@ _LAUNCH_SKIP = 77
 _HARNESS = r'''
 import glob, json, os, sys
 from playwright.sync_api import BrowserType
-from argus.adapters.base import AdapterError, create_adapter
+from argus.adapters.base import AdapterError, Observation, create_adapter
 
 _orig_launch = BrowserType.launch
 
@@ -768,27 +771,45 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
     fixture = (
         "<title>fx</title><style>.x { color: red }</style>"
         "<p>Order placed</p><table><tr><td>Total</td><td>5&nbsp;items</td></tr></table>"
-        "<div>Thank <b>you</b></div>" + "<button>More</button>" * 200 + "<p>Last line</p>"
-        "<p style='display:none'>Not displayed</p><p style='visibility:hidden'>Invisible</p>"
-        "<script>var written = 'In a script'</script><div id='host'></div>"
+        "<div>Thank <b>you</b><br>very much</div><pre>left    right</pre>"
+        + "<button>More</button>" * 200 + "<p>Last line</p>"
+        "<p style='display:none'>Not displayed</p>"
+        "<div style='visibility:hidden'>Invisible<p style='visibility:visible'>Shown again</p></div>"
+        "<details><summary>Closed part</summary>Folded text<p>Folded paragraph</p></details>"
+        "<details open><summary>Open part</summary>Unfolded text</details>"
+        "<textarea>Typed in</textarea><script>var written = 'In a script'</script>"
+        "<div>Price: <span id='host'><i>slotted</i><i slot='none'>Nowhere</i></span></div>"
     )
-    shown = ["Order placed", "5 items", "Thank you", "Last line", "In the shadow", "Deeper"]
-    hidden = ["Not displayed", "Invisible", "In a script", "color: red", "Unused", "margin"]
-    add_shadow_roots = """() => {
-        const root = document.getElementById('host').attachShadow({mode: 'open'});
-        root.innerHTML = '<style>p { margin: 0 }</style><p>In the shadow</p>'
-            + '<p hidden>Unused</p><div id="inner"></div>';
-        root.getElementById('inner').attachShadow({mode: 'open'}).innerHTML = '<p>Deeper</p>';
-    }"""
+    shadow = (
+        "<style>p { margin: 0 }</style>Shipped <b>today</b>, <slot></slot> in"
+        "<slot name='unused'> place <p>Fallback</p></slot>"
+        "<p>In the shadow</p><p hidden>Unused</p><div id='inner'></div>"
+    )
+    shown = [
+        "Order placed", "5 items", "Thank you", "very much", "left right", "left    right", "Last line",
+        "Shown again", "Closed part", "Open part", "Unfolded text",
+        "Price: Shipped today, slotted in place", "Fallback", "In the shadow", "Deeper",
+    ]
+    hidden = [
+        "you very", "Not displayed", "Invisible", "Folded text", "Folded paragraph", "Typed in",
+        "In a script", "color: red", "Nowhere", "Unused", "margin",
+    ]
+    add_shadow_roots = f"""() => {{
+        const root = document.getElementById('host').attachShadow({{mode: 'open'}});
+        root.innerHTML = {json.dumps(shadow)};
+        root.getElementById('inner').attachShadow({{mode: 'open'}}).textContent = 'Deeper';
+    }}"""
     out = _run_browser(
         f"""
         page.set_content({fixture!r})
         page.evaluate({add_shadow_roots!r})
-        obs = adapter.observe(include_screenshot=False)
-        out["found"] = [text for text in {shown + hidden!r} if obs.find_text(text)]
+        text = adapter.observe(include_screenshot=False).visible_text
+        out["text"] = text
+        seen = Observation("", visible_text=text)
+        out["found"] = [text for text in {shown + hidden!r} if seen.find_text(text)]
         page.evaluate("() => {{ document.body.style.display = 'none' }}")
         out["page_hidden"] = adapter.observe(include_screenshot=False).visible_text
         """
     )
-    assert out["found"] == shown
+    assert out["found"] == shown, out["text"]
     assert out["page_hidden"] == ""

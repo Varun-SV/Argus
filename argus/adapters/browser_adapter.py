@@ -8,31 +8,40 @@ from pathlib import Path
 import shutil
 import sys
 
-from argus.adapters.base import Adapter, AdapterError, Observation, UIElement
+from argus.adapters.base import Adapter, AdapterError, Observation, UIElement, plain_text
 
 _OBSERVED_SELECTOR = "a, button, input, select, textarea, h1, h2, h3, [aria-label], [role]"
 _MAX_ELEMENTS = 150
 _MAX_PAGE_TEXT = 1_000_000
-# innerText is what the page shows, but for an element that is not shown it is everything
-# written in it, scripts and styles included. So only shown elements are asked. It stops at
-# open shadow roots, where the selector above goes on, so those are asked one by one.
+# The text a page shows, in reading order, with a new line around every block. Like innerText,
+# but it goes on into open shadow roots, where the selector above goes too, and what is put
+# in a slot stands where the slot is.
 _PAGE_TEXT_JS = """limit => {
-    const parts = [];
-    const add = e => {
-        if (e.getClientRects().length && typeof e.innerText === 'string') parts.push(e.innerText);
-    };
-    const addShadowRoots = root => {
-        for (const e of root.querySelectorAll('*')) {
-            if (!e.shadowRoot) continue;
-            for (const child of e.shadowRoot.children) add(child);
-            addShadowRoots(e.shadowRoot);
+    let text = '';
+    const read = (node, parent) => {
+        if (text.length >= limit) return;
+        if (node.nodeType === Node.TEXT_NODE) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const style = getComputedStyle(parent);
+            if (style.visibility !== 'visible' || !range.getClientRects().length) return;
+            text += style.whiteSpace.startsWith('pre') ? node.data : node.data.replace(/\\s+/g, ' ');
         }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        const style = getComputedStyle(node);
+        if (style.display !== 'contents' && !node.checkVisibility()) return;
+        if (style.contentVisibility === 'hidden') return;
+        const ownLine = node.localName === 'br' || !/^(inline|contents)/.test(style.display);
+        const slotted = node.localName === 'slot' ? node.assignedNodes() : [];
+        const closed = node.localName === 'details' && !node.open;
+        if (ownLine) text += '\\n';
+        for (const child of slotted.length ? slotted : (node.shadowRoot || node).childNodes) {
+            if (!closed || child.localName === 'summary') read(child, node);
+        }
+        if (ownLine) text += '\\n';
     };
-    if (document.body) {
-        add(document.body);
-        addShadowRoots(document.body);
-    }
-    return parts.join('\\n').slice(0, limit);
+    if (document.body) read(document.body, document.body);
+    return text.slice(0, limit);
 }"""
 _PROBE_JS = """e => ({
     connected: e.isConnected,
@@ -197,7 +206,7 @@ class BrowserAdapter(Adapter):
     def _page_text(self) -> str | None:
         """All text the page shows. The elements are only what can be used or finds the way."""
         try:
-            return str(self._page.evaluate(_PAGE_TEXT_JS, _MAX_PAGE_TEXT)).replace("\xa0", " ")
+            return plain_text(str(self._page.evaluate(_PAGE_TEXT_JS, _MAX_PAGE_TEXT)))
         except Exception:
             return None  # the page is changing; a check that waits looks again
 

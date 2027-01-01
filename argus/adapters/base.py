@@ -14,6 +14,7 @@ and policy-checked before it reaches platform input APIs.
 from __future__ import annotations
 
 import os
+import re
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -52,6 +53,11 @@ class UIElement:
         )
 
 
+def plain_text(text: str) -> str:
+    """Text as it reads: one space between words, and no empty lines."""
+    return "\n".join(filter(None, (" ".join(line.split()) for line in text.splitlines())))
+
+
 @dataclass
 class Observation:
     """One snapshot of the target application."""
@@ -83,7 +89,8 @@ class Observation:
             return True
         if self.stderr and needle in self.stderr.lower():
             return True
-        if self.visible_text and needle.replace("\xa0", " ") in self.visible_text.lower():
+        # A space at either end of the needle stays: " 0 errors" is not in "10 errors".
+        if self.visible_text and re.sub(r"[^\S\n]+", " ", needle) in self.visible_text.lower():
             return True
         return any(needle in el.name.lower() for el in self.elements)
 
