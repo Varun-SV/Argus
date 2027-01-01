@@ -126,6 +126,12 @@ impl Output {
         self.state().total()
     }
 
+    /// Whether a text has come since this place. On a screen only some of its lines have to be new.
+    pub(super) fn has_new(&self, text: &str, place: u64) -> bool {
+        let on_screen = self.on_screen(|screen| screen.has_new(text, place));
+        on_screen.unwrap_or_else(|| self.since(place).0.contains(text))
+    }
+
     /// The text from a place on, and how many bytes are missing before it.
     pub(super) fn since(&self, place: u64) -> (String, u64) {
         let mut state = self.state();

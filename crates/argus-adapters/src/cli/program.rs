@@ -291,8 +291,8 @@ impl Program {
             let now = program.place();
             if seen != Some(now) {
                 seen = Some(now);
-                found = program.stdout.since(after.0).0.contains(text)
-                    || program.stderr.since(after.1).0.contains(text);
+                found =
+                    program.stdout.has_new(text, after.0) || program.stderr.has_new(text, after.1);
             }
             found || over
         });

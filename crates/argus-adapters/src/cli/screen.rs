@@ -205,28 +205,53 @@ impl Screen {
     /// its own. And how many bytes are missing before it. Otherwise only the lines that were
     /// written since so much had come. Of a line that was changed, that is all of it.
     pub(super) fn since(&self, place: u64) -> (String, u64) {
-        let is_new = |changed: u64| place == 0 || changed > place;
         let mut text = String::new();
+        self.each_line(|changed, write| {
+            if place == 0 || changed > place {
+                write(&mut text);
+            }
+        });
+        text.truncate(text.trim_end().len());
+        let has_all = self.usual.is_some() || place > 0;
+        (text, if has_all { 0 } else { self.dropped })
+    }
+
+    /// Whether a text can be read, and some of its lines were written since so much had come. The
+    /// others can have been there before.
+    pub(super) fn has_new(&self, wanted: &str, place: u64) -> bool {
+        let mut text = String::new();
+        let mut lines = Vec::new();
+        self.each_line(|changed, write| {
+            write(&mut text);
+            lines.push((text.len(), changed));
+        });
+        let found = text.match_indices(wanted);
+        // A text can be in it more than once, and the first one can be the old one.
+        found.into_iter().any(|(start, _)| {
+            let end = start + wanted.len().max(1);
+            let first = lines.partition_point(|(line_end, _)| *line_end <= start);
+            let last = lines.partition_point(|(line_end, _)| *line_end < end);
+            let all = lines.get(first..=last).unwrap_or(&lines[first..]);
+            all.iter().any(|(_, changed)| *changed > place)
+        })
+    }
+
+    /// Go through all that can be read, line by line: how much had come when it was last changed,
+    /// and something that writes it down.
+    fn each_line(&self, mut take: impl FnMut(u64, &dyn Fn(&mut String))) {
         let has_own = self.usual.is_some();
         for (line, goes_on, changed) in self.above.iter().filter(|_| !has_own) {
-            if is_new(*changed) {
+            take(*changed, &|text| {
                 text.push_str(line);
                 text.push_str(if *goes_on { "" } else { "\n" });
-            }
+            });
         }
-        for line in self.lines.iter().filter(|line| is_new(line.changed)) {
-            line.write(&mut text);
-            text.push_str(if line.goes_on { "" } else { "\n" });
+        for line in &self.lines {
+            take(line.changed, &|text| {
+                line.write(text);
+                text.push_str(if line.goes_on { "" } else { "\n" });
+            });
         }
-        text.truncate(text.trim_end().len());
-        (
-            text,
-            if has_own || place > 0 {
-                0
-            } else {
-                self.dropped
-            },
-        )
     }
 
     /// What somebody sees now.
@@ -947,6 +972,24 @@ mod tests {
             text.starts_with("> 0\n1\n") && text.ends_with("\n29"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_text_is_new_if_a_part_of_it_is() {
+        let mut screen = Screen::new(20, 4);
+        screen.add(b"\x1b[?1049h\x1b[HStatus: loading\r\nPress Enter\r\nok");
+        let all = "Status: done\nPress Enter";
+        assert!(screen.has_new("loading\nPress", 0) && !screen.has_new(all, 0));
+        let place = screen.total();
+        for old in ["Press Enter", "Enter\nok", "loading", ""] {
+            assert!(!screen.has_new(old, place), "{old}");
+        }
+        screen.add(b"\x1b[H\x1b[2KStatus: done");
+        assert!(screen.has_new(all, place) && screen.has_new("done", place));
+        assert!(!screen.has_new("Press Enter\nok", place));
+        // The second one is the new one.
+        screen.add(b"\x1b[4;1Hok");
+        assert!(screen.has_new("ok", place));
     }
 
     #[test]
