@@ -553,7 +553,8 @@ fn float(text: &str) -> Result<f64, String> {
 }
 
 fn timestamp(text: &str) -> Result<Value, String> {
-    let Some(parts) = Timestamp::parse(text) else {
+    // A block scalar ends in a line break, which `$` in PyYAML's pattern allows.
+    let Some(parts) = Timestamp::parse(text.strip_suffix('\n').unwrap_or(text)) else {
         return Err(format!("{} is not a date", repr_str(text)));
     };
     let number = |digits: &str| digits.parse::<u16>().unwrap_or(u16::MAX);
