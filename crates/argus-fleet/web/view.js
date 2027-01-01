@@ -207,9 +207,15 @@ const FleetView = (() => {
       drawRuns();
     }
 
-    function select(id) {
-      if (state.run !== id) Object.assign(state, { run: id, detail: null, log: [], logTotal: 0, logOpen: false, stamp: "" });
+    // Nothing of the test that was shown before may stay.
+    function choose(id) {
+      if (state.run === id) return;
+      Object.assign(state, { run: id, detail: null, log: [], logTotal: 0, logOpen: false, stamp: "" });
       setPicture(null);
+    }
+
+    function select(id) {
+      choose(id);
       drawRuns();
       drawDetail();
       refresh();
@@ -225,7 +231,7 @@ const FleetView = (() => {
       if (!id) return drawDetail();
       const run = await source.run(id);
       if (state.run !== id || state.stopped) return;
-      if (!run) { Object.assign(state, { run: "", detail: null }); drawRuns(); return drawDetail(); }
+      if (!run) { choose(""); drawRuns(); return drawDetail(); }
       if (!run.picture.available) { setPicture(null); state.stamp = ""; }
       else if (run.picture.stamp !== state.stamp) {
         const url = await source.picture(id, run.picture.stamp);
@@ -256,7 +262,7 @@ const FleetView = (() => {
         if (state.pc && !view.pcs.some((pc) => pc.id === state.pc)) state.pc = "";
         // Nothing chosen yet: a test that is running is what people came to see.
         const going = view.runs.find((run) => !run.ended && run.state !== "unknown");
-        if (!state.run && going) state.run = going.id;
+        if (!state.run && going) choose(going.id);
         draw();
         await loadDetail();
       } catch (error) {
