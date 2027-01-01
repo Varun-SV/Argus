@@ -1,0 +1,39 @@
+name: Try the packaged desktop app (temporary)
+
+on:
+  push:
+    branches: [claude/try-packaged-app]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: x64, runner: windows-2025, arch: x64}
+          - {label: arm64, runner: windows-11-arm, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.arch }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-windows-${{ matrix.label }}
+          path: got
+          run-id: "53111291137"
+          github-token: ${{ github.token }}
+      - run: python -m pip install playwright
+      - shell: pwsh
+        run: |
+          Get-ChildItem got | Format-Table Name, Length
+          Expand-Archive (Get-ChildItem got -Filter *portable.zip).FullName app
+          Get-ChildItem app | Format-Table Name, Length
+          python packaging/check_desktop_app.py app/Argus/Argus.exe
