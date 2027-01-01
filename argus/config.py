@@ -708,11 +708,11 @@ def config_from_mapping(project_dir: Path, raw: dict, provider: Optional[str] = 
 def _default_model(provider_type: str) -> str:
     return {
         "chatgpt": "",
-        "ollama": "gemma3:9b",
+        "ollama": "gemma3:4b",
         "anthropic": "claude-sonnet-4-6",
         "openai": "gpt-4o",
         "gemini": "gemini-2.0-flash",
-    }.get(provider_type, "gemma3:9b")
+    }.get(provider_type, "gemma3:4b")
 
 
 def init_project(project_dir: Optional[Path] = None, *, create_example: bool = True,
