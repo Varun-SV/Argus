@@ -15,15 +15,15 @@ use aws_lc_rs::{constant_time, hmac};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
-use crate::event::read_time;
+use crate::event::{read_time, write_time};
 use crate::history::status_from;
 use crate::reader::{EVIDENCE, Lines};
 use crate::records::is_kept_path;
-use crate::{ATES_VERSION, Event, EventKind, EvidenceError, FinalizationId, RunId, json};
+use crate::{ATES_VERSION, Event, EventId, EventKind, EvidenceError, FinalizationId, RunId, json};
 
-const BINDING: &str = "run.json";
-const MANIFEST: &str = "manifests/manifest-0001.json";
-const PACKAGE: &str = "manifests/package-manifest-0001.json";
+pub(crate) const BINDING: &str = "run.json";
+pub(crate) const MANIFEST: &str = "manifests/manifest-0001.json";
+pub(crate) const PACKAGE: &str = "manifests/package-manifest-0001.json";
 const STATUS_RULES: &str = "ates-status-v1";
 /// More than any run has ever needed.
 const LARGEST_EVIDENCE: u64 = 1024 * 1024 * 1024;
@@ -73,6 +73,44 @@ pub struct Outcome {
     pub status: RunStatus,
     /// When.
     pub finalized_at: Timestamp,
+}
+
+impl Outcome {
+    /// The result that a document or the last event names.
+    fn read(document: &Map<String, Value>) -> Option<Self> {
+        let text = |name: &str| document.get(name).and_then(Value::as_str);
+        Some(Self {
+            id: text("finalization_id")?.parse().ok()?,
+            run: text("run_id")?.parse().ok()?,
+            status: RunStatus::from_name(text("effective_status")?)?,
+            finalized_at: read_time(text("finalized_at")?)?,
+        })
+    }
+}
+
+/// The result of a run that was stopped while it was sealed, and the name of its last event.
+/// `None` if that had not begun.
+pub(crate) fn begun(
+    run_dir: &Path,
+    run: &RunId,
+    sequence: u64,
+) -> Result<Option<(Outcome, EventId)>, EvidenceError> {
+    let bytes = match read_file(&run_dir.join(MANIFEST), LARGEST_DOCUMENT) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(EvidenceError::unreadable(MANIFEST, error)),
+    };
+    let manifest = document(&bytes, "manifest-0001.json")?;
+    let last = &manifest["evidence"];
+    let begun = manifest
+        .as_object()
+        .and_then(Outcome::read)
+        .and_then(|outcome| {
+            let id = last["final_event_id"].as_str()?.parse().ok()?;
+            (outcome.run == *run && last["final_sequence"] == sequence).then_some((outcome, id))
+        });
+    let wrong = || EvidenceError::not_genuine("recovery manifest completion identity is invalid");
+    begun.map(Some).ok_or_else(wrong)
 }
 
 /// A finished run whose files belong together.
@@ -157,7 +195,7 @@ pub fn verify(run_dir: &Path) -> Result<Sealed, EvidenceError> {
     let events: Vec<Event> = events
         .map(|line| lines.read(line))
         .collect::<Result<_, _>>()?;
-    let outcome = outcome(&events)?;
+    let outcome = outcome_of(&events)?;
     if status_from(&events[..events.len() - 1])? != outcome.status {
         return Err(EvidenceError::not_genuine(
             "bound status does not match canonical derivation",
@@ -166,7 +204,7 @@ pub fn verify(run_dir: &Path) -> Result<Sealed, EvidenceError> {
 
     // From here on, all three documents follow from the evidence.
     let kept = kept_files(run_dir, &events)?;
-    let expected = Documents::new(&events, &outcome, &evidence, &kept);
+    let expected = Documents::new(&events[events.len() - 1], &outcome, &evidence, &kept);
     for (found, expected, label) in [
         (&manifest_bytes, &expected.manifest, "evidence manifest"),
         (&package_bytes, &expected.package, "package manifest"),
@@ -181,7 +219,7 @@ pub fn verify(run_dir: &Path) -> Result<Sealed, EvidenceError> {
     Ok(Sealed { outcome, events })
 }
 
-fn read_file(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+pub(crate) fn read_file(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     let file = paths::open_own_file(path, OpenOptions::new().read(true))?;
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes)?;
@@ -231,7 +269,7 @@ fn sha256(bytes: &[u8]) -> String {
     format!("sha256:{}", hex(digest(&SHA256, bytes).as_ref()))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().fold(String::new(), |mut text, byte| {
         let _ = write!(text, "{byte:02x}");
         text
@@ -239,7 +277,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// The result in the last event.
-fn outcome(events: &[Event]) -> Result<Outcome, EvidenceError> {
+pub(crate) fn outcome_of(events: &[Event]) -> Result<Outcome, EvidenceError> {
     let wrong = |what: &str| EvidenceError::not_genuine(what);
     let is_end = |event: &&Event| event.kind == EventKind::RunCompleted;
     let Some(last) = events.last().filter(is_end) else {
@@ -248,26 +286,17 @@ fn outcome(events: &[Event]) -> Result<Outcome, EvidenceError> {
     if events.iter().filter(is_end).count() > 1 {
         return Err(wrong("the run was completed more than once"));
     }
-    let text = |name: &str| last.payload.get(name).and_then(Value::as_str);
-    let outcome = (|| {
-        Some(Outcome {
-            id: text("finalization_id")?.parse().ok()?,
-            run: last.run.clone(),
-            status: RunStatus::from_name(text("effective_status")?)?,
-            finalized_at: read_time(text("finalized_at")?)?,
-        })
-    })();
+    let outcome = Outcome::read(&last.payload);
     let outcome = outcome.ok_or_else(|| wrong("finalization record is invalid"))?;
     // Newer kinds of results would say something else about themselves.
-    if last.occurred_at != outcome.finalized_at || last.payload != payload(&outcome, last) {
+    if last.occurred_at != outcome.finalized_at || last.payload != payload(&outcome) {
         return Err(wrong("RUN_COMPLETED does not match normalized outcome"));
     }
     Ok(outcome)
 }
 
 /// What the last event and the head of every document say about the result.
-fn payload(outcome: &Outcome, last: &Event) -> Map<String, Value> {
-    let finalized_at = &last.payload["finalized_at"];
+pub(crate) fn payload(outcome: &Outcome) -> Map<String, Value> {
     let roots = json!({
         "run_id": outcome.run.as_str(),
         "finalization_id": outcome.id.as_str(),
@@ -275,7 +304,7 @@ fn payload(outcome: &Outcome, last: &Event) -> Map<String, Value> {
         "evidence_revision": 1,
         "effective_status": outcome.status.name(),
         "status_policy_version": STATUS_RULES,
-        "finalized_at": finalized_at,
+        "finalized_at": write_time(outcome.finalized_at),
     });
     let Value::Object(mut roots) = roots else {
         return Map::new();
@@ -294,16 +323,16 @@ fn payload(outcome: &Outcome, last: &Event) -> Map<String, Value> {
 }
 
 /// The three documents that belong to this evidence, as they are on disk.
-struct Documents {
-    manifest: Vec<u8>,
-    package: Vec<u8>,
-    binding: Vec<u8>,
+pub(crate) struct Documents {
+    pub(crate) manifest: Vec<u8>,
+    pub(crate) package: Vec<u8>,
+    pub(crate) binding: Vec<u8>,
 }
 
 impl Documents {
-    fn new(events: &[Event], outcome: &Outcome, evidence: &[u8], kept: &[Value]) -> Self {
-        let last = &events[events.len() - 1];
-        let head = payload(outcome, last);
+    /// The documents for a run that ended with this event.
+    pub(crate) fn new(last: &Event, outcome: &Outcome, evidence: &[u8], kept: &[Value]) -> Self {
+        let head = payload(outcome);
         let with_head = |rest: Value| {
             let mut document = head.clone();
             document.insert("ates_version".to_owned(), ATES_VERSION.into());
@@ -319,7 +348,7 @@ impl Documents {
                 "path": EVIDENCE,
                 "size_bytes": evidence.len(),
                 "sha256": evidence_digest,
-                "event_count": events.len(),
+                "event_count": last.sequence,
                 "final_sequence": last.sequence,
                 "final_event_id": last.id.as_str(),
                 "final_event_type": last.kind.name(),
@@ -353,7 +382,7 @@ impl Documents {
 
 /// The files that the run kept, such as pictures, as the manifests list them. Each has to be
 /// the one that was kept.
-fn kept_files(run_dir: &Path, events: &[Event]) -> Result<Vec<Value>, EvidenceError> {
+pub(crate) fn kept_files(run_dir: &Path, events: &[Event]) -> Result<Vec<Value>, EvidenceError> {
     let is_kept = |event: &&Event| {
         let kinds = [EventKind::CheckpointCaptured, EventKind::ArtifactCollected];
         kinds.contains(&event.kind)
@@ -453,124 +482,5 @@ fn digest_of(run_dir: &Path, path: &str) -> io::Result<(u64, Digest)> {
         }
         context.update(&part[..length]);
         size += length as u64;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
-    use aws_lc_rs::digest::{SHA256, digest};
-    use aws_lc_rs::hmac;
-    use serde_json::{Value, json};
-
-    use super::{BINDING, Documents, MANIFEST, PACKAGE, hex, kept_files, outcome, payload, verify};
-    use crate::event::read_time;
-    use crate::json::canonical;
-    use crate::{ATES_VERSION, Event, Outcome, RunStatus, json};
-
-    const KEY: [u8; 32] = [7; 32];
-    const PICTURES: [&str; 3] = ["seen.png", "found.png", "files/log.txt"];
-
-    /// A run with two pictures and a file, which ended with this status.
-    fn seal(folder: &Path, status: RunStatus) -> PathBuf {
-        let dir = folder.join("RUN-1");
-        fs::create_dir_all(dir.join("artifacts/files")).unwrap();
-        fs::create_dir(dir.join("manifests")).unwrap();
-        fs::write(dir.join(".ates-artifact-hmac-key"), KEY).unwrap();
-
-        let runs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/histories");
-        let runs = json::read(&fs::read(runs.join("runs.json")).unwrap()).unwrap();
-        let mut events = runs["script"].as_array().unwrap().clone();
-        let at = "2026-01-01T00:01:00+00:00";
-        events.push(json!(["RUN_COMPLETED", { "finalized_at": at }]));
-        let mut evidence = Vec::new();
-        let mut read = Vec::new();
-        for (index, event) in events.iter_mut().enumerate() {
-            if let Some(artifact) = event[1].get_mut("artifact") {
-                keep(&dir, artifact);
-            }
-            let line = |payload: &Value| {
-                json!({
-                    "ates_version": ATES_VERSION,
-                    "run_id": "RUN-1",
-                    "event_id": format!("EVT-{}", index + 1),
-                    "sequence": index + 1,
-                    "event_type": event[0],
-                    "occurred_at": at,
-                    "payload": payload,
-                })
-            };
-            let mut line = {
-                let first = Event::read(&canonical(&line(&event[1]))).unwrap();
-                let result = Outcome {
-                    id: "FINAL-1".parse().unwrap(),
-                    run: first.run.clone(),
-                    status,
-                    finalized_at: read_time(at).unwrap(),
-                };
-                match event[0].as_str() {
-                    Some("RUN_COMPLETED") => canonical(&line(&payload(&result, &first).into())),
-                    _ => canonical(&line(&event[1])),
-                }
-            };
-            read.push(Event::read(&line).unwrap());
-            line.push(b'\n');
-            evidence.extend(line);
-        }
-        let kept = kept_files(&dir, &read).unwrap();
-        let documents = Documents::new(&read, &outcome(&read).unwrap(), &evidence, &kept);
-        for (name, bytes) in [
-            ("evidence.jsonl", &evidence),
-            (MANIFEST, &documents.manifest),
-            (PACKAGE, &documents.package),
-            (BINDING, &documents.binding),
-        ] {
-            fs::write(dir.join(name), bytes).unwrap();
-        }
-        dir
-    }
-
-    /// Write a file that an event names, and give the event its digest.
-    fn keep(dir: &Path, artifact: &mut Value) {
-        let path = artifact["path"].as_str().unwrap().to_owned();
-        fs::write(dir.join(&path), &path).unwrap();
-        let found = digest(&SHA256, path.as_bytes());
-        artifact["size_bytes"] = path.len().into();
-        artifact["content_digest"]["value"] = if artifact["protection_state"] == "protected_ref" {
-            let key = hmac::Key::new(hmac::HMAC_SHA256, &KEY);
-            format!("hmac:{}", hex(hmac::sign(&key, found.as_ref()).as_ref())).into()
-        } else {
-            format!("sha256:{}", hex(found.as_ref())).into()
-        };
-    }
-
-    #[test]
-    fn pictures_and_files_belong_to_the_run() {
-        let folder = tempfile::tempdir().unwrap();
-        let dir = seal(folder.path(), RunStatus::Passed);
-        let sealed = verify(&dir).unwrap();
-        assert_eq!(sealed.outcome.status, RunStatus::Passed);
-        for name in PICTURES {
-            let path = dir.join("artifacts").join(name);
-            let before = fs::read(&path).unwrap();
-            let mut other = before.clone();
-            other[0] ^= 1;
-            fs::write(&path, other).unwrap();
-            assert!(verify(&dir).is_err(), "{name}");
-            fs::remove_file(&path).unwrap();
-            assert!(verify(&dir).is_err(), "{name}");
-            fs::write(&path, before).unwrap();
-        }
-        assert!(verify(&dir).is_ok());
-    }
-
-    #[test]
-    fn a_result_has_to_follow_from_the_events() {
-        let folder = tempfile::tempdir().unwrap();
-        let dir = seal(folder.path(), RunStatus::Failed);
-        let error = verify(&dir).unwrap_err().to_string();
-        assert!(error.contains("canonical derivation"), "{error}");
     }
 }

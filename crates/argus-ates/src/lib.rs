@@ -2,11 +2,9 @@
 //! and whether a finished run is genuine.
 //!
 //! Each run has a folder in `.argus/runs`. `evidence.jsonl` gets one line for everything that
-//! happens, and can be followed while the run goes on ([`EvidenceReader`]). At the end,
-//! `run.json` and two manifests seal it ([`verify`]). Both versions of Argus write and accept
-//! the same bytes (specification C-03).
-//!
-//! So far this crate only reads.
+//! happens ([`EvidenceWriter`]), and can be followed while the run goes on
+//! ([`EvidenceReader`]). At the end, `run.json` and two manifests seal it ([`verify`]). Both
+//! versions of Argus write and accept the same bytes (specification C-03).
 
 #![forbid(unsafe_code)]
 
@@ -19,6 +17,7 @@ pub mod json;
 mod reader;
 mod records;
 mod sealed;
+mod writer;
 
 pub use error::EvidenceError;
 pub use event::{Event, EventKind};
@@ -26,6 +25,7 @@ pub use history::status_from;
 pub use ids::{EventId, FinalizationId, IdError, RunId};
 pub use reader::EvidenceReader;
 pub use sealed::{Outcome, RunStatus, Sealed, verify};
+pub use writer::EvidenceWriter;
 
 /// Version of the evidence format that this crate reads.
 pub const ATES_VERSION: &str = "0.1";

@@ -10,6 +10,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/argus-adapters",
     "crates/argus-ates",
     "crates/argus-core",
     "crates/argus-fleet",
@@ -105,6 +106,7 @@ winapi-util = "=0.1.11"
 windows-sys = "=0.61.2"
 
 # Internal crates.
+argus-adapters = { path = "crates/argus-adapters", version = "0.0.0" }
 argus-ates = { path = "crates/argus-ates", version = "0.0.0" }
 argus-core = { path = "crates/argus-core", version = "0.0.0" }
 argus-fleet = { path = "crates/argus-fleet", version = "0.0.0" }

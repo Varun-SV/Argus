@@ -1,7 +1,13 @@
 //! Names of runs, events and results.
 
 use std::fmt;
+use std::io;
 use std::str::FromStr;
+
+use aws_lc_rs::rand;
+
+use crate::EvidenceError;
+use crate::sealed::hex;
 
 /// The text is no such name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +38,14 @@ macro_rules! id {
             #[must_use]
             pub fn as_str(&self) -> &str {
                 &self.0
+            }
+
+            /// A new name, which nothing else has.
+            ///
+            /// # Errors
+            /// This computer gives no random numbers.
+            pub fn random() -> Result<Self, EvidenceError> {
+                Ok(Self(format!("{}-{}", $prefix, random_digits()?)))
             }
         }
 
@@ -70,6 +84,15 @@ id!(
     FinalizationId,
     "FINAL"
 );
+
+fn random_digits() -> Result<String, EvidenceError> {
+    let mut bytes = [0; 16];
+    rand::fill(&mut bytes).map_err(|_| {
+        let error = io::Error::other("this computer gives no random numbers");
+        EvidenceError::unwritable("a new name", error)
+    })?;
+    Ok(hex(&bytes))
+}
 
 pub(crate) fn is_id(text: &str, prefix: &str) -> bool {
     let rest = text
