@@ -7,6 +7,7 @@
 mod allowed;
 mod checks;
 mod condition;
+mod excerpt;
 mod files;
 
 use std::fmt;
@@ -16,6 +17,7 @@ pub use allowed::Allowed;
 pub(crate) use checks::Adapter;
 pub use checks::unusable_checks;
 pub use condition::{Condition, Wanted, Which};
+pub use excerpt::Excerpt;
 pub use files::{GuestPath, StageFile};
 
 use crate::python::{format_g, strip, universal_newlines};
