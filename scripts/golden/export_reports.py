@@ -91,11 +91,15 @@ def add_approvals(folder: Path) -> None:
         folder, first["approval_id"], actor="Ada", role="reviewer")
     path = folder / "approvals.jsonl"
     unverified = {"status": "unverified", "method": None, "key_id": None, "signature": None}
+    safe = {"disposition": "safe", "value": "fine"}
     changes = [
         {"more": 1}, {"authentication": None}, {"authentication": {**unverified, "more": 1}},
         {"authentication": {**unverified, "key_id": "a"}}, {"authentication": {**unverified, "status": "yes"}},
         {"authentication": {**unverified, "status": "verified", "method": "hmac-sha256"}},
         {"reason": "because"}, {"reason": {"disposition": "safe", "value": 1, "reason": "x"}},
+        {"reason": {**safe, "more": 1}}, {"reason": {**safe, "secret_refs": "KEY"}},
+        {"reason": {**safe, "secret_refs": None}}, {"reason": {**safe, "secret_refs": [1]}}, {"reason": {}},
+        {"reason": safe}, {"reason": {**safe, "secret_refs": ["KEY"]}},
         {"request_id": "APRREQ-1"}, {"request_id": "APRREQ-" + "aB" * 32},
         {"request_generation_after_approval_id": "APPROVAL-1"},
         {"request_generation_after_approval_id": "APPROVAL-" + "0" * 32},

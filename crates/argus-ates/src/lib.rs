@@ -32,7 +32,7 @@ pub use history::status_from;
 pub use ids::{EventId, FinalizationId, IdError, RunId};
 pub use reader::EvidenceReader;
 pub use recorder::{About, AttemptEnd, CheckResult, NoPicture, Proposed, Recorder, Seen, Shows};
-pub use report::{Format, complete, step_counts, verify_reports};
+pub use report::{Format, StepCounts, complete, step_counts, verify_reports};
 pub use sealed::{Outcome, RunStatus, Sealed, verify};
 pub use signature::{KeyError, PublicKey, SIGNATURES, Signature, SigningKey, sign, signature};
 pub use writer::EvidenceWriter;

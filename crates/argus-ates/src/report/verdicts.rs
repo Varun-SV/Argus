@@ -258,7 +258,7 @@ impl Proof<'_> {
 
 /// Whether a run is from 0.1.9 or later. An unknown version counts as older, and a
 /// development version comes before its number.
-fn has_reliable_checks(version: Option<&Value>) -> bool {
+pub(crate) fn has_reliable_checks(version: Option<&Value>) -> bool {
     let version = version.and_then(Value::as_str).unwrap_or_default().trim();
     let mut rest = version;
     let mut numbers = [0_u64; 3];
