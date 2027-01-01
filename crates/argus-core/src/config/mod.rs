@@ -76,6 +76,8 @@ pub struct ProviderConfig {
     pub base_url: Option<String>,
     /// Key from the environment, the secret store or the settings.
     pub api_key: Secret,
+    /// Environment variable that the settings name for the key.
+    pub key_variable: Option<String>,
     /// For `chatgpt`: the connection that the desktop app made for this project.
     pub binding: Option<String>,
 }
@@ -323,20 +325,23 @@ fn provider(
             model,
             base_url: None,
             api_key: Secret::default(),
+            key_variable: None,
             binding: entry.optional_text("binding"),
         });
     }
+    let key_variable = entry.optional_text("api_key_env");
     let api_key = override_from("ARGUS_API_KEY")
         .map(Secret::from)
         .or_else(|| saved_key(entry.get("api_key_ref")?.as_str()?, project_dir, &name, env))
         .or_else(|| entry.optional_text("api_key").map(Secret::from))
-        .or_else(|| env(&entry.optional_text("api_key_env")?).map(Secret::from))
+        .or_else(|| env(key_variable.as_deref()?).map(Secret::from))
         .unwrap_or_default();
     Ok(ProviderConfig {
         name,
         model,
         base_url: override_from("ARGUS_BASE_URL").or_else(|| entry.optional_text("base_url")),
         api_key,
+        key_variable,
         binding: None,
     })
 }

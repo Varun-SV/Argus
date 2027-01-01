@@ -17,8 +17,10 @@ path = "src/main.rs"
 anstream.workspace = true
 anstyle.workspace = true
 argus-core.workspace = true
+argus-providers.workspace = true
 clap.workspace = true
 rpassword.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "time"] }
 unicode-width.workspace = true
 
 [dev-dependencies]
