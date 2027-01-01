@@ -1,6 +1,6 @@
 //! Paths as the Python version writes and compares them.
 
-use std::fs::{self, Metadata};
+use std::fs::{self, File, Metadata, OpenOptions};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -170,6 +170,14 @@ pub(crate) fn compared(path: &Path) -> String {
     }
 }
 
+/// Argus names what belongs to a project, but is kept outside of it, by the start of the
+/// SHA-256 of the project's path.
+pub(crate) fn short_digest(path: &str) -> String {
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, path.as_bytes());
+    let start = digest.as_ref().iter().take(12);
+    start.map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// A folder in a project, created where it is missing. A link in place of one of the `names`
 /// would send files out of the project.
 pub(crate) fn own_folder(project_dir: &Path, names: &[&str]) -> io::Result<PathBuf> {
@@ -195,7 +203,7 @@ pub(crate) fn own_folder(project_dir: &Path, names: &[&str]) -> io::Result<PathB
 
 /// # Errors
 /// There is a link, or it can't be looked at.
-pub(crate) fn refuse_link(path: &Path) -> io::Result<()> {
+pub fn refuse_link(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(found) if is_link(&found) => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -205,6 +213,47 @@ pub(crate) fn refuse_link(path: &Path) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+/// Open a file that belongs to the place where it is: no link, and no second name for a file
+/// somewhere else. A new one is readable only for this user.
+///
+/// # Errors
+/// It can't be opened, or it is something else.
+pub fn open_own_file(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
+    refuse_link(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
+        options.mode(0o600).custom_flags(flags.bits().cast_signed());
+    }
+    let file = options.open(path)?;
+    let opened = file.metadata()?;
+    let named = fs::symlink_metadata(path)?;
+    if opened.is_file() && !is_link(&named) && is_the_only_name(&file, &opened, path, &named)? {
+        return Ok(file);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("{} must be a file of its own", path.display()),
+    ))
+}
+
+#[cfg(unix)]
+fn is_the_only_name(_: &File, opened: &Metadata, _: &Path, named: &Metadata) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt as _;
+    Ok(opened.nlink() == 1 && (opened.dev(), opened.ino()) == (named.dev(), named.ino()))
+}
+
+#[cfg(windows)]
+fn is_the_only_name(file: &File, _: &Metadata, path: &Path, _: &Metadata) -> io::Result<bool> {
+    use winapi_util::{Handle, file::information};
+    let opened = information(file)?;
+    let named = information(Handle::from_path_any(path)?)?;
+    let identity =
+        |found: &winapi_util::file::Information| (found.volume_serial_number(), found.file_index());
+    Ok(opened.number_of_links() == 1 && identity(&opened) == identity(&named))
 }
 
 /// Windows answers with `\\?\C:\...`, which other programs and Python do not use.

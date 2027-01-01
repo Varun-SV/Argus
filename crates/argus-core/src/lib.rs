@@ -7,8 +7,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod actions;
+pub mod chats;
 pub mod config;
 pub mod history;
+pub mod knowledge;
 pub mod paths;
 pub mod project;
 pub mod python;

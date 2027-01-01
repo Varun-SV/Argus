@@ -10,6 +10,7 @@ mod files;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub(crate) use checks::Adapter;
 pub use checks::unusable_checks;
 pub use files::{GuestPath, StageFile};
 

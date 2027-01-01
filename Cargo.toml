@@ -70,6 +70,8 @@ thiserror = "=2.0.21"
 toml = "=1.1.6"
 # Width of text in a terminal, for tables.
 unicode-width = "=0.2.3"
+# Web addresses as browsers read them, for the limits of a test.
+url = "=2.5.9"
 # Identity and number of names of an open file on Windows.
 winapi-util = "=0.1.11"
 # Calls to Windows. Only argus-platform uses it, because they are unsafe.
