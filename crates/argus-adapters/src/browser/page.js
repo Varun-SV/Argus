@@ -116,7 +116,8 @@
         const FIELDS = 'input, select, textarea';
         const words = text => (text || '').replace(/\s+/g, ' ').trim();
         // What the list can still hold. An element that others are inside of says again what
-        // they say, so a page could otherwise fill the memory.
+        // they say, so a page could otherwise fill the memory. A part of a text would look like all
+        // of it, so what has no room is left out.
         let room = 5 * limit;
         const fit = text => {
             if (text.length > room) {
@@ -193,8 +194,8 @@
             const value = heldBy(field);
             nodes.splice(place, 0, node);
             elements.splice(place, 0, {
-                kind: node.localName, name: fit(name) ?? name.slice(0, 2000),
-                label: fit(label) ?? label.slice(0, 2000), state: stateOf(field),
+                kind: node.localName, name: fit(name) ?? '',
+                label: fit(label) ?? '', state: stateOf(field),
                 enabled: !field.matches(':disabled') && !this.above(field, '[aria-disabled=true]'),
                 checked: isChecked(field), value: value && fit(value),
                 edges: [box.left, box.top, box.right, box.bottom].map(Math.trunc),

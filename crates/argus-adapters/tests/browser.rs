@@ -450,8 +450,11 @@ fn a_page_with_too_much_says_so() {
     act(&mut browser, &json!({"action": "navigate", "url": deep})).unwrap();
     let seen = look(&mut browser);
     assert!(seen.elements.len() == 8 && seen.is_cut);
+    // The last ones have no room, and no name that looks like a whole one.
     let names = seen.elements.iter().map(|element| element.name.len());
-    assert!(names.sum::<usize>() < 5_020_000);
+    let mut names: Vec<_> = names.collect();
+    names.sort_unstable();
+    assert_eq!(names, [[0; 3].as_slice(), &[879_999; 5]].concat());
 }
 
 /// A check for what isn't there must see all of a name, and all that a field holds.
