@@ -9,6 +9,7 @@ mod line;
 mod session;
 
 use std::path::PathBuf;
+use std::thread;
 use std::time::Duration;
 
 use argus_core::actions::{Action, Click, Kind};
@@ -31,6 +32,10 @@ const WHEEL: i64 = 100;
 const LOOKS: usize = 5;
 /// Most bytes of a picture for people elsewhere.
 const LIVE_PICTURE: usize = 512 * 1024;
+/// So often Argus looks whether the frames of a page have an address, and how long it waits
+/// each time.
+const FRAME_LOOKS: usize = 50;
+const FRAME_PAUSE: Duration = Duration::from_millis(100);
 const CHANGES: &str = "the page changes all the time, so nobody can read it";
 
 /// A browser with one page.
@@ -217,7 +222,13 @@ impl Browser {
     fn click(&mut self, x: f64, y: f64) -> Result<(), AdapterError> {
         self.pointer = (x, y);
         let session = self.session()?;
+        let is_frame = session.is_frame_at(x, y)?;
         for (kind, held) in [("mouseMoved", 0), ("mousePressed", 1), ("mouseReleased", 0)] {
+            // The page can show something else as soon as the pointer is there.
+            if kind == "mousePressed" && session.is_frame_at(x, y)? != is_frame {
+                let message = "something else came under the pointer, so it didn't click";
+                return Err(failed(message));
+            }
             let button = if kind == "mouseMoved" { "none" } else { "left" };
             let count = i32::from(kind != "mouseMoved");
             let event = json!({
@@ -239,10 +250,12 @@ impl Browser {
     }
 
     /// Type a text wherever the keyboard goes. A line end can send a form, and the page after it
-    /// may be one where nothing is allowed. So the rest isn't typed then.
+    /// may be one where nothing is allowed. So the rest isn't typed then. Nor is it if the page
+    /// gives the keyboard to a frame meanwhile.
     fn write(&mut self, text: &str) -> Result<String, AdapterError> {
         let mut typed = String::new();
         let page = self.session()?.be_drawn()?;
+        let frames = self.session()?.frames_with_keyboard()?;
         for ch in text.chars() {
             let stays = match &page {
                 Some(page) if typed.ends_with('\n') => self.session()?.stays(page)?,
@@ -252,6 +265,12 @@ impl Browser {
             if !stays {
                 return Ok(format!(
                     "typed only {}, because the page changed then",
+                    repr_str(&typed)
+                ));
+            }
+            if !typed.is_empty() && self.session()?.frames_with_keyboard()? != frames {
+                return Ok(format!(
+                    "typed only {}, because the page gave the keyboard to something else then",
                     repr_str(&typed)
                 ));
             }
@@ -299,6 +318,9 @@ impl Browser {
                 self.press(delete.iter().flat_map(keys::of_chord))?;
             } else {
                 let session = self.session()?;
+                if session.is_frame_focused()? {
+                    return Err(failed(format!("{label} doesn't keep the keyboard")));
+                }
                 session.tell("Input.insertText", json!({"text": text}))?;
             }
         }
@@ -477,6 +499,47 @@ impl Adapter for Browser {
         .map_or(Ok(()), |(element, typing)| {
             self.ready(element, typing).map(|_| ())
         })
+    }
+
+    fn frames(&mut self, action: &Action) -> Result<Vec<String>, AdapterError> {
+        #[allow(clippy::cast_precision_loss)] // It lies inside of the page.
+        let point = match action.kind() {
+            Kind::Click(_, place) => match (place.element, place.point) {
+                (Some(element), _) => {
+                    // An element can have a frame in its middle.
+                    let ready = self.ready(element, false)?;
+                    let at = |name: &str| ready[name].as_f64().unwrap_or_default();
+                    Some((at("x"), at("y")))
+                }
+                (None, point) => point.map(|(x, y)| (x as f64, y as f64)),
+            },
+            Kind::Scroll { .. } => Some(self.pointer),
+            Kind::Key(_) | Kind::Type { element: None, .. } => None,
+            _ => return Ok(Vec::new()),
+        };
+        let session = self.session()?;
+        let gets_there = match point {
+            Some((x, y)) => session.is_frame_at(x, y)?,
+            None => session.is_frame_focused()?,
+        };
+        if !gets_there {
+            return Ok(Vec::new());
+        }
+        let mut frames = session.frames()?;
+        for _ in 0..FRAME_LOOKS {
+            // One that has just begun to load has no address yet.
+            if !frames.iter().any(String::is_empty) {
+                break;
+            }
+            thread::sleep(FRAME_PAUSE);
+            frames = session.frames()?;
+        }
+        if frames.is_empty() || frames.iter().any(String::is_empty) {
+            return Err(refused(
+                "it would get to a part of the page that Argus can't tell the address of",
+            ));
+        }
+        Ok(frames)
     }
 
     fn act(&mut self, action: &Action, stop: &Stop) -> Result<String, AdapterError> {
