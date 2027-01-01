@@ -19,6 +19,9 @@ pub enum End {
     Interrupted(i64),
 }
 
+/// So many characters of a name are shown to a model.
+const NAME: usize = 80;
+
 /// A part of the application that can be named in an action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {
@@ -26,10 +29,10 @@ pub struct Element {
     pub id: i64,
     /// What it is, such as `Button`.
     pub kind: String,
-    /// What it says. Checks look at this.
+    /// What it says. A model sees only its beginning.
     pub name: String,
-    /// What describes it if it says nothing, such as the text beside a field. It is for a
-    /// model. No check looks at it, because it can be something that nobody sees.
+    /// What describes it if it says nothing, such as the text beside a field. It can be
+    /// something that nobody sees, so it doesn't prove that there is such a text.
     pub hint: String,
     /// More for a model, such as `checkbox, checked`.
     pub state: String,
@@ -37,6 +40,11 @@ pub struct Element {
     pub edges: [i64; 4],
     /// It can be used.
     pub enabled: bool,
+    /// It is ticked or switched on. `None` if it can't be, or if nobody knows.
+    pub checked: Option<bool>,
+    /// What a field holds. It is for checks, and no model sees it. `None` if it is no field,
+    /// or if it is for a password.
+    pub value: Option<String>,
     /// How deep it lies in others.
     pub depth: usize,
     /// What can be done with it, if the adapter knows.
@@ -48,6 +56,7 @@ impl fmt::Display for Element {
         let names = [&self.name, &self.hint].map(|name| name.trim_matches(is_space));
         let name = names.into_iter().find(|name| !name.is_empty());
         let name = name.unwrap_or("(unnamed)");
+        let name: String = name.chars().take(NAME).collect();
         let indent = "  ".repeat(self.depth);
         write!(f, "{indent}[{}] {} \"{name}\"", self.id, self.kind)?;
         if !self.state.is_empty() {
@@ -97,6 +106,8 @@ pub struct Observation {
     pub address: Option<String>,
     /// All the text that a page shows. Its elements leave some out.
     pub page_text: Option<String>,
+    /// There are more elements or texts than Argus reads.
+    pub is_cut: bool,
 }
 
 impl Observation {
@@ -117,6 +128,7 @@ impl Observation {
             end: None,
             address: None,
             page_text: None,
+            is_cut: false,
         }
     }
 
@@ -166,6 +178,8 @@ mod tests {
             state: String::new(),
             edges: [1, 2, 30, 40],
             enabled: true,
+            checked: None,
+            value: None,
             depth: 1,
             actions: None,
         };

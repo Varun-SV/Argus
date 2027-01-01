@@ -190,6 +190,7 @@ impl Run<'_> {
             });
         }
         let mut watch = Watch {
+            project: self.project_dir,
             clock: self.clock,
             stop: self.stop,
             limit: self.limit,

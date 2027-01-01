@@ -258,6 +258,7 @@ impl Roam<'_> {
         // Evidence and result find each other by this time too.
         found.started_at = self.clock.date();
         let mut watch = Watch {
+            project: self.project_dir,
             clock: self.clock,
             stop: self.stop,
             limit: self.limit,

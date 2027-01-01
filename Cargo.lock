@@ -155,6 +155,7 @@ dependencies = [
  "argus-platform",
  "aws-lc-rs",
  "jiff",
+ "regex",
  "rusqlite",
  "rustix",
  "serde_json",

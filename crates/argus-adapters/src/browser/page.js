@@ -22,6 +22,7 @@
         let text = '';
         const nodes = [];     // what can be used or finds the way
         const elements = [];  // what describes each of them
+        let more = false;   // whether there is more than is read
         let last = null;    // where the text so far ends
         let apart = false;  // whether a box ended or began since then
 
@@ -113,7 +114,8 @@
         const USABLE = 'a, button, input, select, textarea, summary, h1, h2, h3, [aria-label], [role], '
             + '[contenteditable=""], [contenteditable="true"]';
         const FIELDS = 'input, select, textarea';
-        const short = text => (text || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        // Longer ones are what a large part of the page says.
+        const words = text => (text || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
 
         // What describes an element that shows nothing itself. It is for a model, and no proof
         // that the page shows it.
@@ -125,8 +127,8 @@
                 () => [node.matches('[type=submit], [type=reset], [type=button]') ? node.value : ''],
                 () => [node.placeholder], () => [node.alt], images, () => [node.title],
             ]) {
-                const words = short(way().join(' '));
-                if (words) return words;
+                const found = words(way().join(' '));
+                if (found) return found;
             }
             return '';
         };
@@ -134,24 +136,51 @@
             const state = [];
             if (node.localName === 'input' && node.type !== 'text') state.push(node.type);
             if (node.checked) state.push('checked');
-            if (node.localName === 'select') state.push(`chosen: ${short([...node.selectedOptions].map(o => o.text).join(', '))}`);
+            if (node.localName === 'select') state.push(`chosen: ${words([...node.selectedOptions].map(o => o.text).join(', ')).slice(0, 80)}`);
             else if (/^(text|password|email|number|search|tel|url|textarea)$/.test(node.type) && node.value) state.push('filled');
             return state.join(', ');
+        };
+
+        const isChecked = node => {
+            if (node.matches('input[type=checkbox], input[type=radio]')) {
+                return node.indeterminate ? null : node.checked;
+            }
+            return {true: true, false: false}[node.getAttribute('aria-checked')] ?? null;
+        };
+        // What a field holds, unless that is a secret or no text.
+        const heldBy = node => {
+            const other = /^(password|file|hidden|checkbox|radio|submit|reset|button|image)$/;
+            if (node.localName === 'select') return [...node.selectedOptions].map(o => words(o.text)).join(', ');
+            if (node.matches('input, textarea')) {
+                const isSecret = other.test(node.type) || /password|one-time-code/.test(node.autocomplete);
+                return isSecret ? null : node.value.slice(0, 20000);
+            }
+            if (!node.matches('[contenteditable=""], [contenteditable="true"]')) return null;
+            // An editor shows its text with spaces of its own, and without the last line break.
+            return node.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, '').slice(0, 20000);
         };
 
         // Keep an element that is shown. ``start`` is where its text begins, and ``place`` is
         // where it stands in the list: before those inside of it. What can't be ``seen`` has no
         // name, because a name is as good as a text that the page shows.
         const note = (node, style, area, start, place, seen = true) => {
-            if (nodes.length >= most || style.visibility !== 'visible') return;
+            if (style.visibility !== 'visible') return;
             if (!node.matches(USABLE) && !(node.localName === 'label' && node.control)) return;
             if (![...node.getClientRects()].some(r => isShown(r, area))) return;
+            if (nodes.length >= most) {
+                more = true;
+                return;
+            }
             const box = node.getBoundingClientRect();
-            const called = short(node.getAttribute('aria-label'));
+            const called = words(node.getAttribute('aria-label'));
+            // Where a label stands for a field that isn't shown, the field says what is chosen.
+            const field = node.localName === 'label' ? node.control : node;
             nodes.splice(place, 0, node);
             elements.splice(place, 0, {
-                kind: node.localName, name: short(text.slice(start)) || (seen ? called : ''),
-                label: (seen ? '' : called) || describe(node), state: stateOf(node), enabled: !node.matches(':disabled'),
+                kind: node.localName, name: words(text.slice(start)) || (seen ? called : ''),
+                label: (seen ? '' : called) || describe(node), state: stateOf(field),
+                enabled: !field.matches(':disabled') && !this.above(field, '[aria-disabled=true]'),
+                checked: isChecked(field), value: heldBy(field),
                 edges: [box.left, box.top, box.right, box.bottom].map(Math.trunc),
             });
         };
@@ -166,7 +195,10 @@
         const holdsFixed = style => moves.some(way => style[way] && style[way] !== 'none')
             || /paint|layout|strict|content/.test(style.contain) || /transform|perspective|filter/.test(style.willChange);
         const read = (node, area, placed) => {
-            if (text.length >= limit) return;
+            if (text.length >= limit) {
+                more = true;
+                return;
+            }
             const style = getComputedStyle(node);
             // Above a nicely drawn checkbox there is often the real one, and it is transparent.
             const seen = style.display === 'contents' || node.checkVisibility({opacityProperty: true});
@@ -218,27 +250,30 @@
             nodes: needed.map(i => nodes[i]),
             seen: {
                 title: document.title, address: location.href, text: text.slice(0, limit),
+                cut: more || text.length > limit,
                 elements: needed.map(i => elements[i]),
             },
         };
     },
 
+    // The nearest element around a node that fits, or itself. Walls of components don't count.
+    above(node, selector) {
+        for (let at = node; at; at = at.assignedSlot || at.parentNode || at.host) {
+            if (at.matches?.(selector)) return at;
+        }
+        return null;
+    },
+
     // Whether an element of ``nodes`` can be used now, and where it can be clicked.
     async ready(nodes, index, typing) {
         const node = nodes[index];
-        const closest = (node, selector) => {
-            for (let at = node; at; at = at.assignedSlot || at.parentNode || at.host) {
-                if (at.matches?.(selector)) return at;
-            }
-            return null;
-        };
         const size = r => r.width > 0 && r.height > 0;
         if (!node) return {problem: 'unknown'};
         if (!node.isConnected) return {problem: 'stale'};
         if (!node.checkVisibility({visibilityProperty: true}) || ![...node.getClientRects()].some(size)) {
             return {problem: 'hidden'};
         }
-        if (node.matches(':disabled') || closest(node, '[aria-disabled=true]')) return {problem: 'disabled'};
+        if (node.matches(':disabled') || this.above(node, '[aria-disabled=true]')) return {problem: 'disabled'};
         const tag = node.localName;
         const type = tag === 'input' ? node.type : '';
         if (typing) {

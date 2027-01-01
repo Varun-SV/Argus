@@ -2,14 +2,18 @@
 //!
 //! A check waits: it is evaluated again and again until it holds or its time is up.
 
+mod conditions;
+
+use std::path::Path;
 use std::time::Duration;
 
 use argus_adapters::{Adapter, Observation};
 use argus_core::python::{repr_str, strip};
-use argus_core::spec::{Assertion, Check};
+use argus_core::spec::{Assertion, Check, Condition};
 use argus_core::yaml::Value;
 
 use crate::step::{Trouble, Watch};
+use conditions::Place;
 
 /// Pauses between the first looks. Most applications are nearly ready.
 const PAUSES: [Duration; 4] = [
@@ -23,10 +27,29 @@ const PAUSES: [Duration; 4] = [
 const SHARE: f64 = 0.05;
 const LONGEST_PAUSE: Duration = Duration::from_secs(2);
 
+/// What isn't there has to stay away for so long. Otherwise a message that comes a moment
+/// later would be missed.
+const SETTLES: Duration = Duration::from_millis(500);
+
+/// What a look says about a check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Holds,
+    Fails,
+    /// Argus doesn't see enough to say so.
+    CannotTell,
+}
+
+impl From<bool> for Answer {
+    fn from(holds: bool) -> Self {
+        if holds { Self::Holds } else { Self::Fails }
+    }
+}
+
 /// What came of a check.
 #[derive(Debug)]
 pub(crate) struct Outcome {
-    pub(crate) holds: bool,
+    pub(crate) answer: Answer,
     /// What was there.
     pub(crate) actual: String,
     /// What it looked like then.
@@ -41,37 +64,59 @@ pub(crate) struct Outcome {
 /// The first and the last look take a picture. After the first one, a look counts only while
 /// the run may go on. Otherwise a run that was stopped could pass because something came true
 /// a moment later.
+///
+/// What a check says isn't there has to stay away for a moment (CHK-01). If it was there at
+/// first, Argus waits until it is gone. If it wasn't, it must not come. A check that looks
+/// only once has no time for that.
 pub(crate) fn wait_for(
     check: &Check,
     adapter: &mut dyn Adapter,
     watch: &mut Watch<'_>,
 ) -> Result<Outcome, Trouble> {
     let limit = Duration::from_secs_f64(check.limit_s());
+    let question = Question::new(check, adapter.name(), watch.project);
+    let settles = question.must_last() && !limit.is_zero();
     let began = watch.clock.now();
     let mut before: Option<Observation> = None;
+    let mut holds_since: Option<Duration> = None;
+    let mut held_at_first = false;
     let mut looks = 0;
     loop {
         let is_first = before.is_none();
         let mut interrupted = watch.is_over().filter(|_| !is_first);
-        let is_last = interrupted.is_some() || watch.clock.now() - began >= limit;
-        let mut seen = watch.look(adapter, is_first || is_last)?;
-        let (holds, mut actual) = evaluate(check, &seen, adapter.name());
+        let is_late = watch.clock.now() - began >= limit;
+        // Whatever comes now may be gone at the next look.
+        let with_picture = is_first || is_late || interrupted.is_some() || holds_since.is_some();
+        let mut seen = watch.look(adapter, with_picture)?;
+        let (mut answer, mut actual) = question.answer(&seen);
         let waited = watch.clock.now() - began;
         if !is_first && interrupted.is_none() {
             // The time may have run out during the look.
             interrupted = watch.is_over();
             if interrupted.is_some()
-                && !is_last
+                && !with_picture
                 && let Ok(last) = watch.look(adapter, true)
             {
-                actual = evaluate(check, &last, adapter.name()).1;
+                actual = question.answer(&last).1;
                 seen = last;
             }
         }
-        let is_settled = holds || is_last || before.as_ref().is_some_and(|old| stays(old, &seen));
+        held_at_first |= is_first && answer == Answer::Holds;
+        let stays = before.as_ref().is_some_and(|old| stays(old, &seen));
+        let is_settled = if answer == Answer::Holds {
+            let since = *holds_since.get_or_insert(waited);
+            !settles || stays || waited - since >= SETTLES
+        } else {
+            holds_since = None;
+            let came = settles && held_at_first && question.is_absence();
+            is_late || came || (stays && !question.is_about_files())
+        };
         if interrupted.is_some() || is_settled {
+            if interrupted.is_some() && answer == Answer::Holds {
+                answer = Answer::Fails;
+            }
             return Ok(Outcome {
-                holds: holds && interrupted.is_none(),
+                answer,
                 actual,
                 picture: seen.picture,
                 waited,
@@ -82,7 +127,8 @@ pub(crate) fn wait_for(
         let pause = PAUSES[looks.min(PAUSES.len() - 1)];
         looks += 1;
         let pause = pause.max(waited.mul_f64(SHARE)).min(LONGEST_PAUSE);
-        watch.pause(pause.min(limit.saturating_sub(waited)));
+        let until = holds_since.map_or(limit, |since| since + SETTLES);
+        watch.pause(pause.min(until.saturating_sub(waited)));
     }
 }
 
@@ -93,7 +139,67 @@ fn stays(before: &Observation, now: &Observation) -> bool {
             == (now.exit_code, &now.stdout, &now.stderr)
 }
 
-/// Whether a check holds, and what is there.
+/// A check, ready to be asked.
+struct Question<'a> {
+    check: &'a Check,
+    adapter: &'a str,
+    project: &'a Path,
+    /// For the newer kinds.
+    condition: Result<Option<Condition>, String>,
+}
+
+impl<'a> Question<'a> {
+    fn new(check: &'a Check, adapter: &'a str, project: &'a Path) -> Self {
+        Self {
+            check,
+            adapter,
+            project,
+            condition: check.condition(),
+        }
+    }
+
+    fn is(&self, what: impl Fn(&Condition) -> bool) -> bool {
+        self.condition
+            .as_ref()
+            .is_ok_and(|condition| condition.as_ref().is_some_and(what))
+    }
+
+    fn must_last(&self) -> bool {
+        self.is(Condition::must_last)
+    }
+
+    fn is_absence(&self) -> bool {
+        self.is(Condition::is_absence)
+    }
+
+    /// Files can change when the command that prints has long ended.
+    fn is_about_files(&self) -> bool {
+        self.is(|condition| matches!(condition, Condition::File(..)))
+    }
+
+    /// Whether the check holds, and what is there.
+    fn answer(&self, seen: &Observation) -> (Answer, String) {
+        match &self.condition {
+            Ok(None) => {
+                let (holds, actual) = evaluate(self.check, seen, self.adapter);
+                (holds.into(), actual)
+            }
+            Ok(Some(condition)) => {
+                let place = Place {
+                    seen,
+                    assertion: self.check.assertion,
+                    is_cli: self.adapter == "cli",
+                    project: self.project,
+                };
+                conditions::evaluate(condition, &place)
+            }
+            // Such a check is refused before the start.
+            Err(reason) => (Answer::CannotTell, reason.clone()),
+        }
+    }
+}
+
+/// Whether a check of an older kind holds, and what is there.
 fn evaluate(check: &Check, seen: &Observation, adapter: &str) -> (bool, String) {
     let text = check.expected.to_text().to_lowercase();
     let has = |place: &Option<String>| {
@@ -200,5 +306,14 @@ fn evaluate(check: &Check, seen: &Observation, adapter: &str) -> (bool, String) 
             let address = seen.address.as_deref().map_or("None".to_owned(), repr_str);
             (has(&seen.address), format!("url: {address}"))
         }
+        Assertion::TextAbsent
+        | Assertion::ElementAbsent
+        | Assertion::ElementState
+        | Assertion::Count
+        | Assertion::TextMatches
+        | Assertion::StdoutMatches
+        | Assertion::StderrMatches
+        | Assertion::FileExists
+        | Assertion::FileContains => (false, "this kind has an answer of its own".to_owned()),
     }
 }

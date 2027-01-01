@@ -168,6 +168,8 @@ impl Adapter for Application {
                 state: String::new(),
                 edges: [1, 2, 3, 4],
                 enabled: true,
+                checked: None,
+                value: None,
                 depth: 0,
                 actions: None,
             })

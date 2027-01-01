@@ -23,8 +23,8 @@ use session::{HEIGHT, Session, WIDTH};
 
 /// So many characters of a page are read.
 const TEXT: usize = 1_000_000;
-/// So many elements are listed.
-const ELEMENTS: usize = 150;
+/// So many elements are listed. A model sees only the first ones, but a check looks at all.
+const ELEMENTS: usize = 5000;
 /// How far the wheel turns for one step.
 const WHEEL: i64 = 100;
 /// So often a page is looked at again that changes while Argus looks at it.
@@ -397,6 +397,7 @@ impl Adapter for Browser {
         observation.address = Some(text("address").to_owned());
         observation.page_text = Some(plain_text(text("text")));
         observation.elements = elements(&seen["elements"]);
+        observation.is_cut = seen["cut"] == true;
         observation.dialogs = session.dialogs();
         if with_picture {
             // Without one, the texts and elements still say a lot.
@@ -563,6 +564,10 @@ fn elements(seen: &Value) -> Vec<Element> {
             state: text("state"),
             edges: [edge(0), edge(1), edge(2), edge(3)],
             enabled: element["enabled"] == true,
+            checked: element["checked"].as_bool(),
+            value: element["value"]
+                .as_str()
+                .map(|value| value.replace("\r\n", "\n")),
             depth: 0,
             actions: None,
         }
