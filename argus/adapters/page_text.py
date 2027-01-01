@@ -47,8 +47,12 @@ PAGE_TEXT_JS = r"""limit => {
         const scrolls = way => hasSize(box) && /^(auto|scroll)$/.test(way);
         const moreX = scrolls(style.overflowX) ? (node.scrollWidth - node.clientWidth) * scaleX : 0;
         const moreY = scrolls(style.overflowY) ? (node.scrollHeight - node.clientHeight) * scaleY : 0;
-        const before = moreX && (style.direction === 'rtl' ? moreX : 0) + node.scrollLeft * scaleX;
-        const above = moreY && node.scrollTop * scaleY;
+        // A box that is filled from the other end starts there, and its scroll position goes below zero.
+        const flips = way => /flex$/.test(style.display) && (style.flexDirection === `${way}-reverse`
+            || (!style.flexDirection.startsWith(way) && style.flexWrap === 'wrap-reverse'));
+        const fromRight = style.writingMode === 'vertical-rl' || (style.direction === 'rtl') !== flips('row');
+        const before = moreX && (fromRight ? moreX : 0) + node.scrollLeft * scaleX;
+        const above = moreY && (flips('column') ? moreY : 0) + node.scrollTop * scaleY;
         return {
             left: cutsX ? box.left - before : area.left, right: cutsX ? box.right + moreX - before : area.right,
             top: cutsY ? box.top - above : area.top, bottom: cutsY ? box.bottom + moreY - above : area.bottom,

@@ -787,6 +787,10 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
         "<div style='height:0; overflow:hidden'><p>Collapsed panel</p>"
         "<span style='position:absolute'>Popped out</span></div>"
         "<div style='height:40px; overflow:auto'><p style='margin-top:900px'>Scroll to me</p></div>"
+        "<div style='display:flex; flex-direction:column-reverse; height:40px; overflow:auto'>"
+        "<p style='flex-shrink:0; height:200px'>Scroll up</p></div>"
+        "<div style='display:flex; flex-direction:row-reverse; width:60px; overflow:auto'>"
+        "<p style='flex-shrink:0; width:400px'>Scroll back</p></div>"
         "<div style='width:200px; height:40px; overflow:auto; transform:scale(2); transform-origin:0 0'>"
         "<p style='margin-top:900px'>Enlarged</p></div>"
         "<div style='height:20px; overflow:hidden'><div style='height:100px; overflow:auto'>"
@@ -811,8 +815,8 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
     shown = [
         "Order placed", "Total 5 items", "Thank you", "very much", "left right", "left    right",
         "More More", "Last line", "Tax 2 parts", "Fee 3 partsial", "Well sorted", "Back forth", "Logo",
-        "First row", "Short", "Upper\nlower", "Floating note", "Popped out", "Scroll to me", "Enlarged",
-        "Shown again", "Closed part", "Open part", "Unfolded text",
+        "First row", "Short", "Upper\nlower", "Floating note", "Popped out", "Scroll to me", "Scroll up",
+        "Scroll back", "Enlarged", "Shown again", "Closed part", "Open part", "Unfolded text",
         "Price: Shipped today, slotted in place", "Fallback", "In the shadow", "Deeper",
     ]
     hidden = [
