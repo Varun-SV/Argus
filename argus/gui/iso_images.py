@@ -114,6 +114,7 @@ def prepare_build(values: dict, *, on_stage, sleeper):
     baseline = CapsuleSettings(
         provider=provider_name, guest_os="windows" if windows else "linux", switch_name=network,
         vm_root=vm_root, libvirt_qemu_group=qemu_group, network_mode="host_only", guest_transport="https",
+        cpu_count=cores, memory_mb=memory,
         boot_timeout_seconds=240, agent_timeout_seconds=180,
     )
     kwargs = dict(baseline_settings=baseline, sleeper=sleeper, on_stage=on_stage)
