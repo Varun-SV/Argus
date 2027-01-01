@@ -10,5 +10,5 @@ mod number;
 mod text;
 
 pub use json::{json_text, parse_json};
-pub use number::{Integer, NumberError, float_from_str, repr_float};
-pub use text::{is_space, repr_char, repr_str, strip};
+pub use number::{Integer, NumberError, float_from_str, format_g, repr_float};
+pub use text::{is_space, repr_char, repr_str, strip, universal_newlines};

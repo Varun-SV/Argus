@@ -8,6 +8,7 @@
 mod init;
 mod output;
 mod report;
+mod run;
 mod table;
 mod tokens;
 
@@ -35,6 +36,21 @@ struct Cli {
 enum Command {
     /// Create .argus/ with a starter config and example test.
     Init,
+    /// Run one test file, or every .argus/*.test.yaml when TEST is omitted. So far only with
+    /// --dry-run.
+    Run {
+        /// A test file, also by its name in .argus/.
+        test: Option<String>,
+        /// Time budget in minutes.
+        #[arg(long)]
+        minutes: Option<f64>,
+        /// Token budget (ignored for ollama, which is local and free).
+        #[arg(long)]
+        max_tokens: Option<i64>,
+        /// Show the steps without running them.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Show cumulative token usage for this project.
     Tokens,
     /// Show recent run history.
@@ -48,6 +64,13 @@ enum Command {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Init => init::run(),
+        // The limits are for tests that really run.
+        Command::Run {
+            test,
+            minutes: _,
+            max_tokens: _,
+            dry_run,
+        } => run::run(test.as_deref(), dry_run),
         Command::Tokens => tokens::run(),
         Command::Report { limit } => report::run(limit),
     }
@@ -65,7 +88,7 @@ mod tests {
 
     #[test]
     fn a_command_that_is_not_there_yet_is_refused() {
-        let err = Cli::try_parse_from(["argus-next", "run"]).unwrap_err();
+        let err = Cli::try_parse_from(["argus-next", "roam"]).unwrap_err();
         assert_eq!(err.kind(), clap::error::ErrorKind::InvalidSubcommand);
     }
 }

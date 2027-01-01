@@ -13,6 +13,7 @@ pub mod paths;
 pub mod project;
 pub mod python;
 pub mod secret;
+pub mod spec;
 pub mod tokens;
 pub mod verdicts;
 pub mod yaml;
