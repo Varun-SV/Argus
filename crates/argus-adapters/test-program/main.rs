@@ -1,0 +1,86 @@
+//! The application in the tests of the command line. Its first argument says what it does.
+#![allow(clippy::unwrap_used)] // a broken test should stop
+
+use std::io::{BufRead as _, Read as _, Write as _};
+use std::process::{Command, Stdio, abort, exit};
+use std::thread::sleep;
+use std::time::Duration;
+use std::{env, fs, io};
+
+fn main() {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match arguments.as_slice() {
+        [] => talk(),
+        ["say", texts @ ..] => texts.iter().for_each(|text| println!("<{text}>")),
+        ["fail", code] => {
+            println!("some output");
+            eprintln!("some error");
+            exit(code.parse().unwrap());
+        }
+        ["crash"] => abort(),
+        ["raw"] => io::stdout().write_all(b"caf\xe9\r\nend").unwrap(),
+        ["where"] => {
+            let mut input = String::new();
+            io::stdin().read_to_string(&mut input).unwrap();
+            println!("{} {input:?}", env::current_dir().unwrap().display());
+        }
+        ["flood", bytes] => {
+            let line = "x".repeat(99) + "\n";
+            for _ in 0..bytes.parse::<usize>().unwrap() / line.len() {
+                io::stdout().write_all(line.as_bytes()).unwrap();
+            }
+            println!("the end");
+        }
+        ["hang", file] => {
+            print!("began");
+            io::stdout().flush().unwrap();
+            start(file);
+            sleep(Duration::from_secs(600));
+        }
+        ["leave", file] => {
+            start(file);
+            println!("left");
+        }
+        // Writes into the file as long as it runs, and prints nothing.
+        ["beat", file] => loop {
+            let mut options = fs::OpenOptions::new();
+            let mut file = options.append(true).create(true).open(file).unwrap();
+            file.write_all(b".").unwrap();
+            sleep(Duration::from_millis(20));
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Start another program that goes on. Its output is that of this one.
+fn start(file: &str) {
+    let mut command = Command::new(env::current_exe().unwrap());
+    command.args(["beat", file]).stdin(Stdio::null());
+    drop(command.spawn().unwrap());
+}
+
+/// Talk to somebody until they leave.
+fn talk() {
+    let prompt = || {
+        print!("> ");
+        io::stdout().flush().unwrap();
+    };
+    prompt();
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        match line.split_once(' ').unwrap_or((&line, "")) {
+            ("quit", code) => exit(code.parse().unwrap()),
+            ("crash", _) => abort(),
+            ("work", _) => {
+                sleep(Duration::from_millis(900));
+                eprintln!("worked");
+            }
+            ("sleep", _) => sleep(Duration::from_secs(600)),
+            ("start", file) => start(file),
+            _ => println!("you said {line:?}"),
+        }
+        prompt();
+    }
+    println!("bye");
+}

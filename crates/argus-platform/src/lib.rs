@@ -3,4 +3,7 @@
 //! Every other crate forbids unsafe code and uses the safe functions here.
 
 #[cfg(windows)]
+pub mod code_page;
+pub mod process;
+#[cfg(windows)]
 pub mod protect;

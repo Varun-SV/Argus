@@ -17,6 +17,7 @@ pub mod project;
 pub mod python;
 pub mod secret;
 pub mod spec;
+pub mod stop;
 pub mod tokens;
 pub mod verdicts;
 pub mod yaml;
