@@ -149,7 +149,9 @@ impl Ollama {
         if reply.status == 404 {
             return Err(self.missing());
         }
-        if reply.names("does not support chat") || reply.names("does not support generate") {
+        // A model can say the same words, or have them in its description.
+        let error = reply.error().unwrap_or_default();
+        if error.contains("does not support chat") || error.contains("does not support generate") {
             return Err(self.cannot_chat());
         }
         self.usable(&reply)

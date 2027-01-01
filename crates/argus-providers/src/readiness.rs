@@ -95,7 +95,17 @@ impl Provider {
                     user: "ping",
                     pictures: &[],
                 };
-                self.ask(&question, LONGEST_CHECK).await.map(|_| true)
+                match self.ask(&question, LONGEST_CHECK).await {
+                    // The service works, and a test would get nothing from this model either.
+                    Ok(answer) if answer.text.trim().is_empty() => {
+                        found.reachable = State::Yes;
+                        found.key = Some(State::Yes);
+                        found.model = State::No;
+                        found.problem = Some(self.no_text());
+                        return found;
+                    }
+                    answer => answer.map(|_| true),
+                }
             }
         };
         let has_model = match has_model {

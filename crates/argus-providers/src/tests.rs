@@ -423,6 +423,26 @@ async fn gemini_reports_a_wrong_key_as_a_wrong_request() {
 }
 
 /// Settings, key, connection, model and pictures.
+/// A model that can't chat is reported as an error. The same words elsewhere mean nothing.
+#[tokio::test]
+async fn only_an_error_says_that_a_model_cannot_chat() {
+    let words = "\"model-1\" does not support chat";
+    for status in [200, 400] {
+        let server = StandIn::start(move |_| (status, json!({ "error": words }))).await;
+        let provider = provider("ollama", &server);
+        let error = provider.chat(&WORDS).await.unwrap_err();
+        assert_eq!(error.problem, Problem::WrongModel, "{status}");
+        let error = provider.sees().await.unwrap_err();
+        assert_eq!(error.problem, Problem::WrongModel, "{status}");
+    }
+    let server = StandIn::start(move |_| (200, answer("ollama", words))).await;
+    let said = provider("ollama", &server).chat(&WORDS).await.unwrap();
+    assert_eq!(said.text, words);
+    let described = json!({ "capabilities": ["completion", "vision"], "template": words });
+    let server = StandIn::start(move |_| (200, described.clone())).await;
+    assert!(provider("ollama", &server).sees().await.unwrap());
+}
+
 fn states(found: &Readiness) -> (State, Option<State>, State, State, Pictures) {
     (
         found.settings,
@@ -536,10 +556,16 @@ async fn readiness_of_services_with_a_key() {
         (502, (Yes, Some(NotChecked), No, NotChecked, unknown)),
     ] {
         for name in ["anthropic", "litellm"] {
-            let server = StandIn::start(move |_| (status, answer(name, ""))).await;
+            let server = StandIn::start(move |_| (status, answer(name, "ok"))).await;
             let found = provider(name, &server).readiness().await;
             assert_eq!(states(&found), expected, "{name} {status}");
             assert_eq!(found.problem.is_none(), status == 200);
+
+            // A model that says nothing is of no use, whatever the status is.
+            let server = StandIn::start(move |_| (200, answer(name, " "))).await;
+            let found = provider(name, &server).readiness().await;
+            assert_eq!(states(&found), (Yes, Some(Yes), Yes, No, unknown), "{name}");
+            assert_eq!(found.problem.unwrap().problem, Problem::OddAnswer);
         }
     }
     // The model works, and only the question about pictures meets a limit.
