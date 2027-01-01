@@ -1,0 +1,996 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'"><meta name="referrer" content="no-referrer"><title>Argus ATES report</title><style>body{font-family:system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f5f5;padding:1rem}</style></head><body><h1>Argus ATES Test Execution Report</h1><p><strong>Run:</strong> <code>RUN-5fc81f1d59c8477fb766f39284cd7435</code></p><p><strong>Canonical status:</strong> <code>passed</code></p><p><strong>Evidence trust:</strong> bound_verified &middot; <strong>Report trust:</strong> unverified_derived</p><p><strong>Plain-language steps:</strong> 1 proven, 2 unproven</p><p>Unproven: no check confirmed the step, only the AI model says that it worked.</p><p>This run was recorded by Argus 0.1.8 or earlier, or by an unknown version. Its checks could hold without saying anything about the application, so &quot;proven&quot; means only that a check after the step passed.</p><p>Evidence-controlled URLs and artifact paths are inert text; no active links or embeds are generated.</p><section><h2>Execution / source</h2><pre>{
+  &quot;adapter_type&quot;: &quot;cli&quot;,
+  &quot;argus_version&quot;: &quot;0.1.8&quot;,
+  &quot;configuration_commitment&quot;: {
+    &quot;canonicalization_profile&quot;: &quot;ates-runtime-config-v1&quot;,
+    &quot;method&quot;: &quot;hmac-sha256&quot;,
+    &quot;value&quot;: &quot;hmac:da0358a706c96ebdd29089b047de3aa390f8c4609ea82db55ebeda8b6112fcb9&quot;,
+    &quot;verification_ref&quot;: &quot;protected://ates-runtime-identity-key&quot;
+  },
+  &quot;environment_type&quot;: &quot;local&quot;,
+  &quot;evidence_profile&quot;: &quot;ates-privacy-v1&quot;,
+  &quot;execution_kind&quot;: &quot;scripted&quot;,
+  &quot;model&quot;: &quot;MODEL-7739a7f309cba5b10e848a97&quot;,
+  &quot;model_provider&quot;: &quot;fake&quot;,
+  &quot;provider&quot;: &quot;fake&quot;,
+  &quot;run_id&quot;: &quot;RUN-5fc81f1d59c8477fb766f39284cd7435&quot;,
+  &quot;source&quot;: {
+    &quot;commitment&quot;: {
+      &quot;canonicalization_profile&quot;: &quot;ates-runtime-scripted-source-v1&quot;,
+      &quot;method&quot;: &quot;hmac-sha256&quot;,
+      &quot;value&quot;: &quot;hmac:50b0cd88d6be318ab58ad34256684566d1a06f68fa68df4ace316e93131cd33a&quot;,
+      &quot;verification_ref&quot;: &quot;protected://ates-runtime-identity-key&quot;
+    },
+    &quot;kind&quot;: &quot;test_spec&quot;,
+    &quot;test_case_id&quot;: &quot;TEST-84d9514a13b80850e7529ad3&quot;
+  },
+  &quot;started_at&quot;: &quot;2026-01-01T00:00:00.270000+00:00&quot;
+}</pre></section><section><h2>Outcome</h2><pre>{
+  &quot;authorization&quot;: null,
+  &quot;correction_ids&quot;: [],
+  &quot;effective_status&quot;: &quot;passed&quot;,
+  &quot;evidence_revision&quot;: 1,
+  &quot;finalization_id&quot;: &quot;FINAL-cc4875b290ab4729b1a538fe642de1bb&quot;,
+  &quot;finalized_at&quot;: &quot;2026-01-01T00:00:00.328000+00:00&quot;,
+  &quot;revision&quot;: 1,
+  &quot;run_id&quot;: &quot;RUN-5fc81f1d59c8477fb766f39284cd7435&quot;,
+  &quot;status_policy_version&quot;: &quot;ates-status-v1&quot;,
+  &quot;supersedes_finalization_id&quot;: null,
+  &quot;verification&quot;: null
+}</pre></section><section><h2>Logical steps</h2><pre>[
+  {
+    &quot;instruction&quot;: {
+      &quot;disposition&quot;: &quot;redacted&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.authored_text&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: &quot;&lt;redacted&gt;&quot;
+    },
+    &quot;kind&quot;: &quot;step&quot;,
+    &quot;step_id&quot;: &quot;STEP-31ddfb973d1d437b9e7aeac2ede8f501&quot;
+  },
+  {
+    &quot;instruction&quot;: {
+      &quot;disposition&quot;: &quot;redacted&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.authored_text&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: &quot;&lt;redacted&gt;&quot;
+    },
+    &quot;kind&quot;: &quot;step&quot;,
+    &quot;step_id&quot;: &quot;STEP-802d6148cb8f447fbc67952c965aa632&quot;
+  },
+  {
+    &quot;instruction&quot;: {
+      &quot;disposition&quot;: &quot;redacted&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.authored_text&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: &quot;&lt;redacted&gt;&quot;
+    },
+    &quot;kind&quot;: &quot;assert&quot;,
+    &quot;step_id&quot;: &quot;STEP-bdba485f3f694a6fb336f9d33526a4dc&quot;
+  },
+  {
+    &quot;instruction&quot;: {
+      &quot;disposition&quot;: &quot;redacted&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.authored_text&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: &quot;&lt;redacted&gt;&quot;
+    },
+    &quot;kind&quot;: &quot;step&quot;,
+    &quot;step_id&quot;: &quot;STEP-3b29af089b6d40b89e72ab19c06e7890&quot;
+  },
+  {
+    &quot;instruction&quot;: {
+      &quot;disposition&quot;: &quot;redacted&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.authored_text&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: &quot;&lt;redacted&gt;&quot;
+    },
+    &quot;kind&quot;: &quot;assert&quot;,
+    &quot;step_id&quot;: &quot;STEP-3bbf35e59f3447c2861ba842a1387ee0&quot;
+  }
+]</pre></section><section><h2>Plain-language step results</h2><pre>{
+  &quot;counts&quot;: {
+    &quot;error&quot;: 0,
+    &quot;failed&quot;: 0,
+    &quot;not_classified&quot;: 0,
+    &quot;not_run&quot;: 0,
+    &quot;proven&quot;: 1,
+    &quot;unproven&quot;: 2
+  },
+  &quot;note&quot;: &quot;This run was recorded by Argus 0.1.8 or earlier, or by an unknown version. Its checks could hold without saying anything about the application, so \&quot;proven\&quot; means only that a check after the step passed.&quot;,
+  &quot;rules&quot;: &quot;argus-step-verdicts-v1&quot;,
+  &quot;steps&quot;: [
+    {
+      &quot;assertion_ids&quot;: [],
+      &quot;kind&quot;: &quot;step&quot;,
+      &quot;position&quot;: 1,
+      &quot;result&quot;: &quot;unproven&quot;,
+      &quot;step_id&quot;: &quot;STEP-31ddfb973d1d437b9e7aeac2ede8f501&quot;
+    },
+    {
+      &quot;assertion_ids&quot;: [
+        &quot;ASSERT-a4c5d63b0a4a45128adcc8bb315f1498&quot;
+      ],
+      &quot;kind&quot;: &quot;step&quot;,
+      &quot;position&quot;: 2,
+      &quot;result&quot;: &quot;unproven&quot;,
+      &quot;step_id&quot;: &quot;STEP-802d6148cb8f447fbc67952c965aa632&quot;
+    },
+    {
+      &quot;assertion_ids&quot;: [
+        &quot;ASSERT-2b78035e57ff4925bb767661a97cfcc7&quot;
+      ],
+      &quot;kind&quot;: &quot;step&quot;,
+      &quot;position&quot;: 4,
+      &quot;result&quot;: &quot;proven&quot;,
+      &quot;step_id&quot;: &quot;STEP-3b29af089b6d40b89e72ab19c06e7890&quot;
+    }
+  ]
+}</pre></section><section><h2>Attempt history</h2><pre>[
+  {
+    &quot;attempt&quot;: 1,
+    &quot;ended_at&quot;: &quot;2026-01-01T00:00:00.281000+00:00&quot;,
+    &quot;retry_reason&quot;: null,
+    &quot;started_at&quot;: &quot;2026-01-01T00:00:00.276000+00:00&quot;,
+    &quot;status&quot;: &quot;passed&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-6e032c40393448d8bb610bf1da49d17f&quot;,
+    &quot;step_id&quot;: &quot;STEP-31ddfb973d1d437b9e7aeac2ede8f501&quot;
+  },
+  {
+    &quot;attempt&quot;: 1,
+    &quot;ended_at&quot;: &quot;2026-01-01T00:00:00.291000+00:00&quot;,
+    &quot;retry_reason&quot;: null,
+    &quot;started_at&quot;: &quot;2026-01-01T00:00:00.286000+00:00&quot;,
+    &quot;status&quot;: &quot;passed&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-96019a9a513e4a52a4d03db4ea2b92fd&quot;,
+    &quot;step_id&quot;: &quot;STEP-802d6148cb8f447fbc67952c965aa632&quot;
+  },
+  {
+    &quot;attempt&quot;: 1,
+    &quot;ended_at&quot;: &quot;2026-01-01T00:00:00.301000+00:00&quot;,
+    &quot;retry_reason&quot;: null,
+    &quot;started_at&quot;: &quot;2026-01-01T00:00:00.296000+00:00&quot;,
+    &quot;status&quot;: &quot;passed&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-e4e36cab09804b56b9680967197aea0a&quot;,
+    &quot;step_id&quot;: &quot;STEP-bdba485f3f694a6fb336f9d33526a4dc&quot;
+  },
+  {
+    &quot;attempt&quot;: 1,
+    &quot;ended_at&quot;: &quot;2026-01-01T00:00:00.311000+00:00&quot;,
+    &quot;retry_reason&quot;: null,
+    &quot;started_at&quot;: &quot;2026-01-01T00:00:00.306000+00:00&quot;,
+    &quot;status&quot;: &quot;passed&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-0c434b350fee452895c7ef47035a7165&quot;,
+    &quot;step_id&quot;: &quot;STEP-3b29af089b6d40b89e72ab19c06e7890&quot;
+  },
+  {
+    &quot;attempt&quot;: 1,
+    &quot;ended_at&quot;: &quot;2026-01-01T00:00:00.321000+00:00&quot;,
+    &quot;retry_reason&quot;: null,
+    &quot;started_at&quot;: &quot;2026-01-01T00:00:00.316000+00:00&quot;,
+    &quot;status&quot;: &quot;passed&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-8f7a566582ae4b78a8b51bcdac0897aa&quot;,
+    &quot;step_id&quot;: &quot;STEP-3bbf35e59f3447c2861ba842a1387ee0&quot;
+  }
+]</pre></section><section><h2>Assertions</h2><pre>[
+  {
+    &quot;actual&quot;: {
+      &quot;disposition&quot;: &quot;suppressed&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: null
+    },
+    &quot;assertion_id&quot;: &quot;ASSERT-a4c5d63b0a4a45128adcc8bb315f1498&quot;,
+    &quot;expected&quot;: {
+      &quot;disposition&quot;: &quot;redacted&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.assertion_value&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: &quot;&lt;redacted&gt;&quot;
+    },
+    &quot;kind&quot;: &quot;text_visible&quot;,
+    &quot;method&quot;: &quot;deterministic.adapter_observation&quot;,
+    &quot;observation_id&quot;: &quot;OBS-a84c425a6aca439d9d8de19b401fc6a4&quot;,
+    &quot;required&quot;: true,
+    &quot;requirement&quot;: null,
+    &quot;result&quot;: &quot;passed&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-e4e36cab09804b56b9680967197aea0a&quot;,
+    &quot;step_id&quot;: &quot;STEP-bdba485f3f694a6fb336f9d33526a4dc&quot;
+  },
+  {
+    &quot;actual&quot;: {
+      &quot;disposition&quot;: &quot;suppressed&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: null
+    },
+    &quot;assertion_id&quot;: &quot;ASSERT-2b78035e57ff4925bb767661a97cfcc7&quot;,
+    &quot;expected&quot;: {
+      &quot;disposition&quot;: &quot;redacted&quot;,
+      &quot;protected_ref&quot;: null,
+      &quot;reason&quot;: &quot;privacy.assertion_value&quot;,
+      &quot;secret_refs&quot;: [],
+      &quot;value&quot;: &quot;&lt;redacted&gt;&quot;
+    },
+    &quot;kind&quot;: &quot;exit_code_is&quot;,
+    &quot;method&quot;: &quot;deterministic.adapter_observation&quot;,
+    &quot;observation_id&quot;: &quot;OBS-1fbb6364ce7b4e808f28bd282cb852a0&quot;,
+    &quot;required&quot;: true,
+    &quot;requirement&quot;: null,
+    &quot;result&quot;: &quot;passed&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-8f7a566582ae4b78a8b51bcdac0897aa&quot;,
+    &quot;step_id&quot;: &quot;STEP-3bbf35e59f3447c2861ba842a1387ee0&quot;
+  }
+]</pre></section><section><h2>Observations</h2><pre>[
+  {
+    &quot;capture_policy&quot;: &quot;ates-privacy-v1&quot;,
+    &quot;captured_at&quot;: &quot;2026-01-01T00:00:00.278000+00:00&quot;,
+    &quot;facts&quot;: {
+      &quot;dialog_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;dialogs&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;element_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;has_error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;has_stderr&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_stdout&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;process_alive&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;screenshot_present&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;stderr&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;stdout&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;ui_tree&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;window_title&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      }
+    },
+    &quot;observation_id&quot;: &quot;OBS-3388d616f9854448a6cfc28aa109c3be&quot;,
+    &quot;source&quot;: &quot;cli&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-6e032c40393448d8bb610bf1da49d17f&quot;
+  },
+  {
+    &quot;capture_policy&quot;: &quot;ates-privacy-v1&quot;,
+    &quot;captured_at&quot;: &quot;2026-01-01T00:00:00.288000+00:00&quot;,
+    &quot;facts&quot;: {
+      &quot;dialog_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;dialogs&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;element_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;has_error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;has_stderr&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_stdout&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;process_alive&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;screenshot_present&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;stderr&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;stdout&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;ui_tree&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;window_title&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      }
+    },
+    &quot;observation_id&quot;: &quot;OBS-d453fd7f972b4db4a4b1a390ee553b6a&quot;,
+    &quot;source&quot;: &quot;cli&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-96019a9a513e4a52a4d03db4ea2b92fd&quot;
+  },
+  {
+    &quot;capture_policy&quot;: &quot;ates-privacy-v1&quot;,
+    &quot;captured_at&quot;: &quot;2026-01-01T00:00:00.298000+00:00&quot;,
+    &quot;facts&quot;: {
+      &quot;dialog_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;dialogs&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;element_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;has_error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;has_stderr&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_stdout&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;process_alive&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;screenshot_present&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;stderr&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;stdout&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;ui_tree&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;window_title&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      }
+    },
+    &quot;observation_id&quot;: &quot;OBS-a84c425a6aca439d9d8de19b401fc6a4&quot;,
+    &quot;source&quot;: &quot;cli&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-e4e36cab09804b56b9680967197aea0a&quot;
+  },
+  {
+    &quot;capture_policy&quot;: &quot;ates-privacy-v1&quot;,
+    &quot;captured_at&quot;: &quot;2026-01-01T00:00:00.308000+00:00&quot;,
+    &quot;facts&quot;: {
+      &quot;dialog_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;dialogs&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;element_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;has_error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;has_stderr&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_stdout&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;process_alive&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;screenshot_present&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;stderr&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;stdout&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;ui_tree&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;window_title&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      }
+    },
+    &quot;observation_id&quot;: &quot;OBS-55b9e6ede83b4a5687dc6ba70a7b9a5e&quot;,
+    &quot;source&quot;: &quot;cli&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-0c434b350fee452895c7ef47035a7165&quot;
+  },
+  {
+    &quot;capture_policy&quot;: &quot;ates-privacy-v1&quot;,
+    &quot;captured_at&quot;: &quot;2026-01-01T00:00:00.318000+00:00&quot;,
+    &quot;facts&quot;: {
+      &quot;dialog_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;dialogs&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;element_count&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: 0
+      },
+      &quot;error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;has_error&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;has_stderr&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_stdout&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;has_url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;process_alive&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: true
+      },
+      &quot;screenshot_present&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: false
+      },
+      &quot;stderr&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;stdout&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;ui_tree&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;url&quot;: {
+        &quot;disposition&quot;: &quot;safe&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      },
+      &quot;window_title&quot;: {
+        &quot;disposition&quot;: &quot;suppressed&quot;,
+        &quot;protected_ref&quot;: null,
+        &quot;reason&quot;: &quot;privacy.target_generated&quot;,
+        &quot;secret_refs&quot;: [],
+        &quot;value&quot;: null
+      }
+    },
+    &quot;observation_id&quot;: &quot;OBS-1fbb6364ce7b4e808f28bd282cb852a0&quot;,
+    &quot;source&quot;: &quot;cli&quot;,
+    &quot;step_attempt_id&quot;: &quot;STEPATT-8f7a566582ae4b78a8b51bcdac0897aa&quot;
+  }
+]</pre></section><section><h2>Artifacts (inert references only)</h2><pre>[]</pre></section><section><h2>Findings</h2><pre>[]</pre></section><section><h2>Failures / ambiguous outcomes</h2><pre>[]</pre></section><section><h2>Requirement traceability</h2><pre>[]</pre></section><section><h2>Approvals</h2><pre>{
+  &quot;records&quot;: [],
+  &quot;verified_effective_approval_count&quot;: 0
+}</pre></section><section><h2>Audit</h2><pre>{
+  &quot;local_chain_state&quot;: &quot;locally_chain_verified&quot;,
+  &quot;records&quot;: [
+    {
+      &quot;actor&quot;: &quot;argus.finalizer&quot;,
+      &quot;audit_id&quot;: &quot;AUDIT-5ca62ab82ece422794365eda0c133e0d&quot;,
+      &quot;dedupe_key&quot;: &quot;finalization:FINAL-cc4875b290ab4729b1a538fe642de1bb&quot;,
+      &quot;details&quot;: {
+        &quot;effective_status&quot;: &quot;passed&quot;,
+        &quot;evidence_revision&quot;: 1,
+        &quot;finalization_id&quot;: &quot;FINAL-cc4875b290ab4729b1a538fe642de1bb&quot;,
+        &quot;manifest_digest&quot;: &quot;sha256:a174c7cb04bddf810a322b91703528a974b73df755a2bd6f750c66a38ca6f814&quot;,
+        &quot;revision&quot;: 1,
+        &quot;run_id&quot;: &quot;RUN-5fc81f1d59c8477fb766f39284cd7435&quot;
+      },
+      &quot;event_type&quot;: &quot;finalization.bound&quot;,
+      &quot;ledger_version&quot;: &quot;ates-audit-ledger-v1&quot;,
+      &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.328000+00:00&quot;,
+      &quot;previous_record_digest&quot;: null
+    }
+  ],
+  &quot;trust_note&quot;: &quot;The local chain is not an external tamper-evidence boundary.&quot;
+}</pre></section><section><h2>Timeline</h2><pre>[
+  {
+    &quot;event_id&quot;: &quot;EVT-bece83731e6a4855a0df37914855747e&quot;,
+    &quot;event_type&quot;: &quot;RUN_STARTED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.271000+00:00&quot;,
+    &quot;sequence&quot;: 1
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-268cf45609c54591a1b8dbb6c6c6ab4f&quot;,
+    &quot;event_type&quot;: &quot;ENVIRONMENT_PREPARED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.272000+00:00&quot;,
+    &quot;sequence&quot;: 2
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-ce5d2acf5a4a44f4b4fb58e5da7547a8&quot;,
+    &quot;event_type&quot;: &quot;TARGET_LAUNCHED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.273000+00:00&quot;,
+    &quot;sequence&quot;: 3
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-9e86e1993c0841ceaaa5317b82497266&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_STARTED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.277000+00:00&quot;,
+    &quot;sequence&quot;: 4
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-efb458c1083b4783a5d2ca7538d074a2&quot;,
+    &quot;event_type&quot;: &quot;OBSERVATION_CAPTURED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.279000+00:00&quot;,
+    &quot;sequence&quot;: 5
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-1d9d614fd4ed4254a2f36c272a38c4c1&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_COMPLETED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.282000+00:00&quot;,
+    &quot;sequence&quot;: 6
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-9ecc13222709450dba6254da5222f059&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_STARTED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.287000+00:00&quot;,
+    &quot;sequence&quot;: 7
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-adcacfba9c41458f9f9d75673ab6f606&quot;,
+    &quot;event_type&quot;: &quot;OBSERVATION_CAPTURED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.289000+00:00&quot;,
+    &quot;sequence&quot;: 8
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-65cf7af271fe428686335d1acae344e6&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_COMPLETED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.292000+00:00&quot;,
+    &quot;sequence&quot;: 9
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-8afa4d559aa44bb19dae256df6d18d4b&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_STARTED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.297000+00:00&quot;,
+    &quot;sequence&quot;: 10
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-a4602ee7e29a44678072e177f49ec041&quot;,
+    &quot;event_type&quot;: &quot;OBSERVATION_CAPTURED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.299000+00:00&quot;,
+    &quot;sequence&quot;: 11
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-64cc89abe17146d1b3fcbd408c84bc65&quot;,
+    &quot;event_type&quot;: &quot;ASSERTION_EVALUATED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.300000+00:00&quot;,
+    &quot;sequence&quot;: 12
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-f5b07dfec71d4bf4bc846509bf9e6ce1&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_COMPLETED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.302000+00:00&quot;,
+    &quot;sequence&quot;: 13
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-b7626c1d60b647f0b9fccd5522c23023&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_STARTED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.307000+00:00&quot;,
+    &quot;sequence&quot;: 14
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-87e88d1ed09a49ceb21d8a984c1ac377&quot;,
+    &quot;event_type&quot;: &quot;OBSERVATION_CAPTURED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.309000+00:00&quot;,
+    &quot;sequence&quot;: 15
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-35e78f18e9ca4deba984c730566f5303&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_COMPLETED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.312000+00:00&quot;,
+    &quot;sequence&quot;: 16
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-6eeaec1027924788bc5ba7c8eb3b0e41&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_STARTED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.317000+00:00&quot;,
+    &quot;sequence&quot;: 17
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-5750c85a71ae456193cdee2cd5b7c7fe&quot;,
+    &quot;event_type&quot;: &quot;OBSERVATION_CAPTURED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.319000+00:00&quot;,
+    &quot;sequence&quot;: 18
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-54a70f5d1ac6473b94394111c4a8afc9&quot;,
+    &quot;event_type&quot;: &quot;ASSERTION_EVALUATED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.320000+00:00&quot;,
+    &quot;sequence&quot;: 19
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-a6bbc8c8473f44079e7a2db2c7caf13b&quot;,
+    &quot;event_type&quot;: &quot;STEP_ATTEMPT_COMPLETED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.322000+00:00&quot;,
+    &quot;sequence&quot;: 20
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-2d405fa153eb45ee910cb34df3bed643&quot;,
+    &quot;event_type&quot;: &quot;TARGET_CLOSED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.324000+00:00&quot;,
+    &quot;sequence&quot;: 21
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-035dc3e3b6284b6db6ff293252ebeda9&quot;,
+    &quot;event_type&quot;: &quot;ENVIRONMENT_RELEASED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.326000+00:00&quot;,
+    &quot;sequence&quot;: 22
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-4825ded1fcad4395a97b65cf53fc5ed7&quot;,
+    &quot;event_type&quot;: &quot;RUN_MARKED_INCOMPLETE&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.327000+00:00&quot;,
+    &quot;sequence&quot;: 23
+  },
+  {
+    &quot;event_id&quot;: &quot;EVT-81c753c6a3c64c7599304a500b6d4761&quot;,
+    &quot;event_type&quot;: &quot;RUN_COMPLETED&quot;,
+    &quot;occurred_at&quot;: &quot;2026-01-01T00:00:00.328000+00:00&quot;,
+    &quot;sequence&quot;: 24
+  }
+]</pre></section><section><h2>Integrity / source binding</h2><pre>{
+  &quot;detached_ledger_snapshot&quot;: {
+    &quot;freshness_note&quot;: &quot;These entries identify the detached-ledger state used to render this report. A member may be explicitly absent; present-member digests do not prove the files are still current. Call verify_report_bundle().&quot;,
+    &quot;members&quot;: [
+      {
+        &quot;path&quot;: &quot;approvals.jsonl&quot;,
+        &quot;sha256&quot;: &quot;sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855&quot;,
+        &quot;size_bytes&quot;: 0,
+        &quot;state&quot;: &quot;present&quot;
+      },
+      {
+        &quot;path&quot;: &quot;audit.jsonl&quot;,
+        &quot;sha256&quot;: &quot;sha256:f22bc953c73cb64a62dc3964609134c6741ed632e13832856d04a08846b58bf9&quot;,
+        &quot;size_bytes&quot;: 574,
+        &quot;state&quot;: &quot;present&quot;
+      }
+    ],
+    &quot;snapshot_version&quot;: &quot;ates-detached-ledger-snapshot-v1&quot;
+  },
+  &quot;evidence_manifest_path&quot;: &quot;manifests/manifest-0001.json&quot;,
+  &quot;evidence_manifest_sha256&quot;: &quot;sha256:a174c7cb04bddf810a322b91703528a974b73df755a2bd6f750c66a38ca6f814&quot;,
+  &quot;evidence_revision&quot;: 1,
+  &quot;finalization_id&quot;: &quot;FINAL-cc4875b290ab4729b1a538fe642de1bb&quot;,
+  &quot;run_id&quot;: &quot;RUN-5fc81f1d59c8477fb766f39284cd7435&quot;
+}</pre></section></body></html>
