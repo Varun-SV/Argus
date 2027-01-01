@@ -1,11 +1,14 @@
 //! Argus core library.
 //!
-//! Phase P0 skeleton of the Rust re-architecture (docs/rearchitecture/specification.md §4).
-//! This crate will hold configuration, test-spec parsing, actions and policy, secrets,
-//! budgets, tokens and run history (phase P1, gate G-CORE). For now it only exposes the
-//! preview version and the registry of on-disk format identifiers.
+//! Phase P1 of the Rust re-architecture (docs/rearchitecture/specification.md §12, gate
+//! G-CORE). This crate will hold configuration, test-spec parsing, actions and policy,
+//! secrets, budgets, tokens and run history. They arrive one by one; so far it has the
+//! YAML reader that settings and test files need.
 
 #![forbid(unsafe_code)]
+
+pub mod python;
+pub mod yaml;
 
 /// Version of the Rust preview build, taken from the workspace package version.
 ///
