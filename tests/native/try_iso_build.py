@@ -40,7 +40,7 @@ late = UbuntuAutoinstallProfile.runtime_late_commands
 def verbose(self):
     return late(self) + [
         "echo 'GRUB_CMDLINE_LINUX=\"console=tty0 console=ttyS0,115200 systemd.show_status=1\"' > /target/etc/default/grub.d/99-try.cfg",
-        "curtin in-target --target=/target -- update-grub", "cat /target/etc/netplan/*"]
+        "curtin in-target --target=/target -- update-grub", "ls -R /target/etc/netplan /target/etc/cloud/cloud.cfg.d > /dev/ttyS0 2>&1 || true", "tail -n 20 /target/etc/netplan/*.yaml /target/etc/cloud/cloud.cfg.d/*network* > /dev/ttyS0 2>&1 || true"]
 UbuntuAutoinstallProfile.runtime_late_commands = verbose
 try:
     result = provider.provision(definition, plan)
