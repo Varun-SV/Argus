@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use argus_adapters::Adapter;
 use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus, SigningKey};
-use argus_core::actions::Scope;
+use argus_core::actions::{Commands, Scope};
 use argus_core::history;
 use argus_core::spec::{Step, TestSpec, unusable_checks};
 use argus_core::stop::Stop;
@@ -165,6 +165,8 @@ impl Run<'_> {
             adapter: self.adapter.name(),
             environment: &self.environment.kind,
             isolated: self.environment.isolated,
+            any_command: self.scope.commands == Commands::Any,
+            policy: self.policy,
         };
         let recorder = match Recorder::of_test(self.project_dir, self.test, &about) {
             Ok(recorder) => recorder,
@@ -196,6 +198,7 @@ impl Run<'_> {
             is_out_of_scope: false,
             has_refused: false,
             follower,
+            newer: None,
         };
         let reason = self.go(result, &mut watch);
         result.out_of_scope = watch.is_out_of_scope;

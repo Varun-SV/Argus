@@ -11,6 +11,9 @@ The Rust version differs on purpose here:
 - Times are counted from the start, and the time of the start is in UTC.
 - The draft of a test lists what Argus did before it found the bug.
 - It ends after five answers in a row that can't be used. The Python version asks until its time is up.
+- A command that crashes is a finding. The Python version only notices a desktop application that is gone.
+- If a picture is taken for a finding, the model hears of that look, because the numbers of the elements are those of the newest one.
+- Two targets with names that look alike, such as `/a/b` and `/a-b`, don't share what is remembered.
 - Something planned that can't be reached, such as a button that is gone, is not in the evidence as a failed action, because nothing was done.
 
 ```bash

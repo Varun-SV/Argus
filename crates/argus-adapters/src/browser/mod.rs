@@ -238,6 +238,34 @@ impl Browser {
         Ok(())
     }
 
+    /// Type a text wherever the keyboard goes. A line end can send a form, and the page after it
+    /// may be one where nothing is allowed. So the rest isn't typed then.
+    fn write(&mut self, text: &str) -> Result<String, AdapterError> {
+        let mut typed = String::new();
+        let page = self.session()?.be_drawn()?;
+        for ch in text.chars() {
+            let stays = match &page {
+                Some(page) if typed.ends_with('\n') => self.session()?.stays(page)?,
+                Some(page) => self.session()?.be_drawn()?.as_ref() == Some(page),
+                None => false,
+            };
+            if !stays {
+                return Ok(format!(
+                    "typed only {}, because the page changed then",
+                    repr_str(&typed)
+                ));
+            }
+            if let Some(events) = keys::of_sign(ch) {
+                self.press(events)?;
+            } else {
+                let text = json!({"text": ch.to_string()});
+                self.session()?.tell("Input.insertText", text)?;
+            }
+            typed.push(ch);
+        }
+        Ok(format!("typed {}", repr_str(text)))
+    }
+
     /// Put a text in place of what an element holds, and look whether it has it (ACT-06).
     fn fill(&mut self, element: i64, text: &str) -> Result<String, AdapterError> {
         let about = self.ready(element, true)?;
@@ -475,19 +503,7 @@ impl Adapter for Browser {
             Kind::Type {
                 text,
                 element: None,
-            } => {
-                for ch in text.replace("\r\n", "\n").chars() {
-                    if let Some(events) = keys::of_sign(ch) {
-                        self.press(events)?;
-                    } else {
-                        let text = json!({"text": ch.to_string()});
-                        let session = self.session()?;
-                        session.be_drawn()?;
-                        session.tell("Input.insertText", text)?;
-                    }
-                }
-                Ok(format!("typed {}", repr_str(text)))
-            }
+            } => self.write(&text.replace("\r\n", "\n")),
             Kind::Key(chord) => {
                 self.press(keys::of_chord(chord))?;
                 Ok(format!("pressed {chord}"))

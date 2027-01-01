@@ -85,9 +85,47 @@ fn tests_run_as_in_python() {
         run["report"] = report.replacen("\n\n## Steps", &error, 1).into();
     }
     assert_eq!(cases.len(), expected.len());
-    let differences: Vec<String> = cases
-        .iter()
-        .filter_map(|case| difference(&case.name, &expected[&case.name], &outcome(case)))
-        .collect();
+    let differences = cases.iter().filter_map(|case| {
+        let found = outcome(case);
+        let wanted = &mut expected[&case.name];
+        if case.policy.is_some() {
+            // Only this version has the rule in the number of the settings.
+            let number = "/evidence/0/1/run/configuration_commitment/value";
+            let own = found.pointer(number).unwrap();
+            let python = std::mem::replace(wanted.pointer_mut(number).unwrap(), own.clone());
+            assert_ne!(python, *own);
+        }
+        difference(&case.name, wanted, &found)
+    });
+    let differences: Vec<String> = differences.collect();
     assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+/// In the Python version, a step that has begun goes on for as long as it likes.
+#[test]
+fn a_step_ends_with_the_time() {
+    let cases = include_str!("../../../tests/golden/runs/cases.json");
+    let cases: Vec<Case> = serde_json::from_str(cases).unwrap();
+    let mut case = cases[0].clone();
+    "steps: [Press it until it works]\nretries: 2\nteardown: [Put it back]\n"
+        .clone_into(&mut case.test);
+    case.test
+        .insert_str(0, "target: {adapter: cli, launch: my-tool}\n");
+    case.limit_s = Some(3);
+    let press = r#"{"action": "key", "key": "enter"}"#;
+    let done = r#"{"action": "done", "success": true}"#;
+    let answers = [press, press, press, press, done];
+    case.answers = answers
+        .map(|text| common::Said::Text(text.to_owned()))
+        .to_vec();
+    let found = outcome(&case);
+    // Each answer takes two seconds. What cleans up gets the time that it needs.
+    assert_eq!(found["told"], json!(["0: error", "1: pass"]), "{found:#}");
+    assert_eq!(found["questions"].as_array().unwrap().len(), 5);
+    let step = &found["result"]["steps"][0];
+    assert_eq!(step["actions"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        step["note"], "step not finished: time budget reached (3s)",
+        "{step:#}"
+    );
 }
