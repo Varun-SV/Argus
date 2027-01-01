@@ -492,7 +492,8 @@ impl Session {
         let code = self.program.exit_code();
         let mut seen = Observation::new(title("cli session", &self.command));
         (seen.stdout, seen.stderr, seen.dropped) = some(self.program.output());
-        if self.program.has_terminal() {
+        seen.terminal = self.program.shown();
+        if seen.terminal.is_some() {
             // A screen shows both in one place.
             seen.stderr = None;
             let title = self.program.title();

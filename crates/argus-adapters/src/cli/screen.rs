@@ -8,6 +8,8 @@ use std::mem;
 
 use unicode_width::UnicodeWidthChar as _;
 
+use crate::Shown;
+
 /// So many bytes of the lines above the screen are kept, from their end (CLI-01).
 const KEPT: usize = 8 * 1024 * 1024;
 /// No sequence needs more numbers, or a longer text.
@@ -225,6 +227,26 @@ impl Screen {
                 self.dropped
             },
         )
+    }
+
+    /// What somebody sees now.
+    pub(super) fn shown(&self) -> Shown {
+        let mut text = String::new();
+        let mut last = 0;
+        for (row, line) in self.lines.iter().enumerate() {
+            let before = text.len();
+            line.write(&mut text);
+            if !text[before..].trim().is_empty() {
+                last = row;
+            }
+            text.push('\n');
+        }
+        text.truncate(text.trim_end().len());
+        Shown {
+            text,
+            // Nothing is written below the line of a shell.
+            is_drawn: self.usual.is_some() || self.cursor.row < last,
+        }
     }
 
     /// Something has come from the program.
@@ -885,9 +907,12 @@ mod tests {
     #[test]
     fn a_program_can_have_a_screen_of_its_own() {
         let mut screen = screen("before\r\n$ edit");
+        let now = screen.shown();
+        assert_eq!((now.text.as_str(), now.is_drawn), ("before\n$ edit", false));
         screen.add(b"\x1b[?1049h\x1b[Hmenu\x1b[?1h");
         assert_eq!(screen.since(0).0, "menu");
-        assert!(screen.keys_for_programs());
+        assert_eq!(screen.shown().text, "menu");
+        assert!(screen.shown().is_drawn && screen.keys_for_programs());
         for _ in 0..20 {
             screen.add(b"\r\nmore");
         }
@@ -897,8 +922,13 @@ mod tests {
         // What was there before somebody cleared the screen was there.
         screen.add(b"\x1b[H\x1b[2Jafter");
         assert_eq!(screen.since(0).0, "before\n$ edit!\nafter");
+        assert_eq!(screen.shown().text, "after");
         screen.add(b"\x1b[3J");
         assert_eq!(screen.since(0).0, "after");
+        assert!(!screen.shown().is_drawn);
+        // Some draw on the usual one.
+        screen.add(b"\r\n\r\n<OK>\x1b[2;3H");
+        assert!(screen.shown().is_drawn);
     }
 
     #[test]

@@ -18,6 +18,7 @@ use super::find::find;
 use super::keys;
 use super::output::{Output, encode};
 use super::screen::Screen;
+use crate::Shown;
 
 /// How long output has to be quiet before the program counts as done with printing.
 const QUIET: Duration = Duration::from_millis(500);
@@ -155,6 +156,11 @@ impl Program {
             process,
             ended: None,
         })
+    }
+
+    /// What its terminal shows now, if it has one.
+    pub(super) fn shown(&self) -> Option<Shown> {
+        self.stdout.on_screen(Screen::shown)
     }
 
     /// Whether it has a terminal.
