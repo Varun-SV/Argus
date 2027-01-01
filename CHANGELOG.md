@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: the Capsule readiness page no longer calls a correct Hyper-V switch unusable, so **Install Windows in Hyper-V** is no longer refused for that reason (ARG-28)
 - Windows: Capsules also work when Argus was started from PowerShell 7, and with an outbound allowlist (ARG-25)
 - Desktop app: the first image build in a new image library no longer stops at once, because its evidence folder is created
+- Linux: building an Ubuntu image no longer refuses an active network. The check looked for a spelling the libvirt command line never prints
+- Linux: Capsules and image builds also work where the desktop language is not English
 - Linux: the guest program for Capsules can be built again. Since the December 25 app it took in a picture library with links, which the build refuses
 - Ctrl+C while a Capsule starts removes its virtual machine, network and disk, or names what it could not remove (ARG-22), and a failed start says why (ARG-23)
 - A Windows image build is refused before it installs anything, as long as its result could not start, and waits for Sysprep to finish (ARG-27, in part)

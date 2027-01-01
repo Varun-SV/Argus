@@ -139,6 +139,8 @@ class LibvirtProvider(CapsuleProvider):
                 text=True,
                 timeout=timeout_seconds,
                 check=False,
+                # virsh translates states such as "shut off", which are compared below.
+                env={**os.environ, "LC_ALL": "C"},
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise CapsuleError(f"libvirt/QEMU invocation failed: {exc}") from exc

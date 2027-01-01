@@ -430,7 +430,8 @@ class LibvirtProvisioner(EnvironmentProvisioner):
     def _run(self, argv: Sequence[str], timeout: float = 30) -> str:
         if self._runner is not None:
             return str(self._runner(tuple(argv), timeout)).strip()
-        return _command(argv, timeout)
+        # virsh translates states such as "shut off", which are compared below.
+        return _command(argv, timeout, env={**os.environ, "LC_ALL": "C"})
 
     def _virsh(self, *args: str, timeout: float = 30) -> str:
         return self._run(("virsh", "-c", "qemu:///system", *args), timeout)
@@ -447,7 +448,7 @@ class LibvirtProvisioner(EnvironmentProvisioner):
             root.find("forward") is not None or root.find("bridge") is None
         ):
             raise ProvisioningError("libvirt provisioning requires a non-forwarding host network")
-        if self._virsh("net-info", self.network_name, timeout=15).find("Active: yes") < 0:
+        if self.network_name not in self._virsh("net-list", "--name", timeout=15).split():
             raise ProvisioningError("libvirt host-only network is not active")
 
     def _qemu_gid(self) -> int:
