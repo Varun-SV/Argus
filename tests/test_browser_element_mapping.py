@@ -15,8 +15,10 @@ import textwrap
 
 import pytest
 
-from argus.adapters.base import AdapterError, PolicyAdapter
+from argus.adapters.base import AdapterError, Observation, PolicyAdapter
 from argus.adapters.browser_adapter import BrowserAdapter
+from argus.capsule.guest import _observation_from_dict
+from argus.capsule.guest_agent import _observation_to_dict
 
 _PROBE_TAG_ONLY = "e => e.tagName"
 _FILLABLE = {
@@ -179,6 +181,7 @@ class FakePage:
         self.selector_calls = []
         self.gotos = []
         self.fail_query = False
+        self.text = "Title"
 
     def title(self):
         return self._title
@@ -191,6 +194,11 @@ class FakePage:
         if self.fail_query:
             raise RuntimeError("Execution context was destroyed")
         return [el for el in self.elements if el.connected and el.matches(selector)]
+
+    def evaluate(self, expression, limit):
+        if self.text is None:
+            raise RuntimeError("Execution context was destroyed")
+        return self.text[:limit]
 
     def goto(self, url, **kwargs):
         self.gotos.append(url)
@@ -500,6 +508,36 @@ def test_contenteditable_normalizes_intended_and_read_back_text_alike(text):
     assert note.startswith("filled element")
 
 
+# ---- text the page shows outside the listed elements -------------------------
+
+
+def test_text_outside_the_listed_elements_counts_as_visible():
+    page, *_ = _fixture_page()
+    page.text = "Title\n\n  Total:\u00a05  items \n"
+    obs = _adapter(page).observe(include_screenshot=False)
+    assert obs.find_text("total: 5 ITEMS") and obs.find_text("Total:\u00a05") and obs.find_text("query")
+    assert not obs.find_text("6 items")
+    page.text = "10 errors"
+    obs = _adapter(page).observe(include_screenshot=False)
+    assert obs.find_text("0 errors") and not obs.find_text(" 0 errors")
+    assert "items" not in obs.tree_text()  # the model still gets the short list
+
+
+def test_a_page_whose_text_cannot_be_read_still_lists_its_elements():
+    page, *_ = _fixture_page()
+    page.text = None
+    obs = _adapter(page).observe(include_screenshot=False)
+    assert obs.visible_text is None
+    assert obs.find_text("Go") and not obs.find_text("5 items")
+
+
+def test_visible_text_survives_the_way_out_of_a_capsule():
+    sent = _observation_to_dict(Observation("Shop", visible_text="Order placed"))
+    assert _observation_from_dict(json.loads(json.dumps(sent))).find_text("order placed")
+    del sent["visible_text"]  # a guest from before this field
+    assert _observation_from_dict(sent).visible_text is None
+
+
 # ---- R5: other behaviour unchanged -------------------------------------------
 
 
@@ -523,7 +561,7 @@ _LAUNCH_SKIP = 77
 _HARNESS = r'''
 import glob, json, os, sys
 from playwright.sync_api import BrowserType
-from argus.adapters.base import AdapterError, create_adapter
+from argus.adapters.base import AdapterError, Observation, create_adapter
 
 _orig_launch = BrowserType.launch
 
@@ -727,3 +765,88 @@ def test_real_browser_read_back_mismatch_fails_and_hides_passwords():
     assert out["ed_text"] == "a note"
     assert out["ed_newline"]["ok"], out["ed_newline"]
     assert out["ed_nbsp"]["ok"], out["ed_nbsp"]
+
+
+def test_real_browser_sees_the_text_a_page_shows_and_no_other():
+    fixture = (
+        "<title>fx</title><style>.x { color: red }</style>"
+        "<p>Order placed</p><table><tr><td>Total</td><td>5&nbsp;items</td></tr></table>"
+        "<div>Thank <b>you</b><br>very much</div><pre>left    right</pre>"
+        + "<button>More</button>" * 200 + "<p>Last line</p>"
+        "<p style='display:none'>Not displayed</p><div style='opacity:0'><p>See-through</p></div>"
+        "<div style='visibility:hidden'>Invisible<p style='visibility:visible'>Shown again</p></div>"
+        "<details><summary>Closed part</summary>Tucked away<p>Folded paragraph</p></details>"
+        "<details open><summary>Open part</summary>Unfolded text</details>"
+        "<div style='display:flex; gap:8px'><span>Tax</span><span>2 parts</span></div>"
+        "<div><span>Fee</span><span style='margin-left:8px'>3 parts</span><b>ial</b></div>"
+        "<div style='display:flex; gap:8px'><b style='order:2'>sorted</b><b style='order:1'>Well</b></div>"
+        "<div style='display:flex; flex-direction:row-reverse; gap:8px'><b>forth</b><b>Back</b></div>"
+        "<div><b style='display:inline-block'>Lo</b><b style='display:inline-block'>go</b></div>"
+        "<pre style='height:20px; line-height:20px; overflow:hidden'>First row\nCut row</pre>"
+        "<p style='width:60px; overflow:hidden; white-space:nowrap'>Short text that is far too long</p>"
+        "<div style='height:0; overflow:hidden'><p>Collapsed panel</p>"
+        "<span style='position:absolute'>Popped out</span></div>"
+        "<div style='height:40px; overflow:auto'><p style='margin-top:900px'>Scroll to me</p></div>"
+        "<div style='display:flex; flex-direction:column-reverse; height:40px; overflow:auto'>"
+        "<p style='flex-shrink:0; height:200px'>Scroll up</p></div>"
+        "<div style='display:flex; flex-direction:row-reverse; width:60px; overflow:auto'>"
+        "<p style='flex-shrink:0; width:400px'>Scroll back</p></div>"
+        "<div style='width:200px; height:40px; overflow:auto; transform:scale(2); transform-origin:0 0'>"
+        "<p style='margin-top:900px'>Enlarged</p></div>"
+        "<div style='height:20px; overflow:hidden'><div style='height:100px; overflow:auto'>"
+        "<p style='margin-top:60px'>Under the edge</p></div></div>"
+        "<div style='transform:translateZ(0); height:0; overflow:hidden'>"
+        "<p style='position:fixed; top:0'>Held back</p></div>"
+        "<div style='height:0; overflow:hidden'><p style='position:fixed; top:300px'>Floating note</p></div>"
+        "<div style='height:0; overflow:hidden; border:20px solid'><p style='margin:0'>Framed</p></div>"
+        "<div style='contain:paint; height:0'><p>Contained</p></div>"
+        "<p style='white-space:break-spaces'>Upper\nlower</p>"
+        "<p style='position:fixed; left:-900px; width:300px'>Off screen</p>"
+        "<p style='position:absolute; left:-900px; width:300px'>Left of the page</p>"
+        "<i style='position:absolute; width:1px; height:1px; overflow:hidden'>For readers</i>"
+        "<textarea>Typed in</textarea><script>var written = 'In a script'</script>"
+        "<div>Price: <span id='host'><i>slotted</i><i slot='none'>Nowhere</i></span></div>"
+    )
+    shadow = (
+        "<style>p { margin: 0 }</style>Shipped <b>today</b>, <slot></slot> in"
+        "<slot name='unused'> place <p>Fallback</p></slot>"
+        "<p>In the shadow</p><p hidden>Unused</p><div id='inner'></div>"
+    )
+    shown = [
+        "Order placed", "Total 5 items", "Thank you", "very much", "left right", "left    right",
+        "More More", "Last line", "Tax 2 parts", "Fee 3 partsial", "Well sorted", "Back forth", "Logo",
+        "First row", "Short", "Upper\nlower", "Floating note", "Popped out", "Scroll to me", "Scroll up",
+        "Scroll back", "Enlarged", "Shown again", "Closed part", "Open part", "Unfolded text",
+        "Price: Shipped today, slotted in place", "Fallback", "In the shadow", "Deeper",
+    ]
+    hidden = [
+        "you very", "Not displayed", "See-through", "Invisible", "Tucked away", "Folded paragraph",
+        "Cut row", "too long", "Collapsed panel", "Under the edge", "Held back", "Contained", "Framed",
+        "Upper lower", "Off screen", "Left of the page", "For readers", "Typed in",
+        "In a script", "color: red", "Nowhere", "Unused", "margin",
+    ]
+    add_shadow_roots = f"""() => {{
+        const root = document.getElementById('host').attachShadow({{mode: 'open'}});
+        root.innerHTML = {json.dumps(shadow)};
+        root.getElementById('inner').attachShadow({{mode: 'open'}}).textContent = 'Deeper';
+    }}"""
+    out = _run_browser(
+        f"""
+        page.set_content({fixture!r})
+        page.evaluate({add_shadow_roots!r})
+        text = adapter.observe(include_screenshot=False).visible_text
+        out["text"] = text
+        seen = Observation("", visible_text=text)
+        out["found"] = [text for text in {shown + hidden!r} if seen.find_text(text)]
+        page.evaluate("() => {{ document.body.style.display = 'none' }}")
+        out["page_hidden"] = adapter.observe(include_screenshot=False).visible_text
+        for scrolling in ("", "html {{ overflow: hidden }}", "body {{ overflow: hidden }}"):
+            page.set_content("<style>" + scrolling + "</style><p>At the top</p>"
+                             "<p style='margin-top: 3000px'>Far below</p>")
+            out[scrolling] = adapter.observe(include_screenshot=False).visible_text
+        """
+    )
+    assert out["found"] == shown, out["text"]
+    assert out["page_hidden"] == ""
+    assert out[""] == "At the top\nFar below"
+    assert out["html { overflow: hidden }"] == out["body { overflow: hidden }"] == "At the top"
