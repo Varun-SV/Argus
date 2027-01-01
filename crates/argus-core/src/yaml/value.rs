@@ -318,8 +318,7 @@ impl Key {
             Value::Null => Self::Null,
             Value::Bool(value) => Self::Whole(Integer::from(i64::from(*value))),
             Value::Int(value) => Self::Whole(value.clone()),
-            // PyYAML has one NaN, and Python finds a key that is the same object.
-            Value::Float(value) if value.is_nan() => Self::Fraction(f64::NAN.to_bits()),
+            Value::Float(value) if value.is_nan() => Self::Fraction(value.to_bits()),
             Value::Float(value) => match Integer::from_float(*value) {
                 Ok(whole) if value.fract() == 0.0 => Self::Whole(whole),
                 _ => Self::Fraction(value.to_bits()),
