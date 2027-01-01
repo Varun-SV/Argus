@@ -297,6 +297,12 @@ class UbuntuAutoinstallProfile:
             "locale": _ubuntu_locale(installation.locale),
             "timezone": _ubuntu_timezone(installation.timezone),
             "source": {"id": self.source_id},
+            # The installer's own choice names the build machine's card. A Capsule has
+            # other devices, so its card gets another name and would stay without address.
+            "network": {
+                "version": 2,
+                "ethernets": {"wired": {"match": {"name": "en*"}, "dhcp4": True}},
+            },
             "storage": {"layout": {"name": "direct"}},
             "apt": {
                 "geoip": False,

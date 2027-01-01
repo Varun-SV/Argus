@@ -20,7 +20,7 @@ from argus.capsule.base import (
     CapsuleSettings,
     FailureCapsule,
 )
-from argus.capsule.cleanup import describe_error, raise_cleanup_failure
+from argus.capsule.cleanup import describe_error, raise_cleanup_failure, safe_cause
 from argus.capsule.bootstrap import (
     CapsuleBootstrapAttempt,
     create_bootstrap_attempt,
@@ -348,16 +348,7 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
         )
         return client
 
-    @staticmethod
-    def _safe_cause(error: BaseException) -> str:
-        """Describe an Argus-raised failure; anything else is named by type only.
-
-        Argus errors carry provider or guest-readiness detail and never credentials, which
-        reach the hypervisor as file paths. Other exceptions may quote arbitrary data.
-        """
-        if isinstance(error, AdapterError):
-            return ": " + " ".join(str(error).split())[:600]
-        return f" ({type(error).__name__})"
+    _safe_cause = staticmethod(safe_cause)
 
     def _destroy_bootstrap_material(
         self,

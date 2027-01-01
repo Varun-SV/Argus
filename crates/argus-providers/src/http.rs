@@ -34,6 +34,11 @@ impl Reply {
         serde_json::from_slice(&self.body).ok()
     }
 
+    /// What the answer says under `error`, if it is JSON that reports one.
+    pub(crate) fn error(&self) -> Option<String> {
+        Some(self.json()?.get("error")?.as_str()?.to_owned())
+    }
+
     /// Whether the answer names this, such as a code for a kind of error.
     pub(crate) fn names(&self, code: &str) -> bool {
         self.body

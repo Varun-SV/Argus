@@ -511,6 +511,8 @@ class LibvirtProvisioner(EnvironmentProvisioner):
         else:
             ET.SubElement(os_node, "boot", {"dev": "cdrom"})
             ET.SubElement(os_node, "boot", {"dev": "hd"})
+        # Without ACPI the installer cannot power the machine off, which is how it ends.
+        ET.SubElement(ET.SubElement(root, "features"), "acpi")
         ET.SubElement(root, "on_poweroff").text = "destroy"
         ET.SubElement(root, "on_reboot").text = "destroy"
         devices = ET.SubElement(root, "devices")

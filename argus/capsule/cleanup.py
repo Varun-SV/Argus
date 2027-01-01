@@ -1,14 +1,27 @@
-"""Reporting a clean-up that failed, without turning Ctrl+C into an ordinary error."""
+"""Reporting why a Capsule failed, without turning Ctrl+C into an ordinary error."""
 
 from __future__ import annotations
 
 import logging
 from typing import NoReturn
 
+from argus.adapters.base import AdapterError
+
 
 def describe_error(error: BaseException) -> str:
     """The message, or the type for an error without one, such as KeyboardInterrupt."""
     return str(error) or type(error).__name__
+
+
+def safe_cause(error: BaseException) -> str:
+    """Describe an Argus-raised failure; anything else is named by type only.
+
+    Argus errors carry provider or guest-readiness detail and never credentials, which
+    reach the hypervisor as file paths. Other exceptions may quote arbitrary data.
+    """
+    if isinstance(error, AdapterError):
+        return ": " + " ".join(str(error).split())[:600]
+    return f" ({type(error).__name__})"
 
 
 def raise_cleanup_failure(
