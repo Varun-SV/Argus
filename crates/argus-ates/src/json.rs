@@ -4,18 +4,84 @@
 //! outside ASCII stays as it is. This is `json.dumps(value, ensure_ascii=False,
 //! sort_keys=True, separators=(",", ":"))` in Python.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use argus_core::python::repr_float;
 use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
+/// Python counts as far as it likes, and a [`Value`] only to 64 bits. A larger integer is an
+/// object with only this name, and its digits. So no digit gets lost, and no other number is
+/// the same.
+const LARGE: &str = "\0integer";
+
 /// Read JSON. `None` if it is none, or if an object names something twice.
 #[must_use]
 pub fn read(bytes: &[u8]) -> Option<Value> {
-    serde_json::from_slice(bytes)
-        .ok()
-        .map(|Strict(value)| value)
+    let (text, integers) = mark_large_integers(bytes);
+    let Strict(value) = serde_json::from_slice(&text).ok()?;
+    // An object that only looks like a large integer would be another value once written.
+    (large_integers(&value) == integers).then_some(value)
+}
+
+/// Put an object in place of each integer that is too large, and count them.
+fn mark_large_integers(bytes: &[u8]) -> (Cow<'_, [u8]>, usize) {
+    let mut marked = Vec::new();
+    let (mut count, mut copied, mut at) = (0, 0, 0);
+    let mut in_text = false;
+    while let Some(byte) = bytes.get(at) {
+        match byte {
+            b'"' => in_text = !in_text,
+            b'\\' if in_text => at += 1,
+            b'-' | b'0'..=b'9' if !in_text => {
+                let is_part = |byte: &u8| byte.is_ascii_digit() || b"+-.eE".contains(byte);
+                let length = bytes[at..].iter().take_while(|byte| is_part(byte)).count();
+                let number = str::from_utf8(&bytes[at..at + length]).unwrap_or_default();
+                if is_large(number) {
+                    marked.extend_from_slice(&bytes[copied..at]);
+                    marked.extend_from_slice(b"{\"\\u0000integer\":\"");
+                    marked.extend_from_slice(number.as_bytes());
+                    marked.extend_from_slice(b"\"}");
+                    copied = at + length;
+                    count += 1;
+                }
+                at += length;
+                continue;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    if count == 0 {
+        return (bytes.into(), 0);
+    }
+    marked.extend_from_slice(&bytes[copied..]);
+    (marked.into(), count)
+}
+
+/// Whether this is an integer that needs more than 64 bits.
+fn is_large(number: &str) -> bool {
+    let digits = number.strip_prefix('-').unwrap_or(number);
+    digits.len() > 18
+        && digits.bytes().all(|digit| digit.is_ascii_digit())
+        && !digits.starts_with('0')
+        && number.parse::<i64>().is_err()
+        && number.parse::<u64>().is_err()
+}
+
+fn large_integers(value: &Value) -> usize {
+    match value {
+        Value::Array(items) => items.iter().map(large_integers).sum(),
+        Value::Object(entries) if large_integer(entries).is_some() => 1,
+        Value::Object(entries) => entries.values().map(large_integers).sum(),
+        _ => 0,
+    }
+}
+
+fn large_integer(entries: &Map<String, Value>) -> Option<&str> {
+    let number = entries.get(LARGE).filter(|_| entries.len() == 1)?;
+    number.as_str().filter(|number| is_large(number))
 }
 
 /// Write a value in the one way that it has.
@@ -46,6 +112,10 @@ fn write(value: &Value, out: &mut String) {
             out.push(']');
         }
         Value::Object(entries) => {
+            if let Some(number) = large_integer(entries) {
+                out.push_str(number);
+                return;
+            }
             let mut entries: Vec<(&String, &Value)> = entries.iter().collect();
             entries.sort_unstable_by_key(|(name, _)| *name);
             out.push('{');
@@ -182,6 +252,26 @@ mod tests {
         }
     }
 
+    /// Python counts further than 64 bits, and evidence keeps every digit.
+    #[test]
+    fn large_integers_keep_their_digits() {
+        let text = concat!(
+            r#"{"a":[18446744073709551616,-9223372036854775809,18446744073709551615],"#,
+            r#""b \"1":18446744073709551617,"c":"18446744073709551617 \\","#,
+            r#""d":123456789012345678901234567890,"e":-9223372036854775808}"#,
+        );
+        let value = read(text.as_bytes()).unwrap();
+        assert_eq!(String::from_utf8(canonical(&value)).unwrap(), text);
+        let number = |text: &str| read(text.as_bytes()).unwrap();
+        assert_eq!(number(" 18446744073709551616 "), value["a"][0]);
+        assert_ne!(number("18446744073709551617"), value["a"][0]);
+        assert_ne!(number("18446744073709551616.0"), value["a"][0]);
+        assert_eq!(
+            canonical(&number("18446744073709551616.0")),
+            b"1.8446744073709552e+19"
+        );
+    }
+
     #[test]
     fn odd_json_is_none() {
         let text = [
@@ -194,6 +284,14 @@ mod tests {
             r#"[{"a":{"b":1,"b":2}}]"#,
             r#""\ud800""#,
             "1 2",
+            "018446744073709551617",
+            "-",
+            "--18446744073709551617",
+            "18446744073709551617 1",
+            "{18446744073709551617:1}",
+            // Nobody can write such a number in another way.
+            r#"{"\u0000integer":"18446744073709551617"}"#,
+            r#"[18446744073709551617,{"\u0000integer":"18446744073709551617"}]"#,
             "\u{feff}1",
         ];
         for text in text {
