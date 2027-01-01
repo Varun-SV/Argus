@@ -40,8 +40,13 @@ def main(argv=None) -> None:
                    "--name", "argus-guest", "--distpath", str(root / "dist"),
                    "--workpath", str(root / "build"), "--specpath", str(root),
                    "--paths", str(Path(__file__).resolve().parents[2])]
-        for exclude in ("pytest", "_pytest", "adodbapi", "autocommand", "PyInstaller",
-                        "setuptools", "pkg_resources", "_distutils_hack"):
+        excluded = ["pytest", "_pytest", "adodbapi", "autocommand", "PyInstaller",
+                    "setuptools", "pkg_resources", "_distutils_hack"]
+        if system == "linux":
+            # Only the Windows adapter uses Pillow. Frozen on Linux it brings symlinks to its
+            # shared libraries, and a runtime bundle accepts regular files only.
+            excluded.append("PIL")
+        for exclude in excluded:
             command += ["--exclude-module", exclude]
         modules = collect_submodules("argus.capsule") + collect_submodules("argus.adapters")
         if system == "windows":

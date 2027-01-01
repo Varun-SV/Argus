@@ -423,7 +423,7 @@ def test_missing_management_switch_address_fails_closed_and_rolls_back(tmp_path)
     provider = IsolatedHyperVProvider(runner=_isolated_runner(calls, host_ip=""))
     settings = _isolated_settings(tmp_path)
 
-    with pytest.raises(CapsuleError, match="no usable management-OS IPv4"):
+    with pytest.raises(CapsuleError, match="no usable IPv4 address"):
         provider.create(CapsuleRequest("nohostip123", "cli", settings))
 
     assert any("Remove-VM" in script for script in calls)

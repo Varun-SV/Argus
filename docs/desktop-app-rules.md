@@ -69,7 +69,7 @@ Code: `argus/gui/windows_guest.py`, `argus/gui/capsule_media.py`, `HyperVProvisi
 - GST-03. An installation needs two separate confirmations (the Windows licence and the installation) and an approved SHA-256 that equals the inspected one. All inputs are checked again before the start.
 - GST-04. The result is `guest.vhdx.pending`. The app does not offer it as a prepared disk or a published image, and refuses its ending. That the installer shut down does not show that Windows is ready.
 - GST-05. Saved settings never contain a confirmation or an approved digest.
-- GST-06. The readiness page and the boot test never fall back to local execution, and readiness changes nothing on the computer. **Gap:** both look for the PC's own address in a place where the Hyper-V hosts checked so far report nothing. With that answer readiness cannot pass and the installation cannot start ([ARG-28](usability-issues.md#added-on-2027-01-01)).
+- GST-06. The readiness page and the boot test never fall back to local execution, and readiness changes nothing on the computer. Both read the PC's own address in the same way as the Capsule itself (ARG-28, repaired in [PR #57](https://github.com/Varun-SV/Argus/pull/57)).
 
 ## 7. Settings and keys
 

@@ -1026,8 +1026,8 @@ def test_libvirt_provider_builds_and_cleans_vm(tmp_path: Path, monkeypatch) -> N
             return '{"format":"qcow2","virtual-size":85899345920}'
         if "net-dumpxml" in argv:
             return "<network><name>argus-local</name><bridge name='virbr9'/></network>"
-        if "net-info" in argv:
-            return "Name: argus-local\nActive: yes\n"
+        if "net-list" in argv:
+            return "default\nargus-local\n"
         if "domstate" in argv:
             return "shut off"
         return ""
@@ -1095,8 +1095,8 @@ def test_libvirt_failure_after_start_cleans_vm_and_does_not_publish(
             Path(argv[-2]).write_bytes(b"partial disk")
         if "net-dumpxml" in argv:
             return "<network><name>argus-local</name><bridge name='virbr9'/></network>"
-        if "net-info" in argv:
-            return "Active: yes"
+        if "net-list" in argv:
+            return "argus-local"
         if "domstate" in argv:
             return "running"
         return ""
@@ -1216,6 +1216,26 @@ def test_hyperv_allocation_failure_verifies_cleanup_ownership(
     assert bool(list(plan.cache_dir.parent.glob(".building-*"))) == uncertain
     assert not plan.cache_dir.exists()
     assert any("Remove-VM" in script for script in commands) == (ownership in {"partial", "remains"})
+
+
+def test_windows_image_is_refused_before_anything_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The image could only fail its first start, after an hour of installing Windows."""
+    monkeypatch.setattr(platform, "system", lambda: "Windows")
+    definition = _unattended_runtime_definition(tmp_path, "hyperv")
+    commands = []
+    provider = HyperVProvisioner(
+        switch_name="Argus-Internal", runner=lambda script, timeout: commands.append(script),
+        baseline_settings=CapsuleSettings(provider="hyperv", guest_transport="https"),
+    )
+    plan = build_provisioning_plan(
+        definition, provider.capabilities(), output_format="vhdx", cache_root=tmp_path / "cache",
+    )
+    with pytest.raises(ProvisioningError, match="Nothing was installed"):
+        provider.provision(definition, plan)
+    assert commands == []
+    assert not plan.cache_dir.exists()
 
 
 def test_hyperv_collision_lookup_errors_prevent_allocation(
@@ -1483,3 +1503,13 @@ def test_publication_revokes_qemu_directory_write_access(tmp_path, monkeypatch, 
         assert stat.S_IMODE(plan.cache_dir.stat().st_mode) == 0o750
         assert stat.S_IMODE(plan.image_path.stat().st_mode) == 0o444
         assert stat.S_IMODE(plan.manifest_path.stat().st_mode) == 0o444
+
+
+def test_libvirt_refuses_a_provisioning_network_that_is_not_active():
+    def run(argv, timeout):
+        if "net-dumpxml" in argv:
+            return "<network><name>argus-local</name><bridge name='virbr9'/></network>"
+        return "argus-local-2\n"
+
+    with pytest.raises(ProvisioningError, match="not active"):
+        LibvirtProvisioner(network_name="argus-local", runner=run)._network()
