@@ -121,6 +121,7 @@ C-07. CLI commands, options and exit codes stay as listed in the parity inventor
 - **One session object** owns the browser process, its user-data directory and the CDP pipe. `close()` is idempotent, also cleans up a partially launched session, and never touches other browsers (ACT-07, TGT-04).
 - **Observation-scoped element map:** each observation assigns IDs once, and every action resolves IDs through that same map. Typing into an element that cannot be resolved or is not editable is rejected before dispatch and never redirected to the focused element (ACT-01, ACT-02).
 - **Effect checks:** after `type`, the element value is read back and recorded. A mismatch is a failed action, not a success (ACT-06).
+- **Text for checks:** apart from its elements, an observation carries the text that the page shows (`visible_text`), and `text_visible` searches it. Rust keeps the rules of `argus/adapters/page_text.py`: layout order, open shadow roots and slots included, side by side joined by a space and above each other by a new line. Text that a person can scroll to counts. Hidden, transparent and cut-off text does not, nor does text in frames, in pictures, from a stylesheet or typed into a field. The text is capped at 1,000,000 characters and goes into no evidence, prompt or report (ARG-32). The name of a listed element that the page hides MUST NOT satisfy the check either (ARG-33). A Capsule guest sends the field too; the host accepts a guest that does not.
 
 ### 6.3 Windows desktop (closes ARG-08)
 
@@ -302,7 +303,7 @@ The Environment Matrix ([environment-matrix.md](../environment-matrix.md)) is im
 | ARG-18 untrusted content, action scope | P1 (scope), P4 (marking) | argus-core policy, argus-engine |
 | ARG-19 to ARG-28 Capsule defects | P6 | argus-capsule, argus-execution, argus-provisioning |
 | ARG-29 default model, ARG-30 picture support unknown, ARG-31 linked home folder | P1 | argus-providers, argus-core |
-| ARG-32 page text in browser checks | P3 | argus-adapters::browser |
+| ARG-32 page text in browser checks, ARG-33 names of hidden elements | P3 | argus-adapters::browser |
 
 ## 13. Testing strategy
 
@@ -460,15 +461,15 @@ R-9. The pull requests that were open on 2026-12-31 are treated like this. The o
 | #38 with #41 | Stay an exception. The operator asked for interactive commands on the Python line earlier. Merged on 2026-12-31 (version 0.1.12) |
 | #35 | Settled by the operator's merges: its reviewed copy #51 is contained in #53, which is on `main` since 2027-01-01 (§20). ARG-13 is fixed there. The recommendation had been to keep it as a reference for P5 |
 | #45 | A working model of the view of several PCs, and the reference for P7a. Not merged |
-| #34 | Argus 2, a separate small app. The operator decided on 2027-01-01 to close it without merging |
-| #47 | The Capsule repairs (ARG-19, ARG-20 and ARG-22 to ARG-26, without the command of CAP-10) with checks on real Hyper-V and KVM, and the reference for P6. Not merged itself. The operator decided on 2027-01-01 to ship the repairs in the Python version as well (#57) |
+| #34 | Argus 2, a separate small app. Closed on 2027-01-01 without merging, as the operator decided. Its branch stays |
+| #47 | The Capsule repairs (ARG-19, ARG-20 and ARG-22 to ARG-26, without the command of CAP-10) with checks on real Hyper-V and KVM, and the reference for P6. Not merged itself. As the operator decided on 2027-01-01, the repairs are in the Python version as well: #57, on `main` since that day |
 | #43 | A design for P5, merged as a document on 2026-12-31 (copy #50). It differs from E-1, so building it needs an operator decision before P5 |
 
 R-10. ARG-18 appears to meet the security rule in R-7, but R-7 leaves every register item it does not name to the Rust line until the operator reclassifies it. Proposed: the operator reclassifies the limit on what the model may do (UNT-02 and UNT-04 of [trusted verdicts](../trusted-verdicts.md#6-untrusted-application-content)) as a critical fix for the Python line. Its other parts wait for P4.
 
-R-11. The Python branches for several PCs (#45) and for Capsules (#47) are references. They are not merged. The one exception is #46. What they found is a requirement for the Rust phases: ARG-19 to ARG-28 for P6, and [observed runs](../fleet.md#observed-runs) with the [monitoring contract](../fleet-monitoring.md) for P7a. No Capsule can start in any Python release up to 0.1.12, on Linux or on Windows. **Decided by the operator on 2027-01-01:** the repairs are shipped in the Python version before P6, as an exception under R-8 (#57). P6 is still measured by the same [native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml).
+R-11. The Python branches for several PCs (#45) and for Capsules (#47) are references. They are not merged. The one exception is #46. What they found is a requirement for the Rust phases: ARG-19 to ARG-28 for P6, and [observed runs](../fleet.md#observed-runs) with the [monitoring contract](../fleet-monitoring.md) for P7a. No Capsule can start in any Python release up to 0.1.12, on Linux or on Windows. **Decided by the operator on 2027-01-01:** the repairs are shipped in the Python version before P6, as an exception under R-8. They are on `main` (#57) and not published yet. P6 is still measured by the same [native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml).
 
-**Two more critical fixes for the Python line,** decided the same day: `text_visible` in a browser test reads all text that the page shows (ARG-32, #58), and the evidence reports mark the steps that no check confirmed (Part 1 of the [additive-fields amendment](ates-additive-fields.md)).
+**Two more critical fixes for the Python line,** decided the same day: `text_visible` in a browser test reads all text that the page shows (ARG-32, #58), and the evidence reports mark the steps that no check confirmed (Part 1 of the [additive-fields amendment](ates-additive-fields.md), #60). Both are on `main` and not published yet. ARG-33, a false pass on text that the page hides, was found with the first one and is open.
 
 R-12. Existing contracts do not change: C-01 to C-07, all `argus-fleet-*-v1` messages, and the additive-field rule R-1. A new evidence field needs the [ATES additive-fields amendment](ates-additive-fields.md) to be accepted first.
 
