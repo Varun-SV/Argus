@@ -618,6 +618,20 @@ impl Roam<'_> {
         seen: &Observation,
         last: &str,
     ) -> Result<Option<Ending>, Trouble> {
+        if seen.end == Some(End::NotFound) {
+            // Nothing was started, so nothing has crashed. Only where the model may run other
+            // commands is there something left to do.
+            if !found.actions.is_empty() && self.scope.commands == Commands::Any {
+                return Ok(None);
+            }
+            let problem = seen.stderr.as_deref().map(str::trim);
+            let problem = problem.filter(|problem| !problem.is_empty());
+            problem
+                .unwrap_or("command not found")
+                .clone_into(&mut found.stopped_because);
+            self.say(found, began, found.stopped_because.clone());
+            return Ok(Some(Ending::Error));
+        }
         let after = format!("after action #{}: {last}", found.actions.len());
         if !seen.alive {
             let problem = seen.error.as_deref().unwrap_or("process exited");
