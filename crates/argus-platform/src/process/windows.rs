@@ -3,7 +3,7 @@ use std::io::{self, PipeReader, PipeWriter};
 use std::mem::size_of;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::os::windows::process::CommandExt as _;
-use std::process::{Child, Command};
+use std::process::{self, ChildStderr, ChildStdin, ChildStdout, Command};
 use std::ptr::{from_ref, null};
 
 use windows_sys::Win32::Foundation::{
@@ -23,12 +23,58 @@ use windows_sys::Win32::System::Threading::{
     THREAD_SUSPEND_RESUME,
 };
 
-use super::Console;
+use super::pseudo::{Process, PseudoConsole};
+use super::{Console, Size};
+
+/// A program that runs.
+#[derive(Debug)]
+pub(super) enum Child {
+    WithPipes(process::Child),
+    InTerminal(Process),
+}
+
+impl Child {
+    fn handle(&self) -> HANDLE {
+        match self {
+            Self::WithPipes(child) => child.as_raw_handle(),
+            Self::InTerminal(process) => process.handle.as_raw_handle(),
+        }
+    }
+
+    fn id(&self) -> u32 {
+        match self {
+            Self::WithPipes(child) => child.id(),
+            Self::InTerminal(process) => process.id,
+        }
+    }
+
+    pub(super) fn kill(&mut self) -> io::Result<()> {
+        match self {
+            Self::WithPipes(child) => child.kill(),
+            Self::InTerminal(process) => {
+                process.end();
+                Ok(())
+            }
+        }
+    }
+
+    /// Wait for its end, if that is needed to forget it.
+    pub(super) fn wait(&mut self) -> io::Result<()> {
+        if let Self::WithPipes(child) = self {
+            child.wait()?;
+        }
+        Ok(())
+    }
+}
 
 /// The job object that a program runs in, with all that it starts. Windows ends them when the
 /// last handle goes away, even if Argus is killed.
 #[derive(Debug)]
-pub(super) struct Group(OwnedHandle);
+pub(super) struct Group {
+    job: OwnedHandle,
+    /// The console that it runs in, if that is its own.
+    console: Option<PseudoConsole>,
+}
 
 pub(super) fn start(command: &mut Command, console: Console) -> io::Result<(Child, Group)> {
     let group = Group::new()?;
@@ -38,13 +84,31 @@ pub(super) fn start(command: &mut Command, console: Console) -> io::Result<(Chil
     };
     // It waits until it is in the job. Otherwise it could start something outside of it.
     command.creation_flags(CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP | window);
-    let mut child = command.spawn()?;
-    if let Err(error) = group.take(&child).and_then(|()| wake(&child)) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error);
+    let child = Child::WithPipes(command.spawn()?);
+    Ok((group.begin(child)?, group))
+}
+
+/// Start a program in a terminal of its own. It shares no group with Argus, so a Ctrl+C that is
+/// typed there reaches only what runs in it.
+pub(super) fn start_in_terminal(
+    command: Command,
+    size: Size,
+) -> io::Result<(Child, Group, PipeWriter, PipeReader)> {
+    let mut group = Group::new()?;
+    let (console, input, output) = PseudoConsole::new(size)?;
+    let process = Process::start(&command, &console)?;
+    group.console = Some(console);
+    let child = group.begin(Child::InTerminal(process))?;
+    Ok((child, group, input, output))
+}
+
+pub(super) fn pipes(
+    child: &mut Child,
+) -> (Option<ChildStdin>, Option<ChildStdout>, Option<ChildStderr>) {
+    match child {
+        Child::WithPipes(child) => (child.stdin.take(), child.stdout.take(), child.stderr.take()),
+        Child::InTerminal(_) => (None, None, None),
     }
-    Ok((child, group))
 }
 
 /// The pipes over which a program is controlled. It inherits their handles.
@@ -81,11 +145,17 @@ impl ControlPipes {
 
 /// Windows keeps the number of a process for it while the child here exists.
 pub(super) fn exit_code(child: &mut Child) -> io::Result<Option<i64>> {
-    let code = child.try_wait()?.and_then(|status| status.code());
-    Ok(code.map(|code| i64::from(code.cast_unsigned())))
+    let code = match child {
+        Child::WithPipes(child) => {
+            let code = child.try_wait()?.and_then(|status| status.code());
+            code.map(i32::cast_unsigned)
+        }
+        Child::InTerminal(process) => process.exit_code()?,
+    };
+    Ok(code.map(i64::from))
 }
 
-fn done(result: i32) -> io::Result<()> {
+pub(super) fn done(result: i32) -> io::Result<()> {
     if result == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -93,7 +163,7 @@ fn done(result: i32) -> io::Result<()> {
 }
 
 /// Take over a handle that a call has just made.
-fn owned(handle: HANDLE) -> io::Result<OwnedHandle> {
+pub(super) fn owned(handle: HANDLE) -> io::Result<OwnedHandle> {
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
@@ -144,7 +214,8 @@ impl Group {
     fn new() -> io::Result<Self> {
         // SAFETY: both pointers may be null. The result is checked.
         #[allow(unsafe_code)]
-        let group = Self(owned(unsafe { CreateJobObjectW(null(), null()) })?);
+        let job = owned(unsafe { CreateJobObjectW(null(), null()) })?;
+        let group = Self { job, console: None };
         group.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
         Ok(group)
     }
@@ -158,7 +229,7 @@ impl Group {
         #[allow(unsafe_code)]
         done(unsafe {
             SetInformationJobObject(
-                self.0.as_raw_handle(),
+                self.job.as_raw_handle(),
                 JobObjectExtendedLimitInformation,
                 from_ref(&limits).cast(),
                 u32::try_from(size).map_err(io::Error::other)?,
@@ -166,10 +237,18 @@ impl Group {
         })
     }
 
-    fn take(&self, child: &Child) -> io::Result<()> {
+    /// Take a program in that waits, and wake it.
+    fn begin(&self, mut child: Child) -> io::Result<Child> {
         // SAFETY: both handles are open.
         #[allow(unsafe_code)]
-        done(unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), child.as_raw_handle()) })
+        let taken =
+            done(unsafe { AssignProcessToJobObject(self.job.as_raw_handle(), child.handle()) });
+        if let Err(error) = taken.and_then(|()| wake(&child)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok(child)
     }
 
     #[allow(clippy::unused_self)]
@@ -179,19 +258,29 @@ impl Group {
         done(unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) })
     }
 
-    /// Windows has no such request for every program. The end of its input is one for most.
-    #[allow(clippy::unused_self)]
-    pub(super) fn ask_to_end(&self) {}
+    /// Windows has no such request for every program. The end of its input is one for most, and
+    /// so is that of its console.
+    pub(super) fn ask_to_end(&mut self) {
+        if let Some(console) = self.console.take() {
+            console.close_soon();
+        }
+    }
 
     pub(super) fn end(&self) {
         // SAFETY: the handle is open.
         #[allow(unsafe_code)]
         unsafe {
-            TerminateJobObject(self.0.as_raw_handle(), 1);
+            TerminateJobObject(self.job.as_raw_handle(), 1);
         }
     }
 
     pub(super) fn let_go(&self) -> io::Result<()> {
         self.limit(0)
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        self.ask_to_end();
     }
 }

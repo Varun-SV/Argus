@@ -16,7 +16,7 @@ use super::{Recorded, State, secret};
 const LONGEST: usize = 2000;
 
 /// What a model may say about an action that the adapters know. The rest is talk.
-const KNOWN: [&str; 12] = [
+const KNOWN: [&str; 13] = [
     "action",
     "amount",
     "command",
@@ -26,6 +26,7 @@ const KNOWN: [&str; 12] = [
     "keys",
     "path",
     "seconds",
+    "terminal",
     "text",
     "until",
     "url",
@@ -322,6 +323,11 @@ fn is_for_secret(element: &Element) -> bool {
 
 /// Whether a program of the command line asks for a secret.
 fn asks_for_secret(seen: &Observation) -> bool {
+    if let Some(screen) = &seen.terminal {
+        // A program can ask anywhere on its screen, and have its buttons below that. If the line
+        // is only an old one, a text is taken for a secret that is none, and that does no harm.
+        return screen.text.lines().any(secret::is_asked_for);
+    }
     let texts = [&seen.stdout, &seen.stderr].into_iter().flatten();
     let mut last = texts.filter_map(|text| text.lines().rfind(|line| !line.trim().is_empty()));
     last.any(secret::is_asked_for)
@@ -357,6 +363,7 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 
 #[cfg(test)]
 mod tests {
+    use argus_adapters::Shown;
     use serde_json::json;
 
     use super::*;
@@ -508,6 +515,26 @@ mod tests {
         let mut taken = Taken::default();
         taken.add(&json!({"action": "type", "text": "abc"}), &program);
         assert_eq!(taken.actions().unwrap()[0].secrets, ["abc"]);
+
+        // In a terminal the question can be above something else.
+        for (text, secrets) in [
+            (
+                "Sign in\n\nPassword: [      ]\n\n <OK>  <Cancel>",
+                &["abc"][..],
+            ),
+            ("Your name: [      ]\n\n <OK>  <Cancel>", &[]),
+        ] {
+            let mut program = Observation::new("cli session");
+            program.stdout = Some(text.to_owned());
+            let text = text.to_owned();
+            program.terminal = Some(Shown {
+                text,
+                is_drawn: true,
+            });
+            let mut taken = Taken::default();
+            taken.add(&json!({"action": "type", "text": "abc"}), &program);
+            assert_eq!(taken.actions().unwrap()[0].secrets, secrets);
+        }
     }
 
     #[test]

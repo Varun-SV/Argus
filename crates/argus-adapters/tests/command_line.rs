@@ -368,3 +368,79 @@ fn python_and_a_shell_answer() {
     let (_, seen) = act(&mut python, &typed("exit(4)"));
     assert_eq!(seen.end, Some(End::Exited(4)));
 }
+
+/// A07 and CLI-04: a program gets a real terminal, and its screen can be read.
+#[test]
+fn a_program_can_have_a_terminal() {
+    let mut adapter = CommandLine::default();
+    let command = format!("\"{PROGRAM}\" terminal");
+    let start = json!({"action": "run", "command": command, "terminal": true});
+    let (note, seen) = act(&mut adapter, &start);
+    assert!(note.starts_with("interactive session started"), "{note}");
+    assert_eq!(stdout(&seen), "Menu:\n\n    First\n    Second", "{seen:?}");
+    assert!(seen.title.ends_with("· My menu"), "{}", seen.title);
+    assert!(seen.alive && seen.stderr.is_none() && seen.exit_code.is_none());
+
+    let (note, seen) = act(&mut adapter, &json!({"action": "type", "text": "2"}));
+    assert!(note.contains("chosen:"), "{note}");
+    let shown = stdout(&seen);
+    assert!(
+        shown.starts_with("terminals: [true, true, true]\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("chosen: \"2") && !shown.contains("First"),
+        "{shown}"
+    );
+
+    for key in ["h", "i", "x", "backspace", "enter"] {
+        act(&mut adapter, &json!({"action": "key", "keys": key}));
+    }
+    let wait = json!({"action": "wait", "seconds": 10, "until": "more: \"hi\""});
+    let (note, _) = act(&mut adapter, &wait);
+    assert!(note.starts_with("saw"), "{note}");
+
+    // The program ends where its input does, or when somebody interrupts it.
+    let (_, seen) = act(&mut adapter, &json!({"action": "key", "keys": "ctrl+c"}));
+    assert!(matches!(seen.end, Some(End::Interrupted(_))), "{seen:?}");
+    let again = adapter.check(&action(&json!({"action": "type", "text": "x"})));
+    assert!(again.is_err());
+}
+
+/// A shell gives each of its commands a group of its own, and all of them end with it.
+#[test]
+fn a_terminal_is_closed_with_all_that_runs_in_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("beats");
+    let mut adapter = CommandLine::default();
+    let shell = if cfg!(windows) { "cmd.exe" } else { "sh -i" };
+    let start = json!({"action": "run", "command": shell, "terminal": true});
+    act(&mut adapter, &start);
+    let (beat, wait) = (file.display(), json!({"action": "wait", "seconds": 0.2}));
+    let command = if cfg!(windows) {
+        format!("start /b \"\" \"{PROGRAM}\" beat \"{beat}\"")
+    } else {
+        format!("trap '' HUP; \"{PROGRAM}\" beat \"{beat}\" &")
+    };
+    act(&mut adapter, &json!({"action": "type", "text": command}));
+    wait_for(&file);
+    act(&mut adapter, &wait);
+    assert!(is_written(&file));
+    adapter.close().unwrap();
+    assert!(!is_written(&file));
+}
+
+/// A program that asks for a password takes the terminal for it, and shows nothing.
+#[test]
+#[cfg(unix)]
+fn a_password_goes_into_a_terminal() {
+    let mut adapter = CommandLine::default();
+    let ask =
+        r#"sh -c 'printf "Password: "; stty -echo; read word; stty echo; echo; echo ${#word}'"#;
+    let start = json!({"action": "run", "command": ask, "terminal": true});
+    let (_, seen) = act(&mut adapter, &start);
+    assert_eq!(stdout(&seen), "Password:");
+    let (_, seen) = act(&mut adapter, &json!({"action": "type", "text": "hunter2"}));
+    assert_eq!(stdout(&seen), "Password:\n7");
+    assert_eq!(seen.end, Some(End::Exited(0)));
+}

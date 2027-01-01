@@ -1,5 +1,6 @@
 //! A program that runs, its output and its input.
 
+use std::ffi::OsStr;
 use std::io;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -9,16 +10,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use argus_core::actions::KeyChord;
 use argus_core::stop::Stop;
-use argus_platform::process::{self, Console};
+use argus_platform::process::{self, Console, Size};
 
 use super::find::find;
+use super::keys;
 use super::output::{Output, encode};
+use super::screen::Screen;
+use crate::Shown;
 
 /// How long output has to be quiet before the program counts as done with printing.
 const QUIET: Duration = Duration::from_millis(500);
 /// Something in the background can print on and on. Nobody waits longer for it.
 const LONGEST_END: Duration = Duration::from_secs(2);
+/// The terminal that a program gets, as large as a new window of Windows.
+pub(super) const SIZE: Size = Size {
+    columns: 120,
+    rows: 30,
+};
 /// How long a program may take to read what is typed.
 const TAKES_INPUT: Duration = Duration::from_secs(5);
 
@@ -118,6 +128,52 @@ impl Program {
         })
     }
 
+    /// Start a program in a terminal of its own.
+    pub(super) fn start_in_terminal(
+        words: &[String],
+        directory: Option<&Path>,
+    ) -> io::Result<Self> {
+        let (name, arguments) = words.split_first().ok_or(io::ErrorKind::NotFound)?;
+        let mut command = Command::new(find(name, directory));
+        command.args(arguments);
+        if let Some(directory) = directory {
+            command.current_dir(directory);
+        }
+        if !cfg!(windows) {
+            command.env("TERM", "xterm-256color");
+        }
+        // The size of the terminal that Argus itself runs in says nothing about this one.
+        for name in ["COLUMNS", "LINES"] {
+            command.env_remove(OsStr::new(name));
+        }
+        let (process, input, output) = process::Program::start_in_terminal(command, SIZE)?;
+        let input = Input::write(input)?;
+        let screen = Screen::new(SIZE.columns, SIZE.rows);
+        Ok(Self {
+            stdout: Output::of_terminal(screen, output, input.texts.clone())?,
+            stderr: Output::none(),
+            input: Some(input),
+            process,
+            ended: None,
+        })
+    }
+
+    /// What its terminal shows now, if it has one.
+    pub(super) fn shown(&self) -> Option<Shown> {
+        self.stdout.on_screen(Screen::shown)
+    }
+
+    /// Whether it has a terminal.
+    pub(super) fn has_terminal(&self) -> bool {
+        self.stdout.on_screen(|_| ()).is_some()
+    }
+
+    /// The title that it gave to its terminal.
+    pub(super) fn title(&self) -> String {
+        let title = self.stdout.on_screen(|screen| screen.title().to_owned());
+        title.unwrap_or_default()
+    }
+
     /// The code that it ended with, or `None` while it runs.
     pub(super) fn exit_code(&mut self) -> Option<i64> {
         if self.ended.is_none() {
@@ -204,7 +260,10 @@ impl Program {
             if now != last {
                 (last, since) = (now, Instant::now());
             }
-            let may_work = first && last == Place::default();
+            // A terminal can say something before the program does.
+            let may_work = first
+                && (last == Place::default()
+                    || (program.has_terminal() && program.since(Place::default()).is_empty()));
             program.exit_code().is_some() || (!may_work && since.elapsed() >= quiet)
         });
         if self.exit_code().is_some() {
@@ -220,14 +279,20 @@ impl Program {
         time: Duration,
         stop: &Stop,
     ) -> bool {
+        // Nobody sees spaces at the end of a line on a screen.
+        let text = if self.has_terminal() {
+            text.trim_end()
+        } else {
+            text
+        };
         let (mut seen, mut found) = (None, false);
         self.wait(time, stop, |program| {
             let over = program.is_over();
             let now = program.place();
             if seen != Some(now) {
                 seen = Some(now);
-                found = program.stdout.since(after.0).0.contains(text)
-                    || program.stderr.since(after.1).0.contains(text);
+                found =
+                    program.stdout.has_new(text, after.0) || program.stderr.has_new(text, after.1);
             }
             found || over
         });
@@ -236,6 +301,23 @@ impl Program {
 
     /// Type a text.
     pub(super) fn send(&mut self, text: &str, stop: &Stop) -> Result<(), String> {
+        let text = if self.has_terminal() {
+            // The key for a new line.
+            text.replace("\r\n", "\n").replace('\n', "\r").into_bytes()
+        } else {
+            encode(text)
+        };
+        self.write(text, stop)
+    }
+
+    /// Press some keys in the terminal.
+    pub(super) fn press(&mut self, chord: &KeyChord, stop: &Stop) -> Result<(), String> {
+        let for_programs = self.stdout.on_screen(Screen::keys_for_programs);
+        let text = keys::bytes(chord, for_programs.unwrap_or_default());
+        self.write(text.ok_or("no terminal knows these keys")?, stop)
+    }
+
+    fn write(&mut self, text: Vec<u8>, stop: &Stop) -> Result<(), String> {
         let code = self.exit_code();
         let Some(input) = &self.input else {
             return Err("session input is closed (end of input was sent)".to_owned());
@@ -257,7 +339,6 @@ impl Program {
             }
             _ => return broken(input),
         }
-        let text = encode(text);
         let length = text.len();
         let state = Arc::clone(&input.state);
         state.0.store(WRITES, Ordering::Release);

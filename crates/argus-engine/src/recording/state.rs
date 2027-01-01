@@ -14,7 +14,8 @@ pub(crate) struct State {
     /// The page that was open, if the application has pages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) page: Option<String>,
-    /// A digest of its headings, or of the line where a program waited for an answer.
+    /// A digest of its headings, of the line where a program waited for an answer, or of all that
+    /// it had drawn in its terminal.
     pub(crate) looks: String,
 }
 
@@ -25,7 +26,10 @@ impl State {
             let last = text.lines().rfind(|line| !line.trim().is_empty());
             last.unwrap_or_default().trim().to_owned()
         };
-        let mut looks = vec![last_line(&seen.stdout), last_line(&seen.stderr)];
+        // The last line of a menu says only which keys there are.
+        let drawn = seen.terminal.as_ref().filter(|screen| screen.is_drawn);
+        let printed = drawn.map_or_else(|| last_line(&seen.stdout), |screen| screen.text.clone());
+        let mut looks = vec![printed, last_line(&seen.stderr)];
         if seen.exit_code.is_some() {
             looks.push("ended".to_owned());
         }
@@ -79,7 +83,7 @@ fn steady(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use argus_adapters::Observation;
+    use argus_adapters::{Observation, Shown};
 
     use super::*;
 
@@ -116,5 +120,21 @@ mod tests {
         };
         assert_eq!(looks("a\n3 left? [y/n] \n\n"), looks("b\n7 left? [y/n]"));
         assert_ne!(looks("Save? [y/n]"), looks("Delete? [y/n]"));
+
+        // All that a program has drawn counts.
+        let drawn = |text: &str, is_drawn: bool| {
+            let mut seen = Observation::new("");
+            seen.stdout = Some(text.to_owned());
+            let text = text.to_owned();
+            seen.terminal = Some(Shown { text, is_drawn });
+            State::of(&seen).looks
+        };
+        let [save, delete] = [
+            "Save 3 files?\n\n <Yes> <No>",
+            "Delete 3 files?\n\n <Yes> <No>",
+        ];
+        assert_ne!(drawn(save, true), drawn(delete, true));
+        assert_eq!(drawn(save, true), drawn(&save.replace('3', "4"), true));
+        assert_eq!(drawn(save, false), drawn(delete, false));
     }
 }

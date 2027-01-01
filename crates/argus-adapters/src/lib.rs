@@ -19,7 +19,7 @@ use argus_core::actions::Action;
 use argus_core::stop::Stop;
 
 pub use abilities::{Abilities, Ability, Elements};
-pub use observation::{Element, End, Observation};
+pub use observation::{Element, End, Observation, Shown};
 
 /// Why an application can't be started, seen or used.
 #[derive(Debug, Clone, PartialEq, Eq)]

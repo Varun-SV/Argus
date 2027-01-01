@@ -80,6 +80,16 @@ impl fmt::Display for Element {
     }
 }
 
+/// What a terminal shows, without what has gone out at its top.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    /// Its lines.
+    pub text: String,
+    /// The program draws on all of the screen, as an editor or a menu does. Others write one line
+    /// after the other, as a shell does.
+    pub is_drawn: bool,
+}
+
 /// What the application looks like at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observation {
@@ -97,6 +107,8 @@ pub struct Observation {
     pub error: Option<String>,
     /// What the program printed.
     pub stdout: Option<String>,
+    /// What its terminal shows now, if it has one. All of that is in `stdout` too.
+    pub terminal: Option<Shown>,
     /// What it printed as errors.
     pub stderr: Option<String>,
     /// How much is missing at the beginning of each of the two, in bytes, because it printed
@@ -126,6 +138,7 @@ impl Observation {
             dialogs: Vec::new(),
             error: None,
             stdout: None,
+            terminal: None,
             stderr: None,
             dropped: [0, 0],
             exit_code: None,

@@ -1,7 +1,7 @@
 //! The application in the tests of the command line. Its first argument says what it does.
 #![allow(clippy::unwrap_used)] // a broken test should stop
 
-use std::io::{BufRead as _, Read as _, Write as _};
+use std::io::{BufRead as _, IsTerminal as _, Read as _, Write as _};
 use std::process::{Command, Stdio, abort, exit};
 use std::thread::sleep;
 use std::time::Duration;
@@ -38,6 +38,7 @@ fn main() {
             start("beat", file);
             sleep(Duration::from_secs(600));
         }
+        ["terminal"] => terminal(),
         ["leave", file] => {
             start("beat", file);
             println!("left");
@@ -62,6 +63,27 @@ fn start(what: &str, file: &str) {
     let mut command = Command::new(env::current_exe().unwrap());
     command.args([what, file]).stdin(Stdio::null());
     drop(command.spawn().unwrap());
+}
+
+/// Draw a menu on a screen of its own, and say what was chosen.
+fn terminal() {
+    let all = [
+        io::stdin().is_terminal(),
+        io::stdout().is_terminal(),
+        io::stderr().is_terminal(),
+    ];
+    eprintln!("terminals: {all:?}");
+    print!("\x1b]0;My menu\x07\x1b[?1049h\x1b[2J\x1b[3;5HFirst\x1b[4;5HSecond\x1b[1;1HMenu: ");
+    io::stdout().flush().unwrap();
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer).unwrap();
+    println!("\x1b[?1049lchosen: {answer:?}");
+    let mut answer = String::new();
+    while io::stdin().read_line(&mut answer).unwrap() > 0 {
+        println!("more: {:?}", answer.trim_end());
+        answer.clear();
+    }
+    println!("bye");
 }
 
 /// Talk to somebody until they leave.
