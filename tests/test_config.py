@@ -48,7 +48,7 @@ def test_load_defaults_without_config(tmp_path, monkeypatch):
     monkeypatch.delenv("ARGUS_MODEL", raising=False)
     cfg = load_config(tmp_path)
     assert cfg.provider.type == "ollama"
-    assert cfg.provider.model == "gemma3:9b"
+    assert cfg.provider.model == "gemma3:4b"
 
 
 def test_libvirt_qemu_group_survives_config_and_environment_override(tmp_path, monkeypatch):
