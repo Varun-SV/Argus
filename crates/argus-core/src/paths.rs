@@ -173,7 +173,7 @@ pub(crate) fn compared(path: &Path) -> String {
 /// Argus names what belongs to a project, but is kept outside of it, by the start of the
 /// SHA-256 of the project's path.
 pub(crate) fn short_digest(path: &str) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, path.as_bytes());
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, path.as_bytes());
     let start = digest.as_ref().iter().take(12);
     start.map(|byte| format!("{byte:02x}")).collect()
 }
