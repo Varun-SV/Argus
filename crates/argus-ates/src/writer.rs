@@ -65,12 +65,12 @@ impl EvidenceWriter {
         // Whoever looks at the manifest later says what is wrong with it.
         let manifest = fs::symlink_metadata(writer.folder.join(sealed::MANIFEST));
         writer.is_over = manifest.is_ok() || writer.events.last().is_some_and(is_completed);
-        // What an earlier program left may not be on the drive yet, nor the names of files.
-        writer
-            .file
-            .sync_all()
-            .and_then(|()| sync_folder(&writer.folder))
-            .map_err(unwritable)?;
+        // What an earlier program left may not be on the drive yet, nor the names of files and
+        // folders: the run, `runs`, `.argus`, and their place in the project.
+        writer.file.sync_all().map_err(unwritable)?;
+        for folder in writer.folder.ancestors().take(4) {
+            sync_folder(folder).map_err(unwritable)?;
+        }
         Ok(writer)
     }
 
