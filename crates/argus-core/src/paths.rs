@@ -180,7 +180,10 @@ pub(crate) fn short_digest(path: &str) -> String {
 
 /// A folder in a project, created where it is missing. A link in place of one of the `names`
 /// would send files out of the project.
-pub(crate) fn own_folder(project_dir: &Path, names: &[&str]) -> io::Result<PathBuf> {
+///
+/// # Errors
+/// There is such a link, or a folder can't be created.
+pub fn own_folder(project_dir: &Path, names: &[&str]) -> io::Result<PathBuf> {
     let mut folder = fs::canonicalize(project_dir).and_then(|_| resolve(project_dir))?;
     for name in names {
         folder.push(name);
@@ -229,10 +232,19 @@ pub fn open_own_file(path: &Path, options: &mut OpenOptions) -> io::Result<File>
         options.mode(0o600).custom_flags(flags.bits().cast_signed());
     }
     let file = options.open(path)?;
+    expect_own_file(&file, path)?;
+    Ok(file)
+}
+
+/// Check that an open file is still the one with this name, and has no other.
+///
+/// # Errors
+/// It isn't, or it can't be looked at.
+pub fn expect_own_file(file: &File, path: &Path) -> io::Result<()> {
     let opened = file.metadata()?;
     let named = fs::symlink_metadata(path)?;
-    if opened.is_file() && !is_link(&named) && is_the_only_name(&file, &opened, path, &named)? {
-        return Ok(file);
+    if opened.is_file() && !is_link(&named) && is_the_only_name(file, &opened, path, &named)? {
+        return Ok(());
     }
     Err(io::Error::new(
         io::ErrorKind::InvalidInput,

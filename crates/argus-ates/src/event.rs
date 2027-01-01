@@ -2,7 +2,7 @@
 
 use argus_core::python::repr_str;
 use jiff::Timestamp;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::{ATES_VERSION, EventId, EvidenceError, RunId, json};
 
@@ -19,6 +19,12 @@ macro_rules! kinds {
             #[must_use]
             pub fn name(self) -> &'static str {
                 match self { $(Self::$name => $text,)* }
+            }
+
+            /// The kind with this name.
+            #[must_use]
+            pub fn from_name(name: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|kind| kind.name() == name)
             }
         }
     };
@@ -93,6 +99,21 @@ pub struct Event {
 }
 
 impl Event {
+    /// The line in the evidence, with its end.
+    pub(crate) fn line(&self) -> Vec<u8> {
+        let mut line = json::canonical(&json!({
+            "ates_version": ATES_VERSION,
+            "run_id": self.run.as_str(),
+            "event_id": self.id.as_str(),
+            "sequence": self.sequence,
+            "event_type": self.kind.name(),
+            "occurred_at": write_time(self.occurred_at),
+            "payload": &self.payload,
+        }));
+        line.push(b'\n');
+        line
+    }
+
     /// Read a line, without its end.
     ///
     /// # Errors
@@ -126,9 +147,7 @@ impl Event {
             let message = format!("unsupported ATES version: {version}");
             return Err(EvidenceError::NotGenuine(message));
         }
-        let kind = kind
-            .as_str()
-            .and_then(|name| EventKind::ALL.iter().find(|kind| kind.name() == name));
+        let kind = kind.as_str().and_then(EventKind::from_name);
         Ok(Self {
             run: run
                 .as_str()
@@ -142,7 +161,7 @@ impl Event {
                 .as_u64()
                 .filter(|sequence| *sequence > 0)
                 .ok_or_else(|| wrong("has no valid sequence"))?,
-            kind: *kind.ok_or_else(|| wrong("has an unknown event_type"))?,
+            kind: kind.ok_or_else(|| wrong("has an unknown event_type"))?,
             occurred_at: occurred_at
                 .as_str()
                 .and_then(read_time)
@@ -163,7 +182,7 @@ pub(crate) fn read_time(text: &str) -> Option<Timestamp> {
     (write_time(time) == text).then_some(time)
 }
 
-fn write_time(time: Timestamp) -> String {
+pub(crate) fn write_time(time: Timestamp) -> String {
     let seconds = time.strftime("%Y-%m-%dT%H:%M:%S");
     match time.subsec_nanosecond() / 1000 {
         0 => format!("{seconds}+00:00"),
