@@ -704,9 +704,15 @@ fn what_gets_to_a_frame_is_known() {
     let typed = json!({"action": "type", "text": "a"});
     let scroll = json!({"action": "scroll", "direction": "down"});
     let frames = |browser: &mut Browser, action: &Value| {
-        browser
-            .frames(&Action::from_model(action).unwrap())
-            .unwrap()
+        let action = Action::from_model(action).unwrap();
+        let mut frames = browser.frames(&action).unwrap();
+        for address in &mut frames {
+            // One without an address of its own can have that of the page, or only its site.
+            if address.ends_with("/with") {
+                address.truncate(address.len() - "with".len());
+            }
+        }
+        frames
     };
     let hidden = |host: &str, inside: &str| {
         format!(
@@ -715,11 +721,12 @@ fn what_gets_to_a_frame_is_known() {
         )
     };
     let made = frame("srcdoc='<input>'");
+    let of_page = format!("{}/", site.address);
     for (page, found) in [
         (frame(&format!("src='{inner}'")), &inner),
         (frame(&format!("src='{far}'")), &far),
         (frame(&format!("src='{own}'")), &own),
-        (made.clone(), &format!("{}/", site.address)),
+        (made, &of_page),
         (
             hidden("<div id='host'></div>", &frame(&format!("src='{far}'"))),
             &far,
@@ -750,9 +757,14 @@ fn what_gets_to_a_frame_is_known() {
     ] {
         let address = site.page("/with", &format!("<body style='margin:0'>{page}<p>Text"));
         act(&mut browser, &json!({"action": "navigate", "url": address})).unwrap();
-        // The frame may need a moment to be there.
-        std::thread::sleep(Duration::from_millis(300));
         assert!(frames(&mut browser, &key).is_empty(), "{page}");
+        // The frame may need a moment to be there.
+        for _ in 0..50 {
+            if frames(&mut browser, &point) == std::slice::from_ref(found) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
         assert_eq!(
             frames(&mut browser, &point),
             std::slice::from_ref(found),
@@ -794,6 +806,36 @@ fn what_gets_to_a_frame_is_known() {
             assert!(frames(&mut browser, action).is_empty(), "{action}");
         }
     }
+}
+
+/// An allowed page can give the keyboard or the place under the pointer to somebody else while
+/// Argus is at it.
+#[test]
+fn what_goes_to_a_frame_meanwhile_ends_there() {
+    let (site, other) = (Site::new(), Site::new());
+    let inner = "<body style='margin:0'><input style='width:300px;height:100px' autofocus>";
+    let far = other
+        .page("/inner", inner)
+        .replace("127.0.0.1", "localhost");
+    let page = format!(
+        "<body style='margin:0'><input id='field' style='display:block;height:30px'>\
+         <p id='spot' style='margin:0;height:100px'>Here</p>\
+         <iframe id='frame' src='{far}' style='border:0;width:300px;height:100px'></iframe>\
+         <script>field.oninput = () => {{ document.title = field.value; if (field.value === 'ab') frame.focus() }};\
+         spot.onmousemove = () => frame.style = 'border:0;position:absolute;top:30px;left:0';\
+         </script>"
+    );
+    let Some(mut browser) = open(&site.page("/", &page)) else {
+        return;
+    };
+    let field = json!({"action": "click", "x": 9, "y": 9});
+    act(&mut browser, &field).unwrap();
+    let typed = act(&mut browser, &json!({"action": "type", "text": "abcd"})).unwrap();
+    assert!(typed.starts_with("typed only 'ab', "), "{typed}");
+    assert_eq!(look(&mut browser).title, "ab");
+    let spot = json!({"action": "click", "x": 9, "y": 60});
+    let refused = act(&mut browser, &spot).unwrap_err().to_string();
+    assert!(refused.contains("under the pointer"), "{refused}");
 }
 
 /// Whoever runs a test, and wherever, sees the same page.

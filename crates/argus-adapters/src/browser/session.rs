@@ -466,28 +466,36 @@ impl Session {
         Ok(gets_there)
     }
 
+    /// The addresses of all frames in the page if what is typed can get to one of them.
+    pub(super) fn frames_with_keyboard(&mut self) -> Result<Option<Vec<String>>, Trouble> {
+        Ok(match self.is_frame_focused()? {
+            true => Some(self.frames()?),
+            false => None,
+        })
+    }
+
     /// The addresses of all frames in the page.
     pub(super) fn frames(&mut self) -> Result<Vec<String>, Trouble> {
-        fn below(tree: &Value, addresses: &mut Vec<String>) {
+        fn below(tree: &Value, page: &str, addresses: &mut Vec<String>) {
             for child in tree["childFrames"].as_array().into_iter().flatten() {
                 let part = |name: &str| child["frame"][name].as_str().unwrap_or_default();
-                // One without an address of its own belongs to the page that made it.
-                let is_made = ["about:", "blob:"]
-                    .iter()
-                    .any(|made| part("url").starts_with(made));
-                addresses.push(if is_made {
+                let made = ["about:", "blob:"];
+                let address = if !made.iter().any(|made| part("url").starts_with(made)) {
+                    part("url").to_owned()
+                } else if part("securityOrigin").starts_with("http") {
                     format!("{}/", part("securityOrigin"))
                 } else {
-                    part("url").to_owned()
-                });
-                below(child, addresses);
+                    // One without an address of its own belongs to the page that made it.
+                    page.to_owned()
+                };
+                below(child, &address, addresses);
+                addresses.push(address);
             }
         }
+        let tree = self.tell("Page.getFrameTree", json!({}))?["frameTree"].take();
+        let page = tree["frame"]["url"].as_str().unwrap_or_default();
         let mut addresses = Vec::new();
-        below(
-            &self.tell("Page.getFrameTree", json!({}))?["frameTree"],
-            &mut addresses,
-        );
+        below(&tree, page, &mut addresses);
         // The frames of other sites live in programs of their own.
         let targets = self.ask(
             None,

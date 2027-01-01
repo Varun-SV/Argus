@@ -347,9 +347,10 @@ fn a_frame_of_somebody_else_is_out_of_bounds() {
                 {"assert": {"page_title_contains": if may_pay { "Paid" } else { "Shop" }}},
             ],
         });
-        // The frame may need a moment to be there.
-        let wait = json!({"action": "wait", "seconds": 0.5});
-        let (model, _) = ollama(vec![wait, pay.clone(), done.clone()]);
+        // The frame may need a moment to be there, and then another one for its button.
+        let wait = json!({"action": "wait", "seconds": 1});
+        let (pay, done) = (pay.clone(), done.clone());
+        let (model, _) = ollama(vec![wait.clone(), pay.clone(), wait, pay, done]);
         let here = project(&model, &test);
         let settings = here.path().join(".argus/config.yaml");
         let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
