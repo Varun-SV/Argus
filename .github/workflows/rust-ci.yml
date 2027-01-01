@@ -126,6 +126,7 @@ jobs:
           python scripts/golden/export_state.py --check
           python scripts/golden/export_ates.py --check
           python scripts/golden/export_reports.py --check
+          python scripts/golden/export_signatures.py --check
           python scripts/golden/export_histories.py --check
           python scripts/golden/export_fleet.py --check
           python scripts/golden/export_capsule.py --check

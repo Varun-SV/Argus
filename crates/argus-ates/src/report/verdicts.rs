@@ -12,6 +12,8 @@ use serde_json::{Map, Value, json};
 
 use crate::{Event, EventKind, json as form};
 
+/// The name of these rules.
+pub(crate) const RULES: &str = "argus-step-verdicts-v1";
 const PROVEN: &str = "proven";
 const UNPROVEN: &str = "unproven";
 const FAILED: &str = "failed";
@@ -101,7 +103,7 @@ impl Verdicts {
             .collect();
         Self {
             document: json!({
-                "rules": "argus-step-verdicts-v1",
+                "rules": RULES,
                 "counts": named,
                 "steps": entries,
                 "note": note,
@@ -261,7 +263,7 @@ impl Proof<'_> {
 
 /// Whether a run is from 0.1.9 or later. An unknown version counts as older, and a
 /// development version comes before its number.
-fn has_reliable_checks(version: Option<&Value>) -> bool {
+pub(crate) fn has_reliable_checks(version: Option<&Value>) -> bool {
     let version = version.and_then(Value::as_str).unwrap_or_default().trim();
     let mut rest = version;
     let mut numbers = [0_u64; 3];

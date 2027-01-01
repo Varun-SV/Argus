@@ -1,0 +1,2 @@
+# The signatures are compared byte for byte: never convert line endings on checkout.
+*.jsonl -text

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::paths;
 
-pub use store::{SecretError, SecretRef, SecretStore, default_dir};
+pub use store::{SecretError, SecretRef, SecretStore, default_dir, keys_dir};
 
 /// Where the desktop app keeps the secrets of a project. It depends on the folder, so that
 /// a copied settings file can't use them.

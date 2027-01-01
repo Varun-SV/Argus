@@ -17,12 +17,14 @@ path = "src/main.rs"
 anstream.workspace = true
 anstyle.workspace = true
 argus-adapters.workspace = true
+argus-ates.workspace = true
 argus-core.workspace = true
 argus-engine.workspace = true
 argus-fleet.workspace = true
 argus-providers.workspace = true
 clap.workspace = true
 rpassword.workspace = true
+serde_json.workspace = true
 terminal_size.workspace = true
 tokio = { workspace = true, features = [
     "macros",
@@ -34,7 +36,6 @@ tokio = { workspace = true, features = [
 unicode-width.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

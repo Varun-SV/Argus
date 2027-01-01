@@ -7,6 +7,7 @@ use std::sync::Arc;
 use argus_adapters::Adapter;
 use argus_adapters::browser::Browser;
 use argus_adapters::cli::CommandLine;
+use argus_ates::SigningKey;
 use argus_core::actions::{Commands, Scope};
 use argus_core::config::{BrowserConfig, Config, process_environment};
 use argus_core::spec::{TestSpec, discover};
@@ -17,6 +18,7 @@ use argus_engine::{
 };
 
 use crate::follow::Followed;
+use crate::keys::signing_key;
 use crate::output::{
     ERROR, FAILED, OK, PATH, QUIET, STRONG, WARNING, failed, project_config, styled,
 };
@@ -71,6 +73,11 @@ pub(crate) fn run(options: &Options) -> ExitCode {
         return failed(message);
     }
 
+    // Whoever wants signed results should hear before the run that there won't be one.
+    let signer = match signing_key() {
+        Ok(signer) => signer,
+        Err(message) => return failed(message),
+    };
     let tracker = Arc::new(Tracker::default());
     let model = match LiveModel::new(&config.provider, Arc::clone(&tracker)) {
         Ok(model) => model,
@@ -83,6 +90,7 @@ pub(crate) fn run(options: &Options) -> ExitCode {
         config: &config,
         model,
         tracker,
+        signer,
         stop,
     };
     let exit_code = for_each(&paths, |name, test| runner.run(name, test));
@@ -165,6 +173,7 @@ struct Runner<'a> {
     model: LiveModel,
     /// Counts the tokens of all its tests.
     tracker: Arc<Tracker>,
+    signer: Option<SigningKey>,
     stop: Stop,
 }
 
@@ -215,6 +224,7 @@ impl Runner<'_> {
                 tracker: Arc::clone(&self.tracker),
             },
             clock: &RealClock::default(),
+            signer: self.signer.as_ref(),
             follower: Some(&mut Followed::new()),
             on_step: &mut print_step,
             on_warning: &mut warn,
@@ -224,6 +234,9 @@ impl Runner<'_> {
             warn(&format!("the result was not saved: {error}"));
         }
         print_summary(&result);
+        if let (Some(_), Some(reports)) = (&self.signer, &result.reports) {
+            print_signed(reports);
+        }
         result.exit_code()
     }
 }
@@ -330,10 +343,19 @@ fn print_summary(result: &RunResult) {
 
 /// Say where a report is.
 pub(crate) fn print_report(report: &Path) {
+    print_path("report:", report);
+}
+
+/// Say which folder somebody else can check.
+pub(crate) fn print_signed(reports: &Path) {
+    print_path("signed:", reports.parent().unwrap_or(reports));
+}
+
+fn print_path(name: &str, path: &Path) {
     let here = std::env::current_dir().unwrap_or_default();
-    let report = report.strip_prefix(&here).unwrap_or(report);
-    let name = styled(QUIET, "report:");
-    anstream::println!("{name} {}", shown(&report.display().to_string()));
+    let path = path.strip_prefix(&here).unwrap_or(path);
+    let name = styled(QUIET, name);
+    anstream::println!("{name} {}", shown(&path.display().to_string()));
 }
 
 pub(crate) fn this_computer() -> Environment {

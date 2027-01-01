@@ -5,7 +5,8 @@
 //! happens ([`Recorder`], [`EvidenceWriter`]), and can be followed while the run goes on
 //! ([`EvidenceReader`]). At the end, `run.json` and two manifests seal it ([`verify`]), and the
 //! reports are made from it ([`complete`]). Both versions of Argus write and accept the same
-//! bytes (specification C-03).
+//! bytes (specification C-03). Whoever has a key can [`sign`] a run, which only this version
+//! can.
 
 #![forbid(unsafe_code)]
 
@@ -22,6 +23,7 @@ mod recorder;
 mod records;
 mod report;
 mod sealed;
+mod signature;
 mod writer;
 
 pub use error::EvidenceError;
@@ -30,8 +32,9 @@ pub use history::status_from;
 pub use ids::{EventId, FinalizationId, IdError, RunId};
 pub use reader::EvidenceReader;
 pub use recorder::{About, AttemptEnd, CheckResult, NoPicture, Proposed, Recorder, Seen, Shows};
-pub use report::{Format, complete, verify_reports};
+pub use report::{Format, StepCounts, complete, step_counts, verify_reports};
 pub use sealed::{Outcome, RunStatus, Sealed, verify};
+pub use signature::{KeyError, PublicKey, SIGNATURES, Signature, SigningKey, sign, signature};
 pub use writer::EvidenceWriter;
 
 /// Version of the evidence format that this crate reads.

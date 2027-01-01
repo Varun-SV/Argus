@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use argus_adapters::{Ability, Adapter, AdapterError, End, Observation};
-use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus, Shows};
+use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus, Shows, SigningKey};
 use argus_core::actions::{Commands, Scope};
 use argus_core::stop::Stop;
 use argus_core::tokens::Usage;
@@ -69,6 +69,8 @@ pub struct Roam<'a> {
     pub clock: &'a dyn Clock,
     /// What earlier roams did, so that this one does something else. See [`explored`].
     pub explored: Vec<String>,
+    /// Signs what it found, if there is such a key.
+    pub signer: Option<&'a SigningKey>,
     /// Follows the roam from elsewhere.
     pub follower: Option<&'a mut dyn Follower>,
     /// Is told everything that happens, line by line.
@@ -328,7 +330,7 @@ impl Roam<'_> {
         if found.ending == Ending::Error && !was_error && watch.has_refused {
             add(found, REFUSED);
         }
-        match reports_of(self.project_dir, &sealed.outcome.run) {
+        match reports_of(self.project_dir, &sealed.outcome.run, self.signer) {
             Ok(reports) => found.reports = Some(reports),
             Err(problem) => add(found, &problem),
         }

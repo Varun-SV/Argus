@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use argus_adapters::Adapter;
-use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus};
+use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus, SigningKey};
 use argus_core::actions::{Commands, Scope};
 use argus_core::history;
 use argus_core::spec::{Step, TestSpec, unusable_checks};
@@ -51,6 +51,8 @@ pub struct Run<'a> {
     pub limit: &'a dyn Limit,
     /// The time.
     pub clock: &'a dyn Clock,
+    /// Signs the run, if there is such a key.
+    pub signer: Option<&'a SigningKey>,
     /// Follows the run from elsewhere.
     pub follower: Option<&'a mut dyn Follower>,
     /// Hears of every line that has ended.
@@ -84,10 +86,21 @@ pub(crate) fn folder_of(project_dir: &Path, run: &RunId) -> PathBuf {
     project_dir.join(".argus/runs").join(run.folder_name())
 }
 
-/// Write the reports of a run that has ended. The answer is their folder.
-pub(crate) fn reports_of(project_dir: &Path, run: &RunId) -> Result<PathBuf, String> {
+/// Write the reports of a run that has ended, and sign it if there is a key. The answer is the
+/// folder of the reports.
+pub(crate) fn reports_of(
+    project_dir: &Path,
+    run: &RunId,
+    signer: Option<&SigningKey>,
+) -> Result<PathBuf, String> {
     let folder = folder_of(project_dir, run);
-    argus_ates::complete(&folder).map_err(|error| format!("the reports can't be written: {error}"))
+    let reports = argus_ates::complete(&folder)
+        .map_err(|error| format!("the reports can't be written: {error}"))?;
+    if let Some(signer) = signer {
+        argus_ates::sign(&folder, signer)
+            .map_err(|error| format!("the run can't be signed: {error}"))?;
+    }
+    Ok(reports)
 }
 
 /// Why the evidence of a run says `error` though nothing went wrong.
@@ -218,10 +231,10 @@ impl Run<'_> {
         }
     }
 
-    /// Write the reports. Somebody may count on them, such as a build server on `junit.xml`, so
-    /// without them the run is an error, as in the Python version. Its evidence stays.
+    /// Write the reports and the signature. Somebody may count on them, such as a build server
+    /// on `junit.xml`, so without them the run is an error, as in the Python version. Its evidence stays.
     fn write_reports(&self, result: &mut RunResult, run: &RunId) {
-        match reports_of(self.project_dir, run) {
+        match reports_of(self.project_dir, run, self.signer) {
             Ok(reports) => result.reports = Some(reports),
             Err(problem) => {
                 result.status = Status::Error;
