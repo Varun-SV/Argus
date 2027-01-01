@@ -33,6 +33,9 @@ ignore = []
 allow = [
     "MIT",
     "Apache-2.0",
+    # aws-lc-sys (encryption for the secret store).
+    "BSD-3-Clause",
+    "ISC",
     # unicode-ident (via clap/pyo3 proc macros).
     "Unicode-3.0",
     # objc2-core-foundation and objc2-io-kit (via sysinfo on macOS, once sysinfo is used).

@@ -124,9 +124,10 @@ impl SysinfoSource {
     fn refresh_kind() -> ProcessRefreshKind {
         // Threads are not separate processes: on Linux sysinfo would otherwise list every task
         // with the memory of its whole process, which would multiply the sum.
-        // A Linux fork can be observed as the parent's executable before the child calls exec.
-        // Refresh the executable without resetting the PID/start-time identity used for tracking.
-        let executable = if cfg!(target_os = "linux") {
+        // On Linux and macOS a new process is a copy of its parent until it calls exec, and it can
+        // be seen under that name. Refresh the executable without resetting the PID/start-time
+        // identity used for tracking.
+        let executable = if cfg!(unix) {
             UpdateKind::Always
         } else {
             UpdateKind::OnlyIfNotSet

@@ -170,7 +170,8 @@ fn is_the_only_name(file: &File, _: &Metadata, path: &Path, _: &Metadata) -> io:
 #[cfg(unix)]
 fn only_for_this_user(options: &mut OpenOptions) {
     use std::os::unix::fs::OpenOptionsExt as _;
-    options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    let no_links = rustix::fs::OFlags::NOFOLLOW.bits().cast_signed();
+    options.mode(0o600).custom_flags(no_links);
 }
 
 #[cfg(windows)]

@@ -58,6 +58,7 @@ shipped product until the switch. The design is in
 
 - **Toolchain:** stable Rust via `rust-toolchain.toml` (rustup installs it, with rustfmt and
   clippy, on first use). The minimum supported version is `rust-version` in `Cargo.toml`.
+  A C compiler is needed too, for SQLite and the encryption.
 - **Preview binary:** the CLI builds as `argus-next` until the switch, so it never shadows the
   `argus` command from the Python package.
 - **Before opening a PR**, run from the repository root:
@@ -75,5 +76,6 @@ cargo audit
 
 - Dependencies are declared once in `[workspace.dependencies]` with exact versions, and
   `Cargo.lock` is committed. New dependencies must pass `cargo deny check` (`deny.toml`).
-- `unsafe` code is forbidden in every crate except the PyO3 boundary in `crates/argus-py`.
+- `unsafe` code is forbidden in every crate except the PyO3 boundary in `crates/argus-py` and
+  the calls to the operating system in `crates/argus-platform`.
 - The `Rust CI` workflow runs these checks on Linux, Windows and macOS, x64 and ARM64.
