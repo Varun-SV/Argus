@@ -1,0 +1,298 @@
+//! `argus-next run` with real programs, and a small web server in place of Ollama.
+
+#![allow(clippy::unwrap_used)] // a broken fixture should stop the test
+
+use std::fs;
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// The program that these tests start: Argus itself, because it is there on every system.
+fn program(arguments: &str) -> String {
+    format!("\"{}\" {arguments}", env!("CARGO_BIN_EXE_argus-next"))
+}
+
+/// A project with one test, and where its model is.
+fn project(model: &str, test: &Value) -> TempDir {
+    let project = tempfile::tempdir().unwrap();
+    let argus = project.path().join(".argus");
+    fs::create_dir(&argus).unwrap();
+    // JSON is YAML too.
+    let config = json!({
+        "provider": "ollama",
+        "providers": {"ollama": {"model": "model-1", "base_url": model}},
+    });
+    fs::write(argus.join("config.yaml"), config.to_string()).unwrap();
+    fs::write(argus.join("one.test.yaml"), test.to_string()).unwrap();
+    project
+}
+
+fn argus_next(project: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_argus-next"));
+    command.current_dir(project);
+    command.env_remove("ARGUS_EXECUTION_ENVIRONMENT");
+    command
+}
+
+/// Exit code and everything that was printed.
+fn run(project: &Path, arguments: &[&str]) -> (i32, String) {
+    let output = argus_next(project).args(arguments).output().unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (
+        output.status.code().unwrap(),
+        String::from_utf8(text).unwrap(),
+    )
+}
+
+/// The saved results, in the order of the runs.
+fn results(project: &Path) -> Vec<Value> {
+    let files = fs::read_dir(project.join(".argus/runs")).unwrap();
+    let files = files.map(|entry| entry.unwrap().path());
+    let mut files: Vec<_> = files
+        .filter(|path| path.extension().is_some_and(|name| name == "json"))
+        .collect();
+    files.sort();
+    let results = files.iter().map(|path| fs::read_to_string(path).unwrap());
+    results
+        .map(|text| serde_json::from_str(&text).unwrap())
+        .collect()
+}
+
+/// An Ollama that says this, one after the other. Each question comes back on the channel.
+fn ollama(answers: Vec<Value>) -> (String, Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let (told, questions) = channel();
+    std::thread::spawn(move || {
+        let mut answers = answers.into_iter();
+        for stream in listener.incoming() {
+            let (path, body, mut stream) = request(stream.unwrap());
+            let answer = if path == "/api/chat" {
+                let question = body.pointer("/messages/1/content").unwrap();
+                let _ = told.send(question.as_str().unwrap().to_owned());
+                let text = answers.next().unwrap().to_string();
+                json!({
+                    "message": {"role": "assistant", "content": text},
+                    "prompt_eval_count": 100,
+                    "eval_count": 10,
+                })
+            } else {
+                json!({"capabilities": ["completion"]})
+            };
+            let answer = answer.to_string();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                answer.len()
+            );
+            stream.write_all((head + &answer).as_bytes()).unwrap();
+        }
+    });
+    (address, questions)
+}
+
+fn request(stream: TcpStream) -> (String, Value, TcpStream) {
+    let mut reader = BufReader::new(stream);
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        match line.trim().split_once(':') {
+            Some((name, value)) if name.eq_ignore_ascii_case("content-length") => {
+                length = value.trim().parse().unwrap();
+            }
+            Some(_) => {}
+            None => break,
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    let path = first.split(' ').nth(1).unwrap().to_owned();
+    (
+        path,
+        serde_json::from_slice(&body).unwrap(),
+        reader.into_inner(),
+    )
+}
+
+const NOBODY: &str = "http://127.0.0.1:9";
+
+#[test]
+fn checks_alone_need_no_model() {
+    let test = |expected: &str| {
+        json!({
+            "target": {"adapter": "cli", "launch": program("--version")},
+            "steps": [
+                {"assert": {"exit_code_is": 0}},
+                {"assert": {"stdout_contains": expected, "within": 0}},
+            ],
+        })
+    };
+    let here = project(NOBODY, &test("argus-next"));
+    fs::write(
+        here.path().join(".argus/two.test.yaml"),
+        test("something else").to_string(),
+    )
+    .unwrap();
+    let (code, text) = run(here.path(), &["run"]);
+    assert_eq!(code, 1, "{text}");
+    for part in [
+        "Running one.test.yaml",
+        "2 passed · 0 failed · 0 skipped",
+        "1 passed · 1 failed · 0 skipped",
+        "act  stdout: 'argus-next ",
+        "· 0 tokens · exit 1",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    let results = results(here.path());
+    let statuses: Vec<_> = results.iter().map(|result| &result["status"]).collect();
+    assert_eq!(statuses, ["pass", "fail"]);
+    assert_eq!(results[0]["location"], "host");
+
+    let (code, text) = run(here.path(), &["report"]);
+    assert!(code == 0 && text.contains("two.test.yaml"), "{text}");
+}
+
+/// What the model wants counts only within the limits of the test (UNT-02, UNT-04).
+#[test]
+fn a_model_runs_what_the_test_allows() {
+    let wants = |command: &str| json!({"action": "run", "command": command});
+    let done = || json!({"action": "done", "success": true, "note": "I saw it"});
+    let test = json!({
+        "target": {"adapter": "cli", "launch": program("--version")},
+        "allow": {"commands": [program("--help")]},
+        "steps": ["Find the command tokens in the help", {"assert": {"stdout_contains": "tokens"}}],
+    });
+    for (may_do_all, calls) in [(false, 3), (true, 3)] {
+        let answers = vec![wants(&program("tokens")), wants(&program("--help")), done()];
+        let (address, questions) = ollama(answers);
+        let here = project(&address, &test);
+        let option: &[&str] = if may_do_all {
+            &["--allow-any-command"]
+        } else {
+            &[]
+        };
+        let (code, text) = run(here.path(), &[&["run", "one.test.yaml"], option].concat());
+        assert_eq!(code, if may_do_all { 0 } else { 2 }, "{text}");
+        let hint = text.contains("the model wanted to do something that this test doesn't allow");
+        assert_eq!(hint, !may_do_all, "{text}");
+
+        let questions: Vec<String> = questions.try_iter().collect();
+        assert_eq!(questions.len(), calls);
+        let limit = questions[0].contains("This test may only run these commands: ");
+        assert_eq!(limit, !may_do_all, "{}", questions[0]);
+        // Whether the command ran shows in what the model sees next.
+        assert_eq!(questions[1].contains("prompt tokens"), may_do_all);
+        assert_eq!(questions[1].contains("FAILED: action blocked"), !may_do_all);
+        assert!(questions[2].contains("Usage: argus-next"));
+
+        let usage = fs::read_to_string(here.path().join(".argus/usage.json")).unwrap();
+        let usage: Value = serde_json::from_str(&usage).unwrap();
+        assert_eq!(usage["calls"], calls);
+        assert_eq!(usage["total_tokens"], 330);
+    }
+}
+
+#[test]
+fn a_model_that_is_away_is_no_failure_of_the_test() {
+    let test = json!({
+        "target": {"adapter": "cli", "launch": program("--version")},
+        "steps": ["Read it"],
+    });
+    let here = project(NOBODY, &test);
+    let (code, text) = run(here.path(), &["run"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(
+        text.contains("provider check failed: Could not reach Ollama"),
+        "{text}"
+    );
+    assert_eq!(results(here.path())[0]["status"], "error");
+    assert!(!here.path().join(".argus/usage.json").exists());
+}
+
+/// A test that belongs somewhere else must not run here.
+#[test]
+fn what_this_preview_cannot_do_is_refused() {
+    let test = json!({
+        "target": {"adapter": "cli", "launch": program("--version")},
+        "steps": [{"assert": {"exit_code_is": 0}}],
+    });
+    let here = project(NOBODY, &test);
+    for (place, answer) in [
+        ("capsule", "in a Capsule, and this preview has none yet"),
+        ("moon", "unknown execution environment 'moon'"),
+    ] {
+        let mut command = argus_next(here.path());
+        command.arg("run").env("ARGUS_EXECUTION_ENVIRONMENT", place);
+        let output = command.output().unwrap();
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text.contains(answer), "{text}");
+    }
+    let mut browser = test.clone();
+    browser["target"] = json!({"adapter": "browser", "launch": "http://127.0.0.1:9"});
+    let page = project(NOBODY, &browser);
+    let (code, text) = run(page.path(), &["run"]);
+    assert!(code == 2 && text.contains("not 'browser'"), "{text}");
+    for project in [here, page] {
+        assert!(!project.path().join(".argus/runs").exists());
+    }
+}
+
+/// Ctrl+C ends the test, and what it found until then is kept.
+#[cfg(unix)]
+#[test]
+fn an_interrupted_test_is_kept() {
+    let test = json!({
+        "target": {"adapter": "cli", "launch": "sh -c 'echo started; echo $$ > id; exec sleep 600'"},
+        "steps": ["Wait for it"],
+    });
+    let here = project(NOBODY, &test);
+    // The launch itself takes as long as the command, so the model is asked first.
+    let (address, _questions) = ollama(Vec::new());
+    let config = json!({
+        "provider": "ollama",
+        "providers": {"ollama": {"model": "model-1", "base_url": address}},
+    });
+    fs::write(here.path().join(".argus/config.yaml"), config.to_string()).unwrap();
+    let mut argus = argus_next(here.path());
+    let argus = argus
+        .arg("run")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let argus = argus.spawn().unwrap();
+    let began = Instant::now();
+    let id = loop {
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "the command never ran"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+        let id = fs::read_to_string(here.path().join("id")).unwrap_or_default();
+        if id.ends_with('\n') {
+            break id.trim().to_owned();
+        }
+    };
+    let kill = |signal: &str, id: &str| {
+        let mut kill = Command::new("kill");
+        kill.args([signal, id]).stderr(Stdio::null());
+        kill.status().unwrap().success()
+    };
+    assert!(kill("-INT", &argus.id().to_string()));
+    let output = argus.wait_with_output().unwrap();
+    assert!(began.elapsed() < Duration::from_secs(50));
+    assert_eq!(output.status.code(), Some(2));
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("Stopping the test."), "{text}");
+    assert_eq!(results(here.path())[0]["status"], "error");
+    // The command doesn't go on without Argus.
+    assert!(!kill("-0", &id));
+}

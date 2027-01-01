@@ -16,7 +16,9 @@ path = "src/main.rs"
 [dependencies]
 anstream.workspace = true
 anstyle.workspace = true
+argus-adapters.workspace = true
 argus-core.workspace = true
+argus-engine.workspace = true
 argus-fleet.workspace = true
 argus-providers.workspace = true
 clap.workspace = true

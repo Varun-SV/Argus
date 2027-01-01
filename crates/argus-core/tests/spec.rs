@@ -8,6 +8,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
+use argus_core::actions::Scope;
 use argus_core::spec::{Assertion, Check, GuestPath, Step, TestSpec, discover, unusable_checks};
 use argus_core::verdicts::{Outcome, Verdict, checks_after, classify};
 use serde_json::{Value as Json, json};
@@ -270,4 +271,61 @@ fn a_problem_is_said_in_plain_words() {
             .to_string()
             .starts_with("no-such-file.test.yaml can't be read")
     );
+}
+
+/// What a test file allows comes on top of its target (UNT-02).
+#[test]
+fn a_test_can_allow_more_than_its_target() {
+    let steps = "steps: [{assert: {exit_code_is: 0}}]\n";
+    let allows = |allow: &str, adapter: &str, launch: &str| {
+        let target = format!("target: {{adapter: {adapter}, launch: '{launch}'}}\n");
+        let spec = TestSpec::parse(&format!("{target}{steps}{allow}"), None);
+        spec.map(|spec| Scope::of_test(&spec))
+            .map_err(|error| error.to_string())
+    };
+    let scope = allows("allow: {commands: [npm test, npm run *]}", "cli", "tool").unwrap();
+    assert_eq!(
+        scope.about_commands().as_deref(),
+        Some(
+            "This test may only run these commands: tool, npm test, npm run *. Where * stands, \
+             arguments can follow."
+        )
+    );
+    let scope = allows("allow:\n", "cli", "tool").unwrap();
+    assert_eq!(scope, Scope::of_target("cli", "tool"));
+    assert_eq!(
+        scope.about_commands().as_deref(),
+        Some("This test may only run these commands: tool.")
+    );
+    let login = "allow: {origins: ['https://login.test/start?a=b']}";
+    let scope = allows(login, "browser", "https://shop.test/cart").unwrap();
+    assert_eq!(
+        scope.about_pages(),
+        "This test may only open pages of: https://shop.test, https://login.test."
+    );
+    assert!(scope.check_address("https://login.test/other").is_ok());
+    assert!(scope.check_address("https://login.test.evil/").is_err());
+
+    let form = "allow must be {origins: [...], commands: [...]}";
+    for (allow, problem) in [
+        ("allow: everything", form),
+        ("allow: {commands: npm test}", form),
+        ("allow: {command: [npm test]}", form),
+        ("allow: {1: [npm test]}", form),
+        ("allow: {commands: [1]}", "allow: 1 must be a text"),
+        (
+            "allow: {commands: ['*']}",
+            "allow: '*' is no command. Every command can only be allowed when the test is started",
+        ),
+        (
+            "allow: {origins: ['javascript:alert(1)']}",
+            "allow: 'javascript:alert(1)' is no address of a site, such as https://example.com",
+        ),
+    ] {
+        assert_eq!(
+            allows(allow, "cli", "tool").unwrap_err(),
+            problem,
+            "{allow}"
+        );
+    }
 }

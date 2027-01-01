@@ -39,21 +39,9 @@ struct Cli {
 enum Command {
     /// Create .argus/ with a starter config and example test.
     Init,
-    /// Run one test file, or every .argus/*.test.yaml when TEST is omitted. So far only with
-    /// --dry-run.
-    Run {
-        /// A test file, also by its name in .argus/.
-        test: Option<String>,
-        /// Time budget in minutes.
-        #[arg(long)]
-        minutes: Option<f64>,
-        /// Token budget (ignored for ollama, which is local and free).
-        #[arg(long)]
-        max_tokens: Option<i64>,
-        /// Show the steps without running them.
-        #[arg(long)]
-        dry_run: bool,
-    },
+    /// Run one test file, or every .argus/*.test.yaml when TEST is omitted. So far only tests
+    /// of the command line (adapter: cli).
+    Run(run::Options),
     /// Manage per-user Argus secrets without putting values in command arguments.
     #[command(subcommand)]
     Secrets(secrets::Command),
@@ -77,13 +65,7 @@ enum Command {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Init => init::run(),
-        // The limits are for tests that really run.
-        Command::Run {
-            test,
-            minutes: _,
-            max_tokens: _,
-            dry_run,
-        } => run::run(test.as_deref(), dry_run),
+        Command::Run(options) => run::run(&options),
         Command::Secrets(command) => secrets::run(command),
         Command::Fleet(command) => fleet::run(command),
         Command::Providers => providers::run(),

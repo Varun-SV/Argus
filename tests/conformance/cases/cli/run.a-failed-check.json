@@ -1,0 +1,77 @@
+{
+  "schema": "argus-conformance-case-v1",
+  "id": "cli.run.a-failed-check",
+  "title": "argus run exits 1 when a check fails, says what was there instead, and skips the rest",
+  "requirements": [
+    "C-01",
+    "C-02",
+    "C-07",
+    "PARITY-1",
+    "PARITY-2"
+  ],
+  "impls": {
+    "python": {
+      "status": "active"
+    },
+    "rust": {
+      "status": "active"
+    }
+  },
+  "platforms": [
+    "linux",
+    "macos"
+  ],
+  "setup": {
+    "files": [
+      {
+        "path": ".argus/config.yaml",
+        "content": "provider: ollama\nproviders:\n  ollama:\n    model: conformance-model\n    base_url: http://127.0.0.1:9\nbudgets:\n  time_minutes: 1\nknowledge:\n  enabled: false\n"
+      },
+      {
+        "path": ".argus/fails.test.yaml",
+        "content": "name: Conformance fails\ntarget:\n  adapter: cli\n  launch: echo conformance\nsteps:\n  - assert:\n      stdout_contains: something else\n      within: 0\n  - assert:\n      exit_code_is: 0\n"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "args": [
+        "run"
+      ],
+      "expect": {
+        "exit": 1,
+        "output": {
+          "contains": [
+            "something else",
+            "conformance"
+          ],
+          "regex": [
+            "\\b0 passed\\b",
+            "\\b1 failed\\b",
+            "\\b1 skipped\\b"
+          ],
+          "not_regex": [
+            "Traceback \\(most recent call last\\)"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "report"
+      ],
+      "expect": {
+        "exit": 0,
+        "output": {
+          "contains": [
+            "fails.test.yaml",
+            "fail"
+          ],
+          "not_regex": [
+            "Traceback \\(most recent call last\\)"
+          ]
+        }
+      }
+    }
+  ]
+}

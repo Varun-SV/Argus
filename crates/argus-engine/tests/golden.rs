@@ -453,7 +453,17 @@ fn tests_run_as_in_python() {
          (ACTOP-1); refusing further target interaction until reconciled",
         "an action went wrong, and nobody knows what it changed, so nothing more was done",
     );
-    let expected: Map<String, Value> = serde_json::from_str(&expected).unwrap();
+    let mut expected: Map<String, Value> = serde_json::from_str(&expected).unwrap();
+    // The Python version doesn't say why such a run is an error.
+    let why = "the model wanted something that was refused, and the evidence counts a run with \
+               such an action as an error";
+    for name in ["refused actions", "a page with a dialog"] {
+        let run = &mut expected[name];
+        run["result"]["error"] = why.into();
+        let report = run["report"].as_str().unwrap();
+        let error = format!("\n\n**Error:** {why}\n\n## Steps");
+        run["report"] = report.replacen("\n\n## Steps", &error, 1).into();
+    }
     assert_eq!(cases.len(), expected.len());
     let differences: Vec<String> = cases
         .iter()

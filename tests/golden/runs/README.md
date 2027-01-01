@@ -9,7 +9,7 @@ How the Python version runs a test. The Rust version has to ask a model the same
 - a value of the evidence that says how it was kept is a pair, such as `["redacted", "privacy.target_value"]`;
 - names, times and other things that are new in every run are numbered, as in `STEP-1`.
 
-Only one text differs: after an action that went wrong, the two versions say in other words that nobody knows what it changed.
+Two texts differ. After an action that went wrong, the two versions say in other words that nobody knows what it changed. And only the Rust version says why a run with a refused action is an error, and tells the model the limits of the test.
 
 ```bash
 python scripts/golden/export_runs.py --write   # run every case again

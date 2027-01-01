@@ -149,11 +149,19 @@ impl Run<'_> {
             recorder,
             is_uncertain: false,
             is_out_of_scope: false,
+            has_refused: false,
         };
         let reason = self.go(result, &mut watch);
         result.out_of_scope = watch.is_out_of_scope;
         match watch.recorder.finish(reason, result.status.name()) {
             Ok(sealed) => {
+                let is_error = sealed.outcome.status == RunStatus::Error;
+                if is_error && result.status != Status::Error && watch.has_refused {
+                    result.add_error(
+                        "the model wanted something that was refused, and the evidence counts a \
+                         run with such an action as an error",
+                    );
+                }
                 result.status = match sealed.outcome.status {
                     RunStatus::Passed => Status::Pass,
                     RunStatus::Error => Status::Error,

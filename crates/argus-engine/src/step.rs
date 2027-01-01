@@ -69,6 +69,8 @@ pub(crate) struct Watch<'a> {
     pub(crate) is_uncertain: bool,
     /// The model wanted more than the test allows.
     pub(crate) is_out_of_scope: bool,
+    /// The model wanted something that can't be done, or that it may not do.
+    pub(crate) has_refused: bool,
 }
 
 /// Says why a run has to end, if it has to.
@@ -349,7 +351,10 @@ impl Actor<'_> {
             .and_then(|action| adapter.check(&action).map(|()| action));
         let action = match allowed {
             Ok(action) => action,
-            Err(error) => return Ok(Err(error)),
+            Err(error) => {
+                watch.has_refused = true;
+                return Ok(Err(error));
+            }
         };
         watch.recorder.committed(&proposed, &action)?;
         let done = adapter.act(&action, watch.stop);

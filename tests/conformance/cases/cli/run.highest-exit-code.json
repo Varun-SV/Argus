@@ -1,0 +1,90 @@
+{
+  "schema": "argus-conformance-case-v1",
+  "id": "cli.run.highest-exit-code",
+  "title": "argus run without a name runs every test and exits with the highest code",
+  "requirements": [
+    "C-01",
+    "C-02",
+    "C-07",
+    "PARITY-1",
+    "PARITY-2"
+  ],
+  "impls": {
+    "python": {
+      "status": "active"
+    },
+    "rust": {
+      "status": "active"
+    }
+  },
+  "platforms": [
+    "linux",
+    "macos"
+  ],
+  "setup": {
+    "files": [
+      {
+        "path": ".argus/config.yaml",
+        "content": "provider: ollama\nproviders:\n  ollama:\n    model: conformance-model\n    base_url: http://127.0.0.1:9\nbudgets:\n  time_minutes: 1\nknowledge:\n  enabled: false\n"
+      },
+      {
+        "path": ".argus/a-holds.test.yaml",
+        "content": "name: Conformance a-holds\ntarget:\n  adapter: cli\n  launch: echo conformance\nsteps:\n  - assert:\n      exit_code_is: 0\n"
+      },
+      {
+        "path": ".argus/b-fails.test.yaml",
+        "content": "name: Conformance b-fails\ntarget:\n  adapter: cli\n  launch: echo conformance\nsteps:\n  - assert:\n      exit_code_is: 3\n"
+      },
+      {
+        "path": ".argus/c-broken.test.yaml",
+        "content": "steps: []\n"
+      },
+      {
+        "path": ".argus/d-holds.test.yaml",
+        "content": "name: Conformance d-holds\ntarget:\n  adapter: cli\n  launch: echo conformance\nsteps:\n  - assert:\n      process_running: true\n"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "args": [
+        "run"
+      ],
+      "expect": {
+        "exit": 2,
+        "output": {
+          "contains": [
+            "a-holds.test.yaml",
+            "b-fails.test.yaml",
+            "c-broken.test.yaml",
+            "d-holds.test.yaml"
+          ],
+          "not_regex": [
+            "Traceback \\(most recent call last\\)"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "report"
+      ],
+      "expect": {
+        "exit": 0,
+        "output": {
+          "contains": [
+            "a-holds.test.yaml",
+            "b-fails.test.yaml",
+            "d-holds.test.yaml"
+          ],
+          "not_contains": [
+            "c-broken.test.yaml"
+          ],
+          "not_regex": [
+            "Traceback \\(most recent call last\\)"
+          ]
+        }
+      }
+    }
+  ]
+}

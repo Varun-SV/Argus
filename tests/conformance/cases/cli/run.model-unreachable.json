@@ -1,0 +1,77 @@
+{
+  "schema": "argus-conformance-case-v1",
+  "id": "cli.run.model-unreachable",
+  "title": "argus run exits 2 when a step needs a model that can't be reached",
+  "requirements": [
+    "C-01",
+    "C-02",
+    "C-07",
+    "PARITY-1",
+    "PARITY-2"
+  ],
+  "impls": {
+    "python": {
+      "status": "active"
+    },
+    "rust": {
+      "status": "active"
+    }
+  },
+  "platforms": [
+    "linux",
+    "macos"
+  ],
+  "setup": {
+    "files": [
+      {
+        "path": ".argus/config.yaml",
+        "content": "provider: ollama\nproviders:\n  ollama:\n    model: conformance-model\n    base_url: http://127.0.0.1:9\nbudgets:\n  time_minutes: 1\nknowledge:\n  enabled: false\n"
+      },
+      {
+        "path": ".argus/model.test.yaml",
+        "content": "name: Conformance model\ntarget:\n  adapter: cli\n  launch: echo conformance\nsteps:\n  - Read what the command prints\n"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "args": [
+        "run",
+        "model.test.yaml"
+      ],
+      "timeout_s": 120,
+      "expect": {
+        "exit": 2,
+        "output": {
+          "contains": [
+            "model.test.yaml"
+          ],
+          "regex": [
+            "(?i)ollama",
+            "\\b0 passed\\b"
+          ],
+          "not_regex": [
+            "Traceback \\(most recent call last\\)"
+          ]
+        }
+      }
+    },
+    {
+      "args": [
+        "report"
+      ],
+      "expect": {
+        "exit": 0,
+        "output": {
+          "contains": [
+            "model.test.yaml",
+            "error"
+          ],
+          "not_regex": [
+            "Traceback \\(most recent call last\\)"
+          ]
+        }
+      }
+    }
+  ]
+}
