@@ -13,6 +13,7 @@ pub use order::reserve;
 use serde_json::{Map, Value};
 
 use crate::python::{parse_json, strip};
+use crate::verdicts::{Counts, Verdict};
 
 /// One earlier run.
 #[derive(Debug, Clone, PartialEq)]
@@ -110,6 +111,24 @@ impl Run {
             passed: count("status", "pass"),
             unproven: count("verdict", "unproven"),
         }
+    }
+
+    /// How far the sentences of the test were confirmed. `None` for runs of older versions.
+    #[must_use]
+    pub fn verdicts(&self) -> Option<Counts> {
+        let steps = self.document.get("steps").and_then(Value::as_array)?;
+        let names = steps
+            .iter()
+            .filter_map(|step| step.get("verdict")?.as_str());
+        Counts::of(names.filter_map(Verdict::from_name))
+    }
+
+    /// What to say beside a pass with unproven steps, or `None`.
+    #[must_use]
+    pub fn pass_warning(&self) -> Option<String> {
+        let is_chosen = self.document.get("verdict_policy_chosen") == Some(&Value::Bool(true));
+        let counts = self.verdicts().filter(|_| self.status() == "pass")?;
+        counts.pass_warning(is_chosen)
     }
 }
 

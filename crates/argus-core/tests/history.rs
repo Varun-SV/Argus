@@ -295,3 +295,37 @@ fn unknown_parts_of_a_run_are_kept() {
     );
     assert_eq!(document["b"], json!({"y": 1, "a": 2}));
 }
+
+#[test]
+fn a_run_that_passed_says_what_is_unproven() {
+    let run = |status: &str, more: Value| {
+        let mut document = json!({
+            "test_file": "a.test.yaml",
+            "status": status,
+            "steps": [
+                { "status": "pass", "verdict": "proven" },
+                { "status": "pass" },
+                { "status": "pass", "verdict": "unproven" },
+            ],
+        });
+        document
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        Run::from_json("1.json", &document.to_string()).unwrap()
+    };
+    let chosen = json!({ "verdict_policy": "report", "verdict_policy_chosen": true });
+    let warning = run("pass", chosen.clone()).pass_warning().unwrap();
+    assert!(warning.starts_with("1 of 2 plain-language steps unproven"));
+    assert!(!warning.contains("0.2.0"));
+    let warning = run("pass", json!({})).pass_warning().unwrap();
+    assert!(warning.contains("From Argus 0.2.0"));
+    assert_eq!(run("fail", chosen).pass_warning(), None);
+    // Results of older versions have no verdicts, and newer ones may have others.
+    for steps in [
+        json!([{ "status": "pass" }]),
+        json!([{ "status": "pass", "verdict": "?" }]),
+    ] {
+        assert_eq!(run("pass", json!({ "steps": steps })).verdicts(), None);
+    }
+}
