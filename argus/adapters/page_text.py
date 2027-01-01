@@ -36,12 +36,15 @@ PAGE_TEXT_JS = r"""limit => {
         const contained = /paint|strict|content/.test(style.contain) || style.contentVisibility === 'auto';
         const [cutsX, cutsY] = [style.overflowX, style.overflowY].map(way => contained || way !== 'visible');
         if (!cutsX && !cutsY) return area;
-        const box = cut(node.getBoundingClientRect(), area);
+        const own = node.getBoundingClientRect();
+        const box = cut(own, area);
         const scrolls = way => hasSize(box) && /^(auto|scroll)$/.test(way);
-        const moreX = scrolls(style.overflowX) ? node.scrollWidth - node.clientWidth : 0;
-        const moreY = scrolls(style.overflowY) ? node.scrollHeight - node.clientHeight : 0;
-        const before = moreX && (style.direction === 'rtl' ? moreX + node.scrollLeft : node.scrollLeft);
-        const above = moreY && node.scrollTop;
+        // Scroll distances don't know about a transform that makes the box larger or smaller.
+        const [scaleX, scaleY] = [own.width / node.offsetWidth || 1, own.height / node.offsetHeight || 1];
+        const moreX = scrolls(style.overflowX) ? (node.scrollWidth - node.clientWidth) * scaleX : 0;
+        const moreY = scrolls(style.overflowY) ? (node.scrollHeight - node.clientHeight) * scaleY : 0;
+        const before = moreX && (style.direction === 'rtl' ? moreX : 0) + node.scrollLeft * scaleX;
+        const above = moreY && node.scrollTop * scaleY;
         return {
             left: cutsX ? box.left - before : area.left, right: cutsX ? box.right + moreX - before : area.right,
             top: cutsY ? box.top - above : area.top, bottom: cutsY ? box.bottom + moreY - above : area.bottom,
