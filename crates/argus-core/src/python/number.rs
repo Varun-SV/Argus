@@ -358,9 +358,13 @@ mod tests {
 
     #[test]
     fn floats_between_two_shortest_texts_end_in_an_even_digit() {
-        assert_eq!(repr_float(1_000_000_000_000_000.25), "1000000000000000.2");
-        assert_eq!(repr_float(1_000_000_000_000_000.75), "1000000000000000.8");
-        assert_eq!(repr_float(-1_000_000_000_000_000.25), "-1000000000000000.2");
+        for (text, shown) in [
+            ("1000000000000000.25", "1000000000000000.2"),
+            ("1000000000000000.75", "1000000000000000.8"),
+            ("-1000000000000000.25", "-1000000000000000.2"),
+        ] {
+            assert_eq!(repr_float(text.parse().unwrap()), shown);
+        }
         assert_eq!(repr_float(5e-324), "5e-324");
     }
 
