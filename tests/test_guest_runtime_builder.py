@@ -44,6 +44,9 @@ def test_packaged_builder_freezes_and_pins_native_bundle(
     assert result["target_os"] == target_os
     assert result["runtime_bundle_sha256"] == sha256(output.read_bytes()).hexdigest()
     assert commands[0][commands[0].index("--paths") + 1] == str(Path(argus.__file__).resolve().parent.parent)
+    # Pillow freezes with symlinks on Linux, which a bundle refuses. Only Windows needs it.
+    excluded = [commands[0][i + 1] for i, item in enumerate(commands[0]) if item == "--exclude-module"]
+    assert ("PIL" in excluded) is (system == "Linux")
     verified = verify_guest_runtime_bundle(GuestRuntimeIdentity(
         bundle_path=str(output), runtime_bundle_sha256=result["runtime_bundle_sha256"],
         runtime_version="0.1.0", target_os=target_os,

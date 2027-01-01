@@ -151,6 +151,13 @@ def validate_secure_capsule_baseline(
             raise ProvisioningCleanupError(
                 "baseline Capsule preparation cleanup is uncertain"
             ) from None
+        except (KeyboardInterrupt, SystemExit) as interrupt:
+            if isinstance(interrupt.__cause__, CapsuleCleanupError):
+                # A leftover machine may still use the image in the private workspace.
+                raise ProvisioningCleanupError(
+                    "baseline Capsule preparation cleanup is uncertain"
+                ) from None
+            raise
         except Exception:
             failed = True
         finally:
