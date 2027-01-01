@@ -204,19 +204,26 @@ fn a_model_runs_what_the_test_allows() {
 fn site(page: String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\
+         connection: close\r\n\r\n",
+        page.len()
+    );
+    let answer = head + &page;
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let mut reader = BufReader::new(stream.unwrap());
-            let mut line = String::new();
-            while reader.read_line(&mut line).is_ok_and(|length| length > 2) {
-                line.clear();
-            }
-            let head = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\
-                 connection: close\r\n\r\n",
-                page.len()
-            );
-            let _ = reader.into_inner().write_all((head + &page).as_bytes());
+            let Ok(stream) = stream else { continue };
+            let answer = answer.clone();
+            // A browser may open a connection that it doesn't use yet. The others can't wait
+            // for it.
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|length| length > 2) {
+                    line.clear();
+                }
+                let _ = reader.into_inner().write_all(answer.as_bytes());
+            });
         }
     });
     address
