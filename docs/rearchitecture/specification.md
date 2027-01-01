@@ -304,6 +304,7 @@ The Environment Matrix ([environment-matrix.md](../environment-matrix.md)) is im
 | ARG-19 to ARG-28 Capsule defects | P6 | argus-capsule, argus-execution, argus-provisioning |
 | ARG-29 default model, ARG-30 picture support unknown, ARG-31 linked home folder | P1 | argus-providers, argus-core |
 | ARG-32 page text in browser checks, ARG-33 names of hidden elements | P3 | argus-adapters::browser |
+| ARG-34 desktop app on Windows ARM64, ARG-35 portable ZIP after a download | P5, packages in P8. Each Windows package is opened in the build, the portable ZIP with the internet mark on its files | argus-desktop, packaging |
 
 ## 13. Testing strategy
 
