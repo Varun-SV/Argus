@@ -2,6 +2,7 @@
 
 use argus_core::python::repr_str;
 use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
 use crate::{ATES_VERSION, EventId, EvidenceError, RunId, json};
@@ -183,6 +184,8 @@ pub(crate) fn read_time(text: &str) -> Option<Timestamp> {
 }
 
 pub(crate) fn write_time(time: Timestamp) -> String {
+    // A time before 1970 counts backwards, but its fraction is written like any other.
+    let time = TimeZone::UTC.to_datetime(time);
     let seconds = time.strftime("%Y-%m-%dT%H:%M:%S");
     match time.subsec_nanosecond() / 1000 {
         0 => format!("{seconds}+00:00"),
@@ -268,6 +271,11 @@ mod tests {
             "2026-01-01T00:00:00+00:00",
             "2026-12-31T23:59:59.999999+00:00",
             "0001-01-01T00:00:00+00:00",
+            // A clock that was never set can be wrong by years.
+            "1969-12-31T23:59:59.500000+00:00",
+            "1969-12-31T23:59:59.999999+00:00",
+            "1900-02-28T12:00:00+00:00",
+            "0001-01-01T00:00:00.000001+00:00",
         ] {
             assert!(read_time(good).is_some(), "{good}");
         }
