@@ -85,6 +85,7 @@ dependencies = [
  "base64",
  "serde_json",
  "tempfile",
+ "unicode-width",
 ]
 
 [[package]]

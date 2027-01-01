@@ -23,3 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal
       - run: cargo test --locked -p argus-platform desktop::probe::wha -- --nocapture --test-threads 1
+      - if: always()
+        run: cargo test --locked -p argus-platform --lib process
+      - if: always()
+        run: cargo test --locked -p argus-adapters --test command_line

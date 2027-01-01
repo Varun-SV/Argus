@@ -5,8 +5,9 @@
 //! process says too little, because the system gives it to another one later.
 
 use std::ffi::OsString;
-use std::io::{self, PipeReader, PipeWriter};
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use std::fmt;
+use std::io::{self, PipeReader, PipeWriter, Read, Write};
+use std::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,8 @@ use std::time::{Duration, Instant};
 mod unix;
 #[cfg(unix)]
 use unix as system;
+#[cfg(windows)]
+mod pseudo;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -28,10 +31,19 @@ pub enum Console {
     Hidden,
 }
 
+/// How many letters fit into a line of a terminal, and how many lines on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    /// Letters in a line.
+    pub columns: u16,
+    /// Lines.
+    pub rows: u16,
+}
+
 /// A running program. When it is dropped, it is stopped with everything that it started.
 #[derive(Debug)]
 pub struct Program {
-    child: Child,
+    child: system::Child,
     group: system::Group,
     /// Nothing of it runs any more, or it was let go.
     over: bool,
@@ -54,6 +66,30 @@ impl Program {
         })
     }
 
+    /// Start a program in a terminal of its own, which nobody sees. What is written into the
+    /// one end is typed there, and the other end says what it shows (CLI-04).
+    ///
+    /// # Errors
+    /// It can't be started. The kind is `NotFound` if there is no such program, and
+    /// `Unsupported` if the system has no such terminals: on Windows they came with version
+    /// 1809 of Windows 10.
+    pub fn start_in_terminal(
+        command: Command,
+        size: Size,
+    ) -> io::Result<(
+        Self,
+        impl Write + Send + Sync + fmt::Debug + use<>,
+        impl Read + Send + Sync + fmt::Debug + use<>,
+    )> {
+        let (child, group, input, output) = system::start_in_terminal(command, size)?;
+        let program = Self {
+            child,
+            group,
+            over: false,
+        };
+        Ok((program, input, output))
+    }
+
     /// Start a program that is controlled over two more pipes, as browsers are. It reads from
     /// one and writes into the other. On Linux and macOS these are its files 3 and 4. On
     /// Windows `argument` tells it their numbers: where it reads, and where it writes.
@@ -74,8 +110,7 @@ impl Program {
 
     /// The ends of its pipes, for those that the command asked for. Once.
     pub fn pipes(&mut self) -> (Option<ChildStdin>, Option<ChildStdout>, Option<ChildStderr>) {
-        let child = &mut self.child;
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        system::pipes(&mut self.child)
     }
 
     /// With which code it ended, or `None` while it runs. A program that a signal ended has

@@ -1,10 +1,13 @@
 //! What a program prints, kept up to a limit.
 
 use std::io::{ErrorKind, Read};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use argus_core::python::universal_newlines;
+
+use super::screen::Screen;
 
 /// So many bytes of each stream are kept, from its end (CLI-01).
 const KEPT: usize = 8 * 1024 * 1024;
@@ -18,14 +21,22 @@ struct State {
     bytes: Vec<u8>,
     dropped: u64,
     ended: bool,
+    /// What a terminal makes of it. Then nothing else is kept.
+    screen: Option<Screen>,
 }
 
 impl State {
     fn total(&self) -> u64 {
-        self.dropped + self.bytes.len() as u64
+        match &self.screen {
+            Some(screen) => screen.total(),
+            None => self.dropped + self.bytes.len() as u64,
+        }
     }
 
     fn add(&mut self, bytes: &[u8]) {
+        if let Some(screen) = &mut self.screen {
+            return screen.add(bytes);
+        }
         self.bytes.extend_from_slice(bytes);
         // Moving the rest is work, so it is done now and then.
         if self.bytes.len() > KEPT + KEPT / 4 {
@@ -42,8 +53,39 @@ impl State {
 
 impl Output {
     /// Read a stream until it ends.
-    pub(super) fn read(mut stream: impl Read + Send + 'static) -> std::io::Result<Self> {
+    pub(super) fn read(stream: impl Read + Send + 'static) -> std::io::Result<Self> {
+        Self::read_into(None, stream, |_| {})
+    }
+
+    /// Read what a program sends to its terminal. The answers of that go back to it.
+    pub(super) fn of_terminal(
+        screen: Screen,
+        stream: impl Read + Send + 'static,
+        answers: Sender<Vec<u8>>,
+    ) -> std::io::Result<Self> {
+        Self::read_into(Some(screen), stream, move |state| {
+            let answer = state.screen.as_mut().map(Screen::take_answers);
+            if let Some(answer) = answer.filter(|answer| !answer.is_empty()) {
+                // If nobody writes any more, nobody waits for it either.
+                let _ = answers.send(answer);
+            }
+        })
+    }
+
+    /// One that says nothing.
+    pub(super) fn none() -> Self {
         let output = Self::default();
+        output.state().ended = true;
+        output
+    }
+
+    fn read_into(
+        screen: Option<Screen>,
+        mut stream: impl Read + Send + 'static,
+        then: impl Fn(&mut State) + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let output = Self::default();
+        output.state().screen = screen;
         let into = output.clone();
         let reader = thread::Builder::new().name("argus-output".to_owned());
         reader.spawn(move || {
@@ -51,7 +93,11 @@ impl Output {
             loop {
                 match stream.read(&mut chunk) {
                     Ok(0) => break,
-                    Ok(length) => into.state().add(&chunk[..length]),
+                    Ok(length) => {
+                        let mut state = into.state();
+                        state.add(&chunk[..length]);
+                        then(&mut state);
+                    }
                     Err(error) if error.kind() == ErrorKind::Interrupted => {}
                     Err(_) => break,
                 }
@@ -70,6 +116,11 @@ impl Output {
         self.state().ended
     }
 
+    /// Ask the terminal something, if it is one.
+    pub(super) fn on_screen<T>(&self, ask: impl FnOnce(&Screen) -> T) -> Option<T> {
+        self.state().screen.as_ref().map(ask)
+    }
+
     /// How much has come so far. It is a place to read on from, too.
     pub(super) fn total(&self) -> u64 {
         self.state().total()
@@ -78,6 +129,9 @@ impl Output {
     /// The text from a place on, and how many bytes are missing before it.
     pub(super) fn since(&self, place: u64) -> (String, u64) {
         let mut state = self.state();
+        if let Some(screen) = &state.screen {
+            return screen.since(place);
+        }
         state.cut();
         let missing = state.dropped.saturating_sub(place);
         let start = usize::try_from(place.saturating_sub(state.dropped)).unwrap_or(usize::MAX);
