@@ -37,6 +37,9 @@ publish = false
 anstream = "=1.0.0"
 anstyle = "=1.0.14"
 anyhow = "=1.0.104"
+# Encryption, for the secret store (spec §14) and later for connections. rustls marks ring, the
+# smaller one, as outdated.
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 clap = { version = "=4.6.7", features = ["derive"] }
 # Only UTC timestamps; no timezone database or local-time discovery.
 jiff = { version = "=1.0.3", default-features = false, features = ["std"] }
@@ -47,8 +50,6 @@ pyo3 = { version = "=0.29.3", features = ["abi3-py310", "extension-module"] }
 # Python extension needs when it is built by plain `cargo build` instead of maturin.
 pyo3-build-config = "=0.29.3"
 regex = "=1.13.1"
-# AES-GCM and random numbers for the secret store (spec §14).
-ring = "=0.17.14"
 # Asks for a value without showing it.
 rpassword = "=8.0.0"
 # The secret store is an SQLite file. SQLite itself comes along, so every system reads it
