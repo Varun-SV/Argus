@@ -178,6 +178,56 @@ impl Desktop {
         result
     }
 
+    /// What the windows show now, or nothing if the program doesn't answer.
+    fn look(&mut self, with_picture: bool) -> Result<Option<Observation>, AdapterError> {
+        self.controls = None;
+        let processes = self.processes()?;
+        if processes.is_empty() {
+            let code = self
+                .program
+                .as_mut()
+                .and_then(|program| program.exit_code().ok()?);
+            return Ok(Some(Observation {
+                alive: false,
+                error: Some("the application has ended".to_owned()),
+                exit_code: code,
+                ..Observation::new("(process exited)")
+            }));
+        }
+        self.give_back(&processes);
+        let windows = self.windows(&processes)?;
+        let Some(main) = windows.first() else {
+            return Ok(Some(Observation {
+                error: Some("the application shows no window".to_owned()),
+                ..Observation::new("(no window)")
+            }));
+        };
+        let mut seen = Observation::new(main.title.clone());
+        let titles = windows[1..].iter().map(|window| window.title.trim());
+        let titles = titles.filter(|title| !title.is_empty());
+        seen.dialogs = titles.map(str::to_owned).collect();
+        let controls = match system::read(&windows, &processes) {
+            Ok(controls) => controls,
+            Err(Problem::Failed(why)) => {
+                return Err(failed(format!("nobody can look into the window: {why}")));
+            }
+            Err(_) => return Ok(None),
+        };
+        // A dialog can have opened meanwhile.
+        self.windows(&processes)?;
+        seen.is_cut = controls.is_cut;
+        let elements = controls.all.iter().zip(0..);
+        seen.elements = elements.map(|(control, id)| element(id, control)).collect();
+        near::describe(&mut seen.elements);
+        self.controls = Some(controls);
+        if with_picture {
+            let shown: Vec<WindowId> = topmost_first(&processes);
+            seen.picture = system::take(&shown, Picture::Exact);
+            self.windows(&processes)?;
+        }
+        Ok(Some(seen))
+    }
+
     fn fill(&mut self, element: i64, text: &str) -> Result<String, AdapterError> {
         let is_secret = self.controls.as_ref().is_some_and(|controls| {
             let control = usize::try_from(element).ok();
@@ -354,51 +404,17 @@ impl Adapter for Desktop {
     }
 
     fn observe(&mut self, with_picture: bool) -> Result<Observation, AdapterError> {
-        self.controls = None;
-        let processes = self.processes()?;
-        if processes.is_empty() {
-            let code = self
-                .program
-                .as_mut()
-                .and_then(|program| program.exit_code().ok()?);
-            return Ok(Observation {
-                alive: false,
-                error: Some("the application has ended".to_owned()),
-                exit_code: code,
-                ..Observation::new("(process exited)")
-            });
+        // Somebody who closes its windows doesn't answer any more, and is there a little longer.
+        let began = Instant::now();
+        loop {
+            if let Some(seen) = self.look(with_picture)? {
+                return Ok(seen);
+            }
+            if began.elapsed() > ENDS {
+                return Err(failed("the application doesn't answer"));
+            }
+            thread::sleep(PAUSE);
         }
-        self.give_back(&processes);
-        let windows = self.windows(&processes)?;
-        let Some(main) = windows.first() else {
-            return Ok(Observation {
-                error: Some("the application shows no window".to_owned()),
-                ..Observation::new("(no window)")
-            });
-        };
-        let mut seen = Observation::new(main.title.clone());
-        let titles = windows[1..].iter().map(|window| window.title.trim());
-        let titles = titles.filter(|title| !title.is_empty());
-        seen.dialogs = titles.map(str::to_owned).collect();
-        let controls = system::read(&windows, &processes).map_err(|problem| {
-            failed(match problem {
-                Problem::Failed(why) => format!("nobody can look into the window: {why}"),
-                _ => "the application doesn't answer".to_owned(),
-            })
-        })?;
-        // A dialog can have opened meanwhile.
-        self.windows(&processes)?;
-        seen.is_cut = controls.is_cut;
-        let elements = controls.all.iter().zip(0..);
-        seen.elements = elements.map(|(control, id)| element(id, control)).collect();
-        near::describe(&mut seen.elements);
-        self.controls = Some(controls);
-        if with_picture {
-            let shown: Vec<WindowId> = topmost_first(&processes);
-            seen.picture = system::take(&shown, Picture::Exact);
-            self.windows(&processes)?;
-        }
-        Ok(seen)
     }
 
     fn live_picture(&mut self) -> Option<Vec<u8>> {

@@ -74,8 +74,17 @@ fn ollama(answers: Vec<Value>) -> (String, Receiver<String>) {
             let (path, body, mut stream) = request(stream.unwrap());
             let answer = if path == "/api/chat" {
                 let question = body.pointer("/messages/1/content").unwrap();
-                let _ = told.send(question.as_str().unwrap().to_owned());
-                let text = answers.next().unwrap_or_else(|| json!("?")).to_string();
+                let question = question.as_str().unwrap();
+                let _ = told.send(question.to_owned());
+                let mut answer = answers.next().unwrap_or_else(|| json!("?"));
+                // An element can have its kind and name here in place of its number.
+                if let Some(wanted) = answer["element_id"].as_str() {
+                    let wanted = format!("] {wanted}");
+                    let line = question.lines().find(|line| line.contains(&wanted));
+                    let number = line.and_then(|line| line.split(['[', ']']).nth(1)?.parse().ok());
+                    answer["element_id"] = json!(number.unwrap_or(-1));
+                }
+                let text = answer.to_string();
                 json!({
                     "message": {"role": "assistant", "content": text},
                     "prompt_eval_count": 100,
@@ -456,6 +465,52 @@ fn a_website_is_tested_again_without_a_model() {
     assert_eq!(questions.try_iter().count(), 2);
     let (code, text) = run(here.path(), &["run", "--replay", "only"]);
     assert_eq!(code, 0, "{text}");
+}
+
+/// A window with fields, a menu and a dialog (ARG-08).
+#[cfg(windows)]
+#[test]
+fn a_program_with_windows_is_tested_again_without_a_model() {
+    let click = |element: &str| json!({"action": "click", "element_id": element});
+    let done = json!({"action": "done", "success": true, "note": "done"});
+    let typed = json!({"action": "type", "element_id": "Edit \"customer\"", "text": "Maria"});
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        r"\..\argus-adapters\tests\windows\forms.ps1"
+    );
+    let target = format!(r#"powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{script}""#);
+    let test = json!({
+        "target": {"adapter": "desktop-gui", "launch": target},
+        "steps": [
+            "Save an order of Maria",
+            {"assert": {"text_visible": "Saved Maria"}},
+            "Empty the basket, but answer no",
+            {"assert": {"text_visible": "Emptied: No"}},
+            {"assert": {"window_title_contains": "Shop"}},
+        ],
+    });
+    let answers = vec![
+        typed,
+        click("Button \"Save\""),
+        done.clone(),
+        click("MenuItem \"File\""),
+        click("MenuItem \"Empty\""),
+        click("Button \"No\""),
+        done,
+    ];
+    let (model, questions) = ollama(answers);
+    let here = project(&model, &test);
+    let (code, text) = run(here.path(), &["run"]);
+    let questions: Vec<String> = questions.try_iter().collect();
+    assert_eq!(code, 0, "{text}\n{}", questions.join("\n"));
+    assert!(text.contains("recorded steps: 2 recorded"), "{text}");
+    assert_eq!(questions.len(), 7);
+    let (code, text) = run(here.path(), &["run", "--replay", "only"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("recorded steps: 2 replayed") && text.contains(" 0 tokens "),
+        "{text}"
+    );
 }
 
 /// A link can lead to any page. The test may look at it, but do nothing there (UNT-02).

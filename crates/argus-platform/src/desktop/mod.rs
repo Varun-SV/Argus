@@ -66,3 +66,61 @@ fn within<T: Send + 'static>(
         }
     }
 }
+
+/// Trial only: where the mouse is, when somebody last used it or the keyboard, and who has that.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn hands() -> String {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    let mut at = POINT::default();
+    let mut last = LASTINPUTINFO {
+        cbSize: 8,
+        dwTime: 0,
+    };
+    let mut process = 0;
+    let mut class = [0; 64];
+    // SAFETY: each pointer is to a local of the right type.
+    let length = unsafe {
+        GetCursorPos(&raw mut at);
+        GetLastInputInfo(&raw mut last);
+        let front = GetForegroundWindow();
+        GetWindowThreadProcessId(front, &raw mut process);
+        GetClassNameW(front, class.as_mut_ptr(), 64)
+    };
+    let class = String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0)]);
+    format!(
+        "mouse {},{} last used {} front {class} of {process}",
+        at.x, at.y, last.dwTime
+    )
+}
+
+/// Trial only: open a menu of a window by its letter.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn key_menu(window: WindowId, letter: char) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_KEYMENU, WM_SYSCOMMAND};
+    // SAFETY: a message without pointers.
+    unsafe {
+        PostMessageW(
+            window.handle(),
+            WM_SYSCOMMAND,
+            SC_KEYMENU as usize,
+            letter as isize,
+        );
+    }
+}
+
+/// Trial only: leave a menu.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn leave_menu(window: WindowId) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CANCELMODE};
+    // SAFETY: a message without pointers.
+    unsafe {
+        PostMessageW(window.handle(), WM_CANCELMODE, 0, 0);
+    }
+}

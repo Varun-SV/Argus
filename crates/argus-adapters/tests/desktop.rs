@@ -56,7 +56,11 @@ fn look(desktop: &mut Desktop, kind: &str, name: &str) -> Element {
 fn act(desktop: &mut Desktop, what: &Value) -> Result<String, AdapterError> {
     let action = Action::from_model(what).unwrap();
     desktop.reach(&action)?;
-    desktop.act(&action, &Stop::default())
+    let before = argus_platform::desktop::hands();
+    let done = desktop.act(&action, &Stop::default());
+    let after = argus_platform::desktop::hands();
+    println!("{what} {done:?}\n  {before}\n  {after}");
+    done
 }
 
 fn click(desktop: &mut Desktop, kind: &str, name: &str) -> String {
@@ -265,45 +269,80 @@ fn what_cannot_be_started_says_why() {
     }
 }
 
-/// Trial only: an older program of Windows.
+/// Trial only: the ways to open a menu of an older program.
 #[test]
 fn probe_notepad() {
-    let mut desktop = Desktop::default();
-    if let Err(error) = desktop.launch("notepad.exe", &Stop::default()) {
-        println!("{error}");
-        return;
-    }
-    let seen = desktop.observe(false).unwrap();
-    println!("{}", all(&seen));
-    for (kind, name, text) in [
-        ("Document", "Text Editor", Some("abc")),
-        ("MenuItem", "Help", None),
-        ("MenuItem", "About Notepad", None),
-        ("Button", "OK", None),
-        ("MenuItem", "File", None),
-        ("MenuItem", "Exit", None),
-        ("Button", "Don't Save", None),
-    ] {
+    use argus_platform::desktop::{hands, key_menu, leave_menu, read, windows_of};
+    use argus_platform::process::{Console, Program};
+    for way in ["expand", "msaa", "key", "click"] {
+        let started = Program::start(std::process::Command::new("notepad.exe"), Console::Hidden);
+        let mut program = started.unwrap();
         let began = Instant::now();
-        let Ok(seen) = desktop.observe(false) else {
-            println!("no answer {:?}", desktop.observe(false));
-            continue;
-        };
-        println!("looked {:?} {:?}", began.elapsed(), seen.dialogs);
-        let Some(element) = find(&seen, kind, name) else {
-            println!("no {name}\n{}", all(&seen));
-            continue;
-        };
-        let began = Instant::now();
-        let action = match text {
-            Some(text) => json!({"action": "type", "element_id": element.id, "text": text}),
-            None => json!({"action": "click", "element_id": element.id}),
-        };
-        println!(
-            "{name}: {:?} {:?}",
-            act(&mut desktop, &action),
-            began.elapsed()
-        );
+        while windows_of(&program.processes().unwrap())
+            .unwrap()
+            .is_empty()
+        {
+            assert!(began.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        println!("== {way} {:?}", program.processes().unwrap());
+        for (name, inner) in [("Help", "About Notepad"), ("File", "Exit")] {
+            let all = || {
+                let processes = program.processes().unwrap();
+                let windows = windows_of(&processes).unwrap();
+                let controls = read(&windows, &processes);
+                (windows, controls)
+            };
+            let (windows, controls) = all();
+            let Ok(controls) = controls else {
+                println!("{controls:?}");
+                continue;
+            };
+            let place = |controls: &argus_platform::desktop::Controls, name: &str| {
+                let mut all = controls.all.iter();
+                all.position(|one| one.kind == "MenuItem" && one.name == name)
+            };
+            let Some(number) = place(&controls, name) else {
+                println!("no {name}");
+                continue;
+            };
+            println!("before {}", hands());
+            let done = match way {
+                "key" => {
+                    key_menu(
+                        windows[0].id,
+                        name.chars().next().unwrap().to_ascii_lowercase(),
+                    );
+                    String::new()
+                }
+                "click" => format!("{:?}", controls.press(number, || false)),
+                way => controls.probe(number, way),
+            };
+            println!("{name} {done}\nafter {}", hands());
+            std::thread::sleep(Duration::from_millis(400));
+            let (windows, controls) = all();
+            let controls = controls.unwrap();
+            println!("later {} windows {}", hands(), windows.len());
+            let Some(number) = place(&controls, inner) else {
+                println!("{inner} isn't there");
+                leave_menu(windows[0].id);
+                continue;
+            };
+            let done = match way {
+                "expand" => controls.probe(number, "invoke"),
+                _ => controls.probe(number, "msaa"),
+            };
+            println!("{inner} {done}\nafter {}", hands());
+            std::thread::sleep(Duration::from_millis(600));
+            let now = windows_of(&program.processes().unwrap()).unwrap();
+            let titles: Vec<_> = now.iter().map(|window| &window.title).collect();
+            println!("windows {titles:?}");
+            for window in &now[..now.len().saturating_sub(1)] {
+                argus_platform::desktop::close(window.id);
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        program.stop(Duration::ZERO);
     }
-    println!("{}", all(&desktop.observe(false).unwrap()));
 }

@@ -11,15 +11,16 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
     IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
     IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTextPattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
-    IUIAutomationValuePattern, ToggleState_Off, ToggleState_On, UIA_AutomationIdPropertyId,
-    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_E_ELEMENTNOTAVAILABLE,
-    UIA_E_TIMEOUT, UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_ExpandCollapsePatternId,
-    UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
-    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
-    UIA_PATTERN_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId,
-    UIA_SelectionItemPatternId, UIA_TextPatternId, UIA_TogglePatternId,
-    UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
+    IUIAutomationSelectionPattern, IUIAutomationTextPattern, IUIAutomationTogglePattern,
+    IUIAutomationTreeWalker, IUIAutomationValuePattern, ToggleState_Off, ToggleState_On,
+    UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId, UIA_InvokePatternId,
+    UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ProcessIdPropertyId,
+    UIA_SelectionItemIsSelectedPropertyId, UIA_SelectionItemPatternId, UIA_SelectionPatternId,
+    UIA_TextPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId,
+    UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
 };
 use windows::core::{BOOL, BSTR, Interface};
 use windows_sys::Win32::Foundation::RECT;
@@ -197,6 +198,7 @@ fn questions(automation: &IUIAutomation2) -> Answer<IUIAutomationCacheRequest> {
         UIA_InvokePatternId,
         UIA_LegacyIAccessiblePatternId,
         UIA_SelectionItemPatternId,
+        UIA_SelectionPatternId,
         UIA_TextPatternId,
         UIA_TogglePatternId,
         UIA_ValuePatternId,
@@ -433,6 +435,7 @@ patterns! {
     IUIAutomationInvokePattern => UIA_InvokePatternId,
     IUIAutomationLegacyIAccessiblePattern => UIA_LegacyIAccessiblePatternId,
     IUIAutomationSelectionItemPattern => UIA_SelectionItemPatternId,
+    IUIAutomationSelectionPattern => UIA_SelectionPatternId,
     IUIAutomationTextPattern => UIA_TextPatternId,
     IUIAutomationTogglePattern => UIA_TogglePatternId,
     IUIAutomationValuePattern => UIA_ValuePatternId,
@@ -533,8 +536,11 @@ fn holds(element: &IUIAutomationElement) -> Option<String> {
     let held = if let Some(value) = pattern::<IUIAutomationValuePattern>(element) {
         ask!(value.CurrentValue())
     } else {
-        // Only what can be edited, as every label has a text too.
         let kind = ask!(element.CachedControlType()).map_or("", |kind| kind_of(kind.0));
+        if kind == "ComboBox" {
+            return chosen(element);
+        }
+        // Only what can be edited, as every label has a text too.
         if !matches!(kind, "Edit" | "Document") {
             return None;
         }
@@ -550,7 +556,40 @@ fn holds(element: &IUIAutomationElement) -> Option<String> {
     )
 }
 
+/// What is chosen in a list that says nothing else about it.
+fn chosen(element: &IUIAutomationElement) -> Option<String> {
+    let choice = pattern::<IUIAutomationSelectionPattern>(element)?;
+    let all = ask!(choice.GetCurrentSelection()).ok()?;
+    let count = ask!(all.Length()).ok()?;
+    let names = (0..count.min(20)).map(|place| {
+        let one = ask!(all.GetElement(place))?;
+        ask!(one.CurrentName())
+    });
+    let names: Vec<String> = names.map(text).collect();
+    Some(names.join(", "))
+}
+
 impl Controls {
+    /// Trial only: click in this way.
+    pub fn probe(&self, number: usize, way: &'static str) -> String {
+        let began = Instant::now();
+        let done = self.act(
+            number,
+            || false,
+            move |element, _| {
+                let done = match way {
+                    "expand" => pattern::<IUIAutomationExpandCollapsePattern>(element)
+                        .map(|pattern| ask!(pattern.Expand())),
+                    "invoke" => pattern::<IUIAutomationInvokePattern>(element)
+                        .map(|pattern| ask!(pattern.Invoke())),
+                    _ => press_directly(element),
+                };
+                Ok(done)
+            },
+        );
+        format!("{way}: {done:?} after {:?}", began.elapsed())
+    }
+
     /// Click on a control. `is_enough` can say that nobody has to wait for the end of it, because
     /// it has opened a dialog, for example. Then the answer is [`Problem::Waits`].
     ///
