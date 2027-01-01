@@ -3,14 +3,14 @@
 //! Those files are YAML 1.1, read by PyYAML's safe loader. The maintained Rust readers
 //! follow YAML 1.2, where `off` is text and `012` is twelve, so a project could change its
 //! meaning without notice (specification C-01). This is a translation of that loader
-//! (PyYAML 6.0.3, Copyright (c) 2017-2021 Ingy döt Net and 2006-2016 Kirill Simonov, MIT
+//! (PyYAML 6.0.5, Copyright (c) 2017-2021 Ingy döt Net and 2006-2016 Kirill Simonov, MIT
 //! license, see `LICENSE-PyYAML`). Its messages are kept as well, because users see them.
 //!
 //! What differs, on purpose:
 //!
 //! - a value that contains itself is refused instead of becoming an endless one;
-//! - values may be nested 200 levels deep, not about 490, and merge keys may not multiply
-//!   without limit;
+//! - values may be nested 200 levels deep, not about 490, and merge keys may follow each
+//!   other 200 times and copy a million keys;
 //! - half of a surrogate pair (`"\ud800"`) is refused: no file or program could take it;
 //! - where PyYAML fails with an internal error (`!!bool maybe`), the message says what is
 //!   wrong with the value.

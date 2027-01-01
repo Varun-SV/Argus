@@ -3,10 +3,10 @@
 //! Only plain data comes out of this. A tag that names anything else is refused, so a
 //! project file cannot make Argus create objects or run code.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::compose::{Content, Document, Node, NodeId};
+use super::compose::{Content, Document, MAX_DEPTH, Node, NodeId};
 use super::error::{Mark, Problem, YamlErrorKind};
 use super::resolve::{Tag, Time, Timestamp, Zone};
 use super::value::{Date, DateTime, Mapping, Offset, Value};
@@ -14,12 +14,22 @@ use crate::python::{Integer, float_from_str, repr_str};
 
 type Build<T> = Result<T, Box<Problem>>;
 
-/// Most keys that `<<` may bring into the mappings of one document. Nested merges double
-/// with every level, and PyYAML would go on until the memory is used up.
-const MAX_MERGED_KEYS: usize = 100_000;
+/// Most keys that the `<<` of one document may copy. A chain of merges copies every key
+/// again at every step.
+const MAX_MERGED_KEYS: usize = 1_000_000;
+
+/// Most places of a whole number in base 60.
+const MAX_BASE_60_PLACES: usize = 1000;
 
 /// Index of a value that is being built.
 type ValueId = usize;
+
+/// Entries that `<<` brings in, each key of the file once.
+#[derive(Debug, Default)]
+struct Merge {
+    entries: Vec<(NodeId, NodeId)>,
+    keys: HashSet<NodeId>,
+}
 
 /// A value whose parts are still references to other values.
 #[derive(Debug)]
@@ -42,6 +52,7 @@ fn wrong_value(problem: impl Into<String>, mark: Mark) -> Box<Problem> {
 pub(crate) fn construct(document: Document) -> Build<Value> {
     let root = document.root;
     let mut builder = Builder {
+        flattened: vec![false; document.nodes.len()],
         nodes: document.nodes,
         drafts: Vec::new(),
         built: HashMap::new(),
@@ -62,6 +73,8 @@ pub(crate) fn construct(document: Document) -> Build<Value> {
 #[derive(Debug)]
 struct Builder {
     nodes: Vec<Node>,
+    /// Mappings whose `<<` entries are resolved.
+    flattened: Vec<bool>,
     drafts: Vec<Draft>,
     built: HashMap<NodeId, ValueId>,
     /// Collections that exist but have no content yet.
@@ -110,7 +123,19 @@ impl Builder {
                 "no" | "false" | "off" => Value::Bool(false),
                 _ => return Err(wrong(format!("{} is not true or false", repr_str(text)))),
             },
-            Tag::Int => Value::Int(int(text).map_err(wrong)?),
+            Tag::Int => {
+                // Every place multiplies the whole number so far.
+                let octal = text.trim_start_matches(['-', '+', '_']).starts_with('0');
+                if !octal && text.matches(':').count() >= MAX_BASE_60_PLACES {
+                    return Err(Problem::new(
+                        YamlErrorKind::Constructor,
+                        format!("exceeded maximum ({MAX_BASE_60_PLACES}) places"),
+                        None,
+                    )
+                    .within("while constructing a sexagesimal int", *start));
+                }
+                Value::Int(int(text).map_err(wrong)?)
+            }
             Tag::Float => Value::Float(float(text).map_err(wrong)?),
             Tag::Binary => Value::Bytes(
                 binary(text)
@@ -188,7 +213,7 @@ impl Builder {
     }
 
     fn mapping(&mut self, id: NodeId) -> Build<Vec<(ValueId, ValueId)>> {
-        self.flatten(id)?;
+        self.flatten(id, 0)?;
         let Content::Mapping(entries) = &self.nodes[id].content else {
             return Err(self.expected("mapping", id));
         };
@@ -205,52 +230,56 @@ impl Builder {
     }
 
     /// Replace `<<` entries by the keys that they bring in. Keys of the mapping itself
-    /// come last and therefore win.
-    fn flatten(&mut self, id: NodeId) -> Build<()> {
-        let Content::Mapping(entries) = &mut self.nodes[id].content else {
+    /// come last and therefore win. Of two `<<` in one mapping, the second counts.
+    fn flatten(&mut self, id: NodeId, depth: usize) -> Build<()> {
+        if self.flattened[id] {
+            return Ok(());
+        }
+        let Content::Mapping(entries) = &self.nodes[id].content else {
             return Ok(());
         };
-        // While its merges are resolved, a mapping holds what PyYAML has left in it at
-        // that moment: the entries without the `<<` that is being followed.
-        let mut merge = Vec::new();
-        let mut index = 0;
-        let mut count = entries.len();
-        while index < count {
-            let Content::Mapping(entries) = &mut self.nodes[id].content else {
-                break;
-            };
-            let (key, value) = entries[index];
+        if depth > MAX_DEPTH {
+            return Err(Problem::new(
+                YamlErrorKind::Limit,
+                format!("merge keys follow each other for more than {MAX_DEPTH} levels"),
+                self.nodes[id].start,
+            ));
+        }
+        let entries = entries.clone();
+        let mut own = Vec::with_capacity(entries.len());
+        let mut sources: Vec<(String, NodeId)> = Vec::new();
+        for (key, value) in entries {
             match self.nodes[key].tag {
                 Tag::Merge => {
-                    if let Content::Mapping(entries) = &mut self.nodes[id].content {
-                        entries.remove(index);
+                    let Content::Scalar(name) = &self.nodes[key].content else {
+                        return Err(wrong_value(
+                            "a merge key must be text",
+                            self.nodes[key].start,
+                        ));
+                    };
+                    match sources.iter_mut().find(|(other, _)| other == name) {
+                        Some(source) => source.1 = value,
+                        None => sources.push((name.clone(), value)),
                     }
-                    self.merge_from(id, value, &mut merge)?;
                 }
                 Tag::Value => {
                     self.nodes[key].tag = Tag::Str;
-                    index += 1;
+                    own.push((key, value));
                 }
-                _ => index += 1,
-            }
-            if let Content::Mapping(entries) = &self.nodes[id].content {
-                count = entries.len();
+                _ => own.push((key, value)),
             }
         }
-        if !merge.is_empty() {
-            self.merged += merge.len();
-            if self.merged > MAX_MERGED_KEYS {
-                return Err(Problem::new(
-                    YamlErrorKind::Limit,
-                    format!("merge keys add up to more than {MAX_MERGED_KEYS} entries"),
-                    self.nodes[id].start,
-                ));
+        if !sources.is_empty() {
+            // A mapping that merges itself finds its own keys here, without the `<<`.
+            self.nodes[id].content = Content::Mapping(own.clone());
+            let mut merge = Merge::default();
+            for (_, source) in sources {
+                self.merge_from(id, source, depth, &mut merge)?;
             }
-            if let Content::Mapping(entries) = &mut self.nodes[id].content {
-                merge.append(entries);
-                *entries = merge;
-            }
+            merge.entries.append(&mut own);
+            self.nodes[id].content = Content::Mapping(merge.entries);
         }
+        self.flattened[id] = true;
         Ok(())
     }
 
@@ -258,7 +287,8 @@ impl Builder {
         &mut self,
         id: NodeId,
         source: NodeId,
-        merge: &mut Vec<(NodeId, NodeId)>,
+        depth: usize,
+        merge: &mut Merge,
     ) -> Build<()> {
         let refuse = |builder: &Self, wanted: &str, found: NodeId| {
             error(
@@ -270,37 +300,35 @@ impl Builder {
             )
             .within("while constructing a mapping", builder.nodes[id].start)
         };
-        match &self.nodes[source].content {
-            Content::Mapping(_) => {
-                self.flatten(source)?;
-                merge.extend_from_slice(self.entries(source));
-            }
-            Content::Sequence(items) => {
-                let items = items.clone();
-                let mut parts = Vec::with_capacity(items.len());
-                for item in items {
-                    if !matches!(self.nodes[item].content, Content::Mapping(_)) {
-                        return Err(refuse(self, "mapping", item));
-                    }
-                    self.flatten(item)?;
-                    parts.push(self.entries(item).to_vec());
-                    if parts.iter().map(Vec::len).sum::<usize>() > MAX_MERGED_KEYS {
-                        break; // refused by the caller, which counts them
-                    }
-                }
-                // The first mapping of the list wins, so it goes last.
-                merge.extend(parts.into_iter().rev().flatten());
-            }
+        let sources = match &self.nodes[source].content {
+            Content::Mapping(_) => vec![source],
+            // The first mapping of the list wins, so it goes last.
+            Content::Sequence(items) => items.iter().rev().copied().collect(),
             Content::Scalar(_) => return Err(refuse(self, "mapping or list of mappings", source)),
+        };
+        for source in sources {
+            if !matches!(self.nodes[source].content, Content::Mapping(_)) {
+                return Err(refuse(self, "mapping", source));
+            }
+            self.flatten(source, depth + 1)?;
+            let Content::Mapping(entries) = &self.nodes[source].content else {
+                continue;
+            };
+            self.merged += entries.len();
+            if self.merged > MAX_MERGED_KEYS {
+                return Err(Problem::new(
+                    YamlErrorKind::Limit,
+                    format!("merge keys add up to more than {MAX_MERGED_KEYS} entries"),
+                    self.nodes[id].start,
+                ));
+            }
+            for entry in entries {
+                if merge.keys.insert(entry.0) {
+                    merge.entries.push(*entry);
+                }
+            }
         }
         Ok(())
-    }
-
-    fn entries(&self, id: NodeId) -> &[(NodeId, NodeId)] {
-        match &self.nodes[id].content {
-            Content::Mapping(entries) => entries,
-            _ => &[],
-        }
     }
 
     /// `!!omap` and `!!pairs`: a list of mappings with one entry each.
@@ -442,21 +470,37 @@ fn int(text: &str) -> Result<Integer, String> {
     } else if number.starts_with('0') {
         Integer::from_python_str_radix(number, 8)
     } else if number.contains(':') {
-        // Hours, minutes and seconds. Only here is a number of more than 38 digits refused.
-        let mut total = 0_i128;
-        for part in number.split(':') {
-            let part = Integer::from_python_str(part).map_err(|problem| problem.to_string())?;
-            total = part
-                .as_i64()
-                .and_then(|part| total.checked_mul(60)?.checked_add(part.into()))
-                .ok_or_else(|| format!("{} is too large", repr_str(&text)))?;
-        }
-        Integer::from_python_str(&total.to_string())
+        return sexagesimal(number).map(|value| if negative { value.negated() } else { value });
     } else {
         Integer::from_python_str(number)
     }
     .map_err(|problem| problem.to_string())?;
     Ok(if negative { value.negated() } else { value })
+}
+
+/// Hours, minutes and seconds, or any other number of places in base 60.
+fn sexagesimal(text: &str) -> Result<Integer, String> {
+    let parts = text
+        .split(':')
+        .map(Integer::from_python_str)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|problem| problem.to_string())?;
+    let small = parts.iter().try_fold(0_i128, |total, part| {
+        total.checked_mul(60)?.checked_add(part.as_i64()?.into())
+    });
+    if let Some(total) = small {
+        return Integer::from_python_str(&total.to_string()).map_err(|problem| problem.to_string());
+    }
+    let mut total = Integer::default();
+    for (index, part) in parts.into_iter().enumerate() {
+        match part.as_i64().and_then(|part| u32::try_from(part).ok()) {
+            _ if index == 0 => total = part,
+            Some(part) => total.multiply_add(60, part),
+            // Only `!!int` can lead here, with a sign inside the number.
+            None => return Err(format!("{} is too large", repr_str(text))),
+        }
+    }
+    Ok(total)
 }
 
 fn float(text: &str) -> Result<f64, String> {

@@ -94,15 +94,21 @@ fn nesting_and_merging_have_limits() {
     assert!(limit(&nested(201)).contains("200 levels"));
     assert!(limit(&"- ".repeat(50_000)).contains("200 levels"));
 
-    // Every line doubles the one before.
-    let doubling: String = (1..40)
-        .map(|level| {
-            let before = level - 1;
-            format!("m{level}: &m{level} {{<<: [*m{before}, *m{before}]}}\n")
-        })
+    // Every line copies all keys of the lines before.
+    let chain = |lines: usize| -> String {
+        (1..lines)
+            .map(|line| format!("m{line}: &m{line} {{<<: *m{}, k{line}: 1}}\n", line - 1))
+            .collect()
+    };
+    let first = "m0: &m0 {k0: 1}\n";
+    assert!(from_str(&format!("{first}{}", chain(1000))).is_ok());
+    assert!(limit(&format!("{first}{}", chain(1500))).starts_with("merge keys add up"));
+    // The chain hangs deeper in the file than the mapping that needs all of it.
+    let links: String = (1..5000)
+        .map(|link| format!(", &m{link} {{<<: *m{}}}", link - 1))
         .collect();
-    let text = format!("m0: &m0 {{k: 1}}\n{doubling}");
-    assert!(limit(&text).starts_with("merge keys add up"));
+    let text = format!("deep: [[[&m0 {{k: 1}}{links}]]]\ntop: {{<<: *m4999}}\n");
+    assert!(limit(&text).starts_with("merge keys follow each other"));
 }
 
 #[test]

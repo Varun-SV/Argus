@@ -9,7 +9,7 @@ use crate::python::repr_str;
 
 /// Deepest nesting accepted. PyYAML gives up at about 490 levels, which would need more
 /// stack than the main thread has on Windows.
-const MAX_DEPTH: usize = 200;
+pub(crate) const MAX_DEPTH: usize = 200;
 
 /// Index of a node in [`Document::nodes`]. An alias is the index of its anchor's node.
 pub(crate) type NodeId = usize;
