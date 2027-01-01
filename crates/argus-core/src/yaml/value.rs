@@ -423,7 +423,13 @@ impl Mapping {
     /// The value of a text key.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&Value> {
-        let place = self.places.get(&Key::Str(key.into()))?;
+        self.get_value(&Value::from(key))
+    }
+
+    /// The value of a key of any type.
+    #[must_use]
+    pub fn get_value(&self, key: &Value) -> Option<&Value> {
+        let place = self.places.get(&Key::of(key)?)?;
         Some(&self.entries[*place].1)
     }
 

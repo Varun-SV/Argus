@@ -1,28 +1,43 @@
 //! `argus-next`: the preview build of the Argus command line (spec §12).
 //!
-//! Phase P0 provides only `--help` and `--version`. Commands are added in later phases with
-//! exactly the names, options and exit codes listed in the parity inventory (spec §5 C-07);
-//! none are invented here.
+//! Commands arrive one by one, with exactly the names, options and exit codes listed in the
+//! parity inventory (spec §5 C-07). None are invented here.
 
 #![forbid(unsafe_code)]
 
-use clap::Parser;
+mod init;
+mod output;
+
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
 
 /// Argus preview (Rust re-architecture). Not yet a replacement for the `argus` command.
 #[derive(Debug, Parser)]
 #[command(
     name = argus_core::PREVIEW_BINARY_NAME,
     version = argus_core::PREVIEW_VERSION,
-    about = "Argus preview build (Rust re-architecture, phase P0)",
-    long_about = "Argus preview build (Rust re-architecture, phase P0).\n\n\
-                  This binary exposes no commands yet. Keep using the `argus` command from the \
-                  argus-app-testing package; see docs/rearchitecture/specification.md."
+    about = "Argus preview build (Rust re-architecture, phase P1)",
+    long_about = "Argus preview build (Rust re-architecture, phase P1).\n\n\
+                  It has only the commands below. Keep using the `argus` command from the \
+                  argus-app-testing package; see docs/rearchitecture/specification.md.",
+    arg_required_else_help = true
 )]
-struct Cli {}
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
 
-fn main() {
-    let _cli = Cli::parse();
-    println!("{}", argus_core::preview_banner());
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Create .argus/ with a starter config and example test.
+    Init,
+}
+
+fn main() -> ExitCode {
+    match Cli::parse().command {
+        Command::Init => init::run(),
+    }
 }
 
 #[cfg(test)]
@@ -36,13 +51,8 @@ mod tests {
     }
 
     #[test]
-    fn no_subcommands_are_defined() {
-        assert_eq!(Cli::command().get_subcommands().count(), 0);
-    }
-
-    #[test]
-    fn unknown_argument_is_rejected() {
+    fn a_command_that_is_not_there_yet_is_refused() {
         let err = Cli::try_parse_from(["argus-next", "run"]).unwrap_err();
-        assert_eq!(err.kind(), clap::error::ErrorKind::UnknownArgument);
+        assert_eq!(err.kind(), clap::error::ErrorKind::InvalidSubcommand);
     }
 }

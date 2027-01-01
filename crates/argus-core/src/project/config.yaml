@@ -1,0 +1,82 @@
+# Argus configuration
+# Active provider: ollama | anthropic | openai | azure | gemini | litellm
+provider: ollama
+
+providers:
+  ollama:
+    model: gemma3:4b
+    base_url: http://localhost:11434
+  anthropic:
+    model: claude-sonnet-4-6
+    api_key_env: ANTHROPIC_API_KEY
+  openai:
+    model: gpt-4o
+    api_key_env: OPENAI_API_KEY
+  # azure:
+  #   model: my-gpt4o-deployment
+  #   base_url: https://YOUR-RESOURCE.openai.azure.com/openai/v1
+  #   api_key_env: AZURE_OPENAI_API_KEY
+  # gemini:
+  #   model: gemini-2.0-flash
+  #   api_key_env: GEMINI_API_KEY
+  # litellm:
+  #   model: anything
+  #   base_url: http://localhost:4000/v1
+  #   api_key_env: LITELLM_API_KEY
+
+budgets:
+  time_minutes: 10
+  max_tokens: null
+
+# A plain-language step is proven only when an assert directly after it holds.
+verdicts:
+  policy: strict                # strict: a run with an unproven step does not pass
+                                # report: it can pass, and the unproven steps are counted
+
+# Execution location. "local" preserves normal host execution.
+execution:
+  environment: local            # local | capsule
+  # capsule:
+  #   provider: hyperv          # hyperv | libvirt | auto
+  #   guest_os: auto            # auto | windows | linux
+  #   image: C:\Argus\images\windows-11-clean.vhdx
+  #   switch_name: Default Switch   # Hyper-V Internal switch
+  #   vm_root: C:\Argus\capsules
+  #   memory_mb: 4096
+  #   cpu_count: 2
+  #   guest_port: 8765
+  #   guest_token_ref: secret://argus/capsule/bootstrap # optional per-user store reference
+  #   guest_input_mode: physical
+  #   guest_address: null
+  #   boot_timeout_seconds: 120
+  #   agent_timeout_seconds: 60
+  #   retain_on_failure: false
+  #
+  #   # Linux libvirt/QEMU (provider: libvirt or provider: auto on Linux)
+  #   # image: /var/lib/libvirt/images/argus-linux-golden.qcow2
+  #   # vm_root: /var/lib/libvirt/images/argus-capsules
+  #   libvirt_uri: qemu:///system
+  #   libvirt_network_cidr: ""   # optional site-specific private /24, e.g. 10.250.77.0/24
+  #   libvirt_arch: ""           # auto host arch; x86_64 or aarch64 when pinned
+  #   libvirt_machine: ""        # optional libvirt/QEMU machine type
+  #   libvirt_qemu_group: ""     # trusted system QEMU group for provisioned media
+  #
+  #   # PR6 secure control plane / network isolation
+  #   guest_transport: https
+  #   guest_ca_cert: C:\Argus\certs\argus-guest-ca.pem
+  #   allow_insecure_http: false   # explicit legacy-only escape hatch
+  #   rotate_session_token: true   # bootstrap token -> random per-session bearer
+  #   network_mode: host_only      # host_only | allowlist (allowlist currently Hyper-V only)
+  #   egress_allowlist: []         # CIDRs, e.g. ["10.20.30.0/24"]
+  #   allow_dhcp: true
+  #   disable_guest_file_copy: true
+  #   allow_external_switch: false # External/bridged networking remains unsupported
+
+# Knowledge engine — persistent graph + vector learning store.
+# Requires: pip install argus-app-testing[knowledge]
+# knowledge:
+#   enabled: true
+#   type: local
+#   vector_backend: chroma
+#   vector_url: null
+#   embedding_model: all-MiniLM-L6-v2

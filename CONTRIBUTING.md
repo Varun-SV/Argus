@@ -50,7 +50,7 @@ Use `release:none` for changes that should land on `main` without publishing a n
 
 Do not report sensitive vulnerabilities in ordinary public issues. Follow [SECURITY.md](SECURITY.md).
 
-## Rust workspace (preview, phase P0)
+## Rust workspace (preview, phase P1)
 
 The Rust re-architecture is built in `crates/` next to the Python package, which stays the
 shipped product until the switch. The design is in
@@ -67,6 +67,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --release -p argus-cli && ./target/release/argus-next --version
+cargo run -p argus-conformance -- run --impl rust
 # Dependency policy (install once: cargo install --locked cargo-deny cargo-audit)
 cargo deny check
 cargo audit

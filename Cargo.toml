@@ -31,6 +31,9 @@ publish = false
 # Dependencies are pinned exactly (`=x.y.z`) so that builds are reproducible from the tag
 # (spec §14) and upgrades are deliberate, reviewed changes. Cargo.lock is committed.
 [workspace.dependencies]
+# Colors for the command line, and none where the output is no terminal. clap brings both.
+anstream = "=1.0.0"
+anstyle = "=1.0.14"
 anyhow = "=1.0.104"
 clap = { version = "=4.6.7", features = ["derive"] }
 # Only UTC timestamps; no timezone database or local-time discovery.
