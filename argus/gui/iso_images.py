@@ -120,6 +120,11 @@ def prepare_build(values: dict, *, on_stage, sleeper):
     provider = (HyperVProvisioner(switch_name=network, **kwargs) if windows else
                 LibvirtProvisioner(network_name=network, qemu_group=qemu_group, **kwargs))
     evidence_root = cache / "evidence"
+    try:
+        # A new image library has none yet, and the evidence store expects its folder.
+        evidence_root.mkdir(exist_ok=True)
+    except OSError as exc:
+        raise ProvisioningError("Argus cannot write to the image library folder.") from exc
     plan = build_provisioning_plan(definition, provider.capabilities(), output_format=format_name,
                                    cache_root=cache, evidence_root=evidence_root)
     binding = {"provider": provider_name, "image_cache_root": str(cache), "vm_root": vm_root,
