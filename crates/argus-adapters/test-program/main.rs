@@ -35,18 +35,22 @@ fn main() {
         ["hang", file] => {
             print!("began");
             io::stdout().flush().unwrap();
-            start(file);
+            start("beat", file);
             sleep(Duration::from_secs(600));
         }
         ["leave", file] => {
-            start(file);
+            start("beat", file);
             println!("left");
         }
-        // Writes into the file as long as it runs, and prints nothing.
-        ["beat", file] => loop {
+        ["leave-a-loud-one", file] => start("shout", file),
+        // Writes into the file as long as it runs. Only the second one prints something.
+        [what @ ("beat" | "shout"), file] => loop {
             let mut options = fs::OpenOptions::new();
             let mut file = options.append(true).create(true).open(file).unwrap();
             file.write_all(b".").unwrap();
+            if *what == "shout" {
+                println!("still there");
+            }
             sleep(Duration::from_millis(20));
         },
         other => panic!("{other:?}"),
@@ -54,9 +58,9 @@ fn main() {
 }
 
 /// Start another program that goes on. Its output is that of this one.
-fn start(file: &str) {
+fn start(what: &str, file: &str) {
     let mut command = Command::new(env::current_exe().unwrap());
-    command.args(["beat", file]).stdin(Stdio::null());
+    command.args([what, file]).stdin(Stdio::null());
     drop(command.spawn().unwrap());
 }
 
@@ -84,7 +88,7 @@ fn talk() {
                 eprintln!("worked");
             }
             ("sleep", _) => sleep(Duration::from_secs(600)),
-            ("start", file) => start(file),
+            ("start", file) => start("beat", file),
             _ => {
                 let answer = [b"you said \"", line, b"\"\n"].concat();
                 io::stdout().write_all(&answer).unwrap();

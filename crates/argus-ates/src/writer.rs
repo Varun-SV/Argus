@@ -30,6 +30,9 @@ pub struct EvidenceWriter {
     length: u64,
     /// A line may have been written in part. Nothing can come after it.
     broken: bool,
+    /// The run has its result, or an earlier program has begun to seal it. More events would
+    /// not belong to that.
+    is_over: bool,
     /// Kept open, because that holds the locks.
     _locks: Vec<File>,
 }
@@ -53,9 +56,13 @@ impl EvidenceWriter {
             events: Vec::new(),
             length: 0,
             broken: false,
+            is_over: false,
             _locks: locks,
         };
         writer.read_back()?;
+        // Whoever looks at the manifest later says what is wrong with it.
+        let manifest = fs::symlink_metadata(writer.folder.join(sealed::MANIFEST));
+        writer.is_over = manifest.is_ok() || writer.events.last().is_some_and(is_completed);
         // What an earlier program left may not be on the drive yet, nor the names of files.
         writer
             .file
@@ -106,12 +113,17 @@ impl EvidenceWriter {
     ///
     /// # Errors
     /// It can't be written. Nothing more can be written then. Whether the line is in the file
-    /// shows when the run is opened again.
+    /// shows when the run is opened again. A run that has its result takes no more events; it
+    /// can only be [finished](Self::finish).
     pub fn append(
         &mut self,
         kind: EventKind,
         payload: Map<String, Value>,
     ) -> Result<&Event, EvidenceError> {
+        if self.is_over {
+            let error = io::Error::other("the run has its result already");
+            return Err(EvidenceError::unwritable(EVIDENCE, error));
+        }
         self.add(Event {
             run: self.run.clone(),
             id: EventId::random()?,
@@ -492,7 +504,12 @@ mod tests {
             for name in missing {
                 fs::remove_file(folder.join(name)).unwrap();
             }
-            let again = open(project.path()).finish().unwrap();
+            let mut writer = open(project.path());
+            let note = json!({ "reason": "a" }).as_object().unwrap().clone();
+            let refused = writer.append(EventKind::SequenceTombstone, note);
+            let refused = refused.unwrap_err().to_string();
+            assert!(refused.contains("has its result already"), "{refused}");
+            let again = writer.finish().unwrap();
             assert_eq!(again.outcome, first.outcome);
             assert_eq!(fs::read(folder.join(EVIDENCE)).unwrap(), evidence);
         }
