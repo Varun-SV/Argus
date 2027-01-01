@@ -265,6 +265,12 @@ fn a_cut_text_has_no_edge() {
             "error",
         ),
         ("cli", output(), r"stdout_matches: 'apple\b'", "pass"),
+        (
+            "cli",
+            output(),
+            r"stdout_matches: '(?u:\b)apple|(?-u:\B)apple'",
+            "error",
+        ),
         ("cli", output(), "stdout_matches: 'cake'", "fail"),
         ("cli", output(), "stderr_matches: '^$'", "pass"),
         ("browser", shown(), "text_matches: 'brea$'", "error"),
