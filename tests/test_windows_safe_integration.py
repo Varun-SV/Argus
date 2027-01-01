@@ -112,7 +112,8 @@ def test_windows_file_dialog_stops_before_any_observation(tmp_path):
     target = SafeWindowsGUIAdapter()
     try:
         target.launch(subprocess.list2cmdline([sys.executable, str(fixture)]))
-        deadline = time.monotonic() + 8
+        # The first dialog of a fresh machine can take a while to appear, above all on ARM64.
+        deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             try:
                 target._check_file_dialog()

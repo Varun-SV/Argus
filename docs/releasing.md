@@ -32,6 +32,10 @@ The desktop application uses the existing `argus gui` implementation. A frozen C
 
 `Package preview` invokes the same reusable artifact builder used for real releases. Preview artifact names use a non-release numeric version solely so installer compilers such as MSI can validate the PR. Preview jobs never publish a GitHub Release or PyPI version.
 
+The Windows x64 build also opens the packaged desktop app, runs its sample test, closes it and opens it again through a junction (`packaging/check_desktop_app.py`). On Windows ARM64 this check is left out, because the desktop app does not start there.
+
+To make a build of `main` for someone to try by hand, start `Package preview` under **Actions** with **Run workflow**. Its packages can be downloaded for 60 days, or for the longest time that the repository's settings allow. Those of a pull request stay for 14 days.
+
 GitHub CodeQL default setup, dependency review, and Dependabot provide additional automated maintenance/security coverage.
 
 ## Automatic release on merge
