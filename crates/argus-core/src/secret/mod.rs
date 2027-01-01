@@ -14,13 +14,8 @@ pub use store::{SecretError, SecretRef, SecretStore, default_dir};
 /// a copied settings file can't use them.
 #[must_use]
 pub fn desktop_scope(project_dir: &Path) -> String {
-    let identity = paths::compared(project_dir);
-    let digest = ring::digest::digest(&ring::digest::SHA256, identity.as_bytes());
-    let digest: String = digest.as_ref()[..12]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    format!("secret://argus/desktop/{digest}/")
+    let key = paths::short_digest(&paths::compared(project_dir));
+    format!("secret://argus/desktop/{key}/")
 }
 
 /// A secret value. It never appears in debug output and has to be asked for by name.

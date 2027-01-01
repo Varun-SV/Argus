@@ -170,6 +170,14 @@ pub(crate) fn compared(path: &Path) -> String {
     }
 }
 
+/// Argus names what belongs to a project, but is kept outside of it, by the start of the
+/// SHA-256 of the project's path.
+pub(crate) fn short_digest(path: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, path.as_bytes());
+    let start = digest.as_ref().iter().take(12);
+    start.map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// Windows answers with `\\?\C:\...`, which other programs and Python do not use.
 fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     if !cfg!(windows) {
