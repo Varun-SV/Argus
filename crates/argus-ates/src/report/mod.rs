@@ -21,8 +21,10 @@ use serde_json::{Value, json};
 use crate::ledger;
 use crate::sealed::{LARGEST_DOCUMENT, MANIFEST, Sealed, read_file, sha256, verify};
 use crate::writer::{create_private_folder, lock, lock_folder, sync_folder};
-use crate::{EvidenceError, json as form};
+use crate::{EventKind, EvidenceError, json as form};
 use model::Model;
+pub(crate) use verdicts::RULES;
+use verdicts::Verdicts;
 
 const FOLDER: &str = "reports";
 const REPORT: &str = "a report";
@@ -153,8 +155,26 @@ fn files(
     Ok(files)
 }
 
+/// How many plain-language steps of a run a check confirmed (`proven`), and how many ended in
+/// each other way.
+#[must_use]
+pub fn step_counts(sealed: &Sealed) -> Vec<(&'static str, usize)> {
+    let start = sealed.events.iter();
+    let start = start.filter(|event| event.kind == EventKind::RunStarted);
+    let start = start.map(|event| &event.payload).next();
+    let part = |name: &str| start.and_then(|payload| payload.get(name));
+    let run = part("run").and_then(Value::as_object);
+    let steps = part("steps").and_then(Value::as_array);
+    let verdicts = Verdicts::new(
+        &run.cloned().unwrap_or_default(),
+        steps.map_or(&[], Vec::as_slice),
+        &sealed.events,
+    );
+    verdicts.counts().collect()
+}
+
 /// Write a file that nobody sees half written.
-fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     paths::refuse_link(path)?;
     if fs::read(path).is_ok_and(|found| found == bytes) {
         return Ok(());

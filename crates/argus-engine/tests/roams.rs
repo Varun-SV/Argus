@@ -34,6 +34,7 @@ fn explore(case: &Case, project: &Path, stop: &Stop) -> (Exploration, Value) {
         limit: &TimeLimit(case.limit_s, clock.clone()),
         clock: &clock,
         explored: explored(project, &case.target),
+        signer: None,
         follower: Some(&mut heard),
         on_event: &mut |line| told.push(line.to_owned()),
     }

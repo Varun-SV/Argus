@@ -12,6 +12,8 @@ use serde_json::{Map, Value, json};
 
 use crate::{Event, EventKind};
 
+/// The name of these rules.
+pub(crate) const RULES: &str = "argus-step-verdicts-v1";
 const PROVEN: &str = "proven";
 const UNPROVEN: &str = "unproven";
 const FAILED: &str = "failed";
@@ -101,7 +103,7 @@ impl Verdicts {
             .collect();
         Self {
             document: json!({
-                "rules": "argus-step-verdicts-v1",
+                "rules": RULES,
                 "counts": named,
                 "steps": entries,
                 "note": note,

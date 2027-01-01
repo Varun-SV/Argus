@@ -38,6 +38,7 @@ fn outcome(case: &Case) -> Value {
         stop: &Stop::default(),
         limit: &TimeLimit(case.limit_s, clock.clone()),
         clock: &clock,
+        signer: None,
         follower: Some(&mut heard),
         on_step: &mut |step| told.push(format!("{}: {}", step.index, step.status.name())),
         on_warning: &mut |text| warned.push(text.to_owned()),

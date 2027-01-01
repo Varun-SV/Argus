@@ -8,6 +8,7 @@
 mod fleet;
 mod follow;
 mod init;
+mod keys;
 mod output;
 mod providers;
 mod report;
@@ -16,6 +17,7 @@ mod run;
 mod secrets;
 mod table;
 mod tokens;
+mod verify;
 
 use std::process::ExitCode;
 
@@ -50,6 +52,13 @@ enum Command {
     /// Manage per-user Argus secrets without putting values in command arguments.
     #[command(subcommand)]
     Secrets(secrets::Command),
+    /// Manage the key that signs your results, so that others can tell that they are yours.
+    #[command(subcommand)]
+    Keys(keys::Command),
+    /// Check a result that you or somebody else has: whether anything was changed, who signed
+    /// it, and how sure it is. It works without a network and without the project. The exit code
+    /// is 0 if nothing was changed and the key is trusted, also for a test that failed.
+    Verify(verify::Options),
     /// Watch the tests on several PCs from one of them. Nobody can start, stop or change a
     /// test on another PC.
     #[command(subcommand)]
@@ -73,6 +82,8 @@ fn main() -> ExitCode {
         Command::Run(options) => run::run(&options),
         Command::Roam(options) => roam::run(&options),
         Command::Secrets(command) => secrets::run(command),
+        Command::Keys(command) => keys::run(command),
+        Command::Verify(options) => verify::run(&options),
         Command::Fleet(command) => fleet::run(command),
         Command::Providers => providers::run(),
         Command::Tokens => tokens::run(),

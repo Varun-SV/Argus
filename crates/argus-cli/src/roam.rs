@@ -9,8 +9,11 @@ use argus_core::tokens::{Budget, Tracker};
 use argus_engine::{BudgetLimit, Exploration, LiveModel, RealClock, Roam, explored};
 
 use crate::follow::Followed;
+use crate::keys::signing_key;
 use crate::output::{FAILED, PATH, QUIET, STRONG, WARNING, failed, project_config, styled};
-use crate::run::{adapter, print_report, runs_here, shown, stop_on_interrupt, this_computer, warn};
+use crate::run::{
+    adapter, print_report, print_signed, runs_here, shown, stop_on_interrupt, this_computer, warn,
+};
 
 /// What `argus roam` can be told.
 #[derive(Debug, clap::Args)]
@@ -65,8 +68,9 @@ pub(crate) fn run(options: &Options) -> ExitCode {
             Some(_) => why,
         })
     });
-    let mut adapter = match ready {
-        Ok(adapter) => adapter,
+    let ready = ready.and_then(|adapter| Ok((adapter, signing_key()?)));
+    let (mut adapter, signer) = match ready {
+        Ok(ready) => ready,
         Err(why) => return failed(why),
     };
     let tracker = Arc::new(Tracker::default());
@@ -115,6 +119,7 @@ pub(crate) fn run(options: &Options) -> ExitCode {
         } else {
             Vec::new()
         },
+        signer: signer.as_ref(),
         follower: Some(&mut Followed::new()),
         on_event: &mut |line| anstream::println!("  {}", styled(QUIET, shown(line))),
     }
@@ -135,6 +140,9 @@ pub(crate) fn run(options: &Options) -> ExitCode {
     match saved {
         Ok(folder) => print_report(&folder.join("report.md")),
         Err(error) => warn(&format!("the result was not saved: {error}")),
+    }
+    if let (Some(_), Some(reports)) = (&signer, &found.reports) {
+        print_signed(reports);
     }
     ExitCode::from(found.exit_code())
 }

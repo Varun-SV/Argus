@@ -119,6 +119,20 @@ pub fn default_dir(env: Environment<'_>) -> Result<PathBuf, SecretError> {
     Ok(data.join("argus").join("secrets"))
 }
 
+/// Where the keys of this user are that no project may use. A project can name every secret of
+/// the store in its settings.
+///
+/// # Errors
+/// As above.
+pub fn keys_dir(env: Environment<'_>) -> Result<PathBuf, SecretError> {
+    let name = if cfg!(any(windows, target_os = "macos")) {
+        "Keys"
+    } else {
+        "keys"
+    };
+    Ok(default_dir(env)?.with_file_name(name))
+}
+
 /// A secret store in a folder. The folder appears when the first secret is saved.
 pub struct SecretStore<'a> {
     root: PathBuf,
