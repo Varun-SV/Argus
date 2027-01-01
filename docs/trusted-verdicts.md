@@ -14,7 +14,7 @@ Up to version 0.1.8, a plain-language step passed when the model that carried it
 |---|---|
 | Program prints `hello`. One step: "Check that the program reports the invoice total as 500 dollars". The model answers `done`, `success: true` at once. | Step passed, zero actions, zero assertions, exit 0. Evidence status `passed`, trust state `bound_verified`. |
 
-The evidence is intact, and it faithfully records a verdict that nobody checked. PR #44 now reports such a step as unproven; the ATES reports do not show that yet (VER-08). The defect contradicts [ATES](ates.md#interpretation), which keeps a model's interpretation apart from an assertion, and it meets the definition of a critical defect in [R-7](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions): it can produce a false pass.
+The evidence is intact, and it faithfully records a verdict that nobody checked. PR #44 reports such a step as unproven, and since version 2 the ATES reports show it too (VER-08). The defect contradicts [ATES](ates.md#interpretation), which keeps a model's interpretation apart from an assertion, and it meets the definition of a critical defect in [R-7](rearchitecture/specification.md#18-amendment-b--reconciliation-decisions): it can produce a false pass.
 
 ## 2. Terms
 
@@ -70,7 +70,7 @@ An unknown policy or an unknown key under `verdicts` is an error, never read as 
 
 In PR #44 that next version is `0.2.0`: every 0.1.x release warns, and 0.2.0 is strict. The [re-architecture specification](rearchitecture/specification.md#16-operator-decisions-on-the-open-questions-2026-10-07) reserves the same number for the first Rust release. Unless a Python 0.2.0 is published before the switch, existing projects therefore become strict together with it. **Open point for the operator:** C-01 promises that existing files keep their meaning in the Rust version, so this change needs to be named there as an exception.
 
-VER-08. The four ATES run outcomes stay as they are. The step classification is worked out from existing evidence when a report is made. The policy in force, the time waited and the source of each condition are new evidence fields. They follow the additive-field rule R-1 and are defined in the [ATES additive-fields amendment](rearchitecture/ates-additive-fields.md), which has to be accepted before any code writes them. Until the reports show the counts, VER-02 is met only outside the evidence: with *PR #44* and the policy `report`, `junit.xml` still shows a plain pass.
+VER-08. The four ATES run outcomes stay as they are. The step classification is worked out from existing evidence when a report is made. The policy in force, the time waited and the source of each condition are new evidence fields. They follow the additive-field rule R-1 and are defined in the [ATES additive-fields amendment](rearchitecture/ates-additive-fields.md), which has to be accepted before any code writes them. The classification itself needs no new field: since 2027-01-01 the reports on `main` have version 2 and show it ([Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)). Under the policy `report` the test case in `junit.xml` still passes, and says how many steps no check confirmed.
 
 VER-09. Generated drafts and regressions follow DRF-01 and DRF-02. A draft with an unproven step stays a draft. *PR #44* asks the model for a check after every sentence, but does not enforce this rule yet.
 
@@ -178,8 +178,8 @@ For the first delivery step, the cases that the Rust version has to reproduce ar
 
 ## 10. Delivery order
 
-1. VER-01, 03, 07 with CHK-01, 03 and 04, and most of VER-02 (*PR #44*, on `main`). Still missing from VER-02: `argus serve` shows only the number of unproven steps, the desktop app only proven and unproven, and the ATES reports none.
-2. The counts in the ATES reports (Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md)), then VER-10. With these, ARG-14 is closed. The report counts complete the same critical fix once Part 1 is accepted; VER-10 comes with the Rust engine.
+1. VER-01, 03, 07 with CHK-01, 03 and 04, and most of VER-02 (*PR #44*, on `main`). Still missing from VER-02: `argus serve` shows only the number of unproven steps, and the desktop app only proven and unproven.
+2. The counts in the ATES reports (Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md)): done on `main`, which completes the critical fix for ARG-14. Then VER-10, which comes with the Rust engine.
 3. CHK-02, and proposed conditions (VER-04).
 4. SIG.
 5. UNT. UNT-02 and UNT-04 come first, before the points above, if the operator accepts R-10.
