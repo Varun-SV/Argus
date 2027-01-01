@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod fleet;
 mod init;
 mod output;
 mod providers;
@@ -56,6 +57,10 @@ enum Command {
     /// Manage per-user Argus secrets without putting values in command arguments.
     #[command(subcommand)]
     Secrets(secrets::Command),
+    /// Watch the tests on several PCs from one of them. Nobody can start, stop or change a
+    /// test on another PC.
+    #[command(subcommand)]
+    Fleet(fleet::Command),
     /// Show the configured provider, and check the connection, the model and whether it sees
     /// pictures.
     Providers,
@@ -80,6 +85,7 @@ fn main() -> ExitCode {
             dry_run,
         } => run::run(test.as_deref(), dry_run),
         Command::Secrets(command) => secrets::run(command),
+        Command::Fleet(command) => fleet::run(command),
         Command::Providers => providers::run(),
         Command::Tokens => tokens::run(),
         Command::Report { limit } => report::run(limit),
