@@ -62,7 +62,7 @@ impl<'a> Fields<'a> {
     }
 
     pub(crate) fn object(&self, name: &str) -> Checked<&'a Map<String, Value>> {
-        let object = self.get(name).and_then(Value::as_object);
+        let object = self.get(name).and_then(json::object);
         object.ok_or_else(|| self.wrong(name))
     }
 
@@ -134,7 +134,7 @@ impl<'a> Fields<'a> {
     fn evidences(&self, name: &str) -> Checked<Vec<(&'a str, Evidence<'a>)>> {
         let values = self.object(name)?.iter();
         let values = values.map(|(name, value)| {
-            let value = value.as_object().and_then(Evidence::read);
+            let value = json::object(value).and_then(Evidence::read);
             Some((name.as_str(), value?))
         });
         values
@@ -475,7 +475,7 @@ pub(crate) struct Step<'a> {
 
 impl<'a> Step<'a> {
     pub(crate) fn read(value: &'a Value) -> Checked<Self> {
-        let record = value.as_object();
+        let record = json::object(value);
         let record = record.ok_or_else(|| EvidenceError::not_genuine("a step is no object"))?;
         let fields = Fields::of(record, "step", &["step_id", "instruction", "kind"])?;
         Ok(Self {

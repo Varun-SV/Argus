@@ -139,7 +139,7 @@ def audits() -> list[list]:
     second = {**other, "audit_id": "AUDIT-" + "4" * 32, "previous_record_digest": audit._audit_digest(first)}
     records: list[list] = [[first], [other], [first, second], [], [first, {**second, "audit_id": first["audit_id"]}],
                            [first, {**second, "dedupe_key": first["dedupe_key"]}],
-                           [first, {**second, "previous_record_digest": None}], [second], [1], [[]]]
+                           [first, {**second, "previous_record_digest": None}], [second], [1], [2**70], [[]]]
     records += [[{key: value for key, value in first.items() if key != name}] for name in first]
     records += [[{**first, **change}] for change in (
         {"more": 1}, {"ledger_version": "v2"}, {"audit_id": "AUDIT-3"}, {"audit_id": None},
@@ -161,7 +161,8 @@ def audits() -> list[list]:
         {}, {"a": [1, 1.5, True, None, {"b": {}}]}, {"a": "text"}, {"a": ["text"]}, {"a": {"b": "text"}},
         {"A": 1}, {"a": {"B": 1}}, {"a": [{"B": 1}]}, {"a": safe}, {"a": [safe]},
         {"a": {**safe, "more": 1}}, {"a": {**safe, "secret_refs": "a"}}, {"a": {**safe, "reason": "a"}},
-        {"a": {"disposition": "safe", "value": 1}}, {"a": {"b": [{**safe, "disposition": "odd"}]}})]
+        {"a": {"disposition": "safe", "value": 1}}, {"a": {"b": [{**safe, "disposition": "odd"}]}},
+        {"a": 2**64 + 1}, {"a": [-2**80, {"b": 2**64}]}, {"a": {**safe, "value": 2**70}}, 2**70)]
     texts = ["".join(audit._canonical(record).decode() for record in lines) for lines in records]
     right = texts[0]
     texts += [right[:-1], right + "\n", "\n" + right, right.replace(":", ": ", 1), "{", "{\n", "{\"a\":1,\"a\":1}\n"]
