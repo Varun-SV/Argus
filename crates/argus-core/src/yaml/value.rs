@@ -128,16 +128,22 @@ impl Value {
         }
     }
 
+    /// `int(value)`, if that is possible.
+    #[must_use]
+    pub fn to_integer(&self) -> Option<Integer> {
+        match self {
+            Self::Bool(value) => Some(Integer::from(i64::from(*value))),
+            Self::Int(value) => Some(value.clone()),
+            Self::Float(value) => Integer::from_float(*value).ok(),
+            Self::Str(text) => Integer::from_python_str(text).ok(),
+            _ => None,
+        }
+    }
+
     /// `int(value)`, if that is possible and the result is not too large.
     #[must_use]
     pub fn to_i64(&self) -> Option<i64> {
-        match self {
-            Self::Bool(value) => Some(i64::from(*value)),
-            Self::Int(value) => value.as_i64(),
-            Self::Float(value) => Integer::from_float(*value).ok()?.as_i64(),
-            Self::Str(text) => Integer::from_python_str(text).ok()?.as_i64(),
-            _ => None,
-        }
+        self.to_integer()?.as_i64()
     }
 
     /// `float(value)`, if that is possible.
@@ -201,6 +207,28 @@ impl Value {
                 value.write_repr(out);
                 out.push(')');
             }),
+        }
+    }
+}
+
+/// What Python makes of a JSON document.
+impl From<&serde_json::Value> for Value {
+    fn from(value: &serde_json::Value) -> Self {
+        match value {
+            serde_json::Value::Null => Self::Null,
+            serde_json::Value::Bool(value) => Self::Bool(*value),
+            serde_json::Value::Number(number) => match (number.as_i64(), number.as_f64()) {
+                (Some(whole), _) => Self::Int(whole.into()),
+                (None, Some(value)) => Self::Float(value),
+                (None, None) => Self::Null,
+            },
+            serde_json::Value::String(text) => Self::from(text.as_str()),
+            serde_json::Value::Array(items) => Self::Seq(items.iter().map(Self::from).collect()),
+            serde_json::Value::Object(fields) => {
+                let fields = fields.iter();
+                let fields = fields.map(|(name, value)| (Self::from(name.as_str()), value.into()));
+                Self::Map(Arc::new(fields.collect()))
+            }
         }
     }
 }
