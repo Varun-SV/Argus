@@ -231,6 +231,34 @@ async fn a_pc_can_be_removed_or_leave() {
     watching.stop().await;
 }
 
+/// The watching PC gets another address. Whoever joins again need not start reporting anew.
+#[tokio::test(flavor = "multi_thread")]
+async fn reporting_moves_with_the_other_pc() {
+    let (desk, lab) = (Pc::new(), Pc::new());
+    let (watching, center) = desk.watch(0);
+    let port = watching.address().port();
+    let member = lab.join(&center, "lab-1").await;
+    let agent = lab.report().await;
+    let is = |state: &'static str| {
+        let member = member.clone();
+        move || member.status().filter(|status| status.state == state)
+    };
+    until("connection", is("connected")).await;
+    watching.stop().await;
+    drop(center);
+    until("break", is("connecting")).await;
+    // Nobody else gets the old port meanwhile.
+    let old = std::net::TcpListener::bind((HERE, port));
+    let (watching, center) = desk.watch(0);
+    assert_ne!(watching.address().port(), port);
+    let again = lab.join(&center, "lab-1").await;
+    assert_eq!(again.node_id(), member.node_id());
+    until("connection", is("connected")).await;
+    drop(old);
+    agent.stop().await;
+    watching.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_code_is_for_one_pc() {
     let (desk, first, second) = (Pc::new(), Pc::new(), Pc::new());

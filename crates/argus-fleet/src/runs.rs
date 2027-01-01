@@ -159,6 +159,8 @@ struct Copy {
     reader: EvidenceReader,
     file: File,
     progress: Progress,
+    /// How it ended, if only its PC said so and not the evidence.
+    end: Option<State>,
     /// Counts up, to find out which one was used last.
     used: u64,
 }
@@ -189,11 +191,20 @@ impl Copy {
             reader,
             file,
             progress,
+            end: None,
             used: 0,
         })
     }
 
+    /// Where the run stands. What the evidence says counts first.
+    fn state(&self) -> State {
+        let end = self.end.filter(|_| !self.progress.state.is_over());
+        end.unwrap_or(self.progress.state)
+    }
+
     fn add(&mut self, lines: &[u8]) -> Result<(), Refusal> {
+        // It was only quiet for a while, and goes on.
+        self.end = None;
         self.file.seek(SeekFrom::Start(self.reader.position()))?;
         self.file.write_all(lines)?;
         self.file.sync_data()?;
@@ -269,9 +280,7 @@ impl Runs {
                 )
                 .optional()?;
             let state = state.and_then(|name| State::from_name(&name));
-            if let Some(state) = state.filter(|state| state.is_over()) {
-                copy.progress.state = state;
-            }
+            copy.end = state.filter(|state| state.is_over());
             self.open.insert(run.clone(), copy);
         }
         let copy = self.open.get_mut(run);
@@ -285,7 +294,7 @@ impl Runs {
         let Some(copy) = self.open.get(run) else {
             return Ok(());
         };
-        let (state, progress) = (copy.progress.state, &copy.progress);
+        let (state, progress) = (copy.state(), &copy.progress);
         database.execute(
             "UPDATE fleet_observed_runs SET state = ?1, projection_json = ?2, \
              last_event_at = MAX(last_event_at, ?3), \
@@ -423,7 +432,7 @@ impl Store {
             argus_version: clean(&told.argus_version, 64),
             shares_details: told.shares_details,
         };
-        self.with_runs(|database, runs| {
+        self.with_runs_of(node, |database, runs| {
             database.execute(
                 "INSERT INTO fleet_node_profiles VALUES(?1, ?2, ?3) \
                  ON CONFLICT(node_id) DO UPDATE SET profile_json = excluded.profile_json, \
@@ -462,7 +471,7 @@ impl Store {
         let run = run_id(run)?;
         let name = Some(clean(&told.name, 200)).filter(|name| !name.is_empty());
         let name = name.unwrap_or_else(|| "Test run".to_owned());
-        self.with_runs(|database, runs| {
+        self.with_runs_of(node, |database, runs| {
             if !is_known(database, node, &run)? {
                 database.execute(
                     "INSERT INTO fleet_observed_runs(run_id, node_id, origin, name, state, \
@@ -498,14 +507,14 @@ impl Store {
                 params![name, details, run.as_str()],
             )?;
             let copy = runs.copy(database, node, &run)?;
-            if told.ended && !copy.progress.state.is_over() {
+            if told.ended && !copy.state().is_over() {
                 // The evidence doesn't say how it ended. So nobody can prove that it passed.
-                copy.progress.state = match told.outcome.as_deref() {
+                copy.end = Some(match told.outcome.as_deref() {
                     Some("pass" | "error") => State::Error,
                     Some("fail") => State::Failed,
                     Some("cancelled") => State::Cancelled,
                     _ => State::Interrupted,
-                };
+                });
             }
             let last = copy.progress.last_sequence;
             runs.save(database, &run, now)?;
@@ -545,7 +554,7 @@ impl Store {
         }
         // Receipt times go first. If the program stops before the events are written, they
         // come again, and the first times stand.
-        let last = self.with_runs(|database, runs| {
+        let last = self.with_runs_of(node, |database, runs| {
             if !is_known(database, node, &run)? {
                 return Err(Refusal::rejected(
                     "announce the run before sending its events",
@@ -603,7 +612,7 @@ impl Store {
         if new.is_empty() {
             return Ok(last);
         }
-        self.with_runs(|database, runs| {
+        self.with_runs_of(node, |database, runs| {
             let copy = runs.copy(database, node, &run)?;
             if copy.progress.last_sequence != last {
                 return Err(Refusal::conflict("two reports of this run came at once"));
@@ -636,7 +645,7 @@ impl Store {
         if !(0.0..1e11).contains(&captured_at) {
             return Err(Refusal::rejected("a live picture needs its capture time"));
         }
-        self.with_runs(|database, runs| {
+        self.with_runs_of(node, |database, runs| {
             if !is_known(database, node, &run)? || !shares_details(database, node)? {
                 return Err(Refusal::rejected("this PC doesn't share live pictures"));
             }
@@ -883,6 +892,12 @@ mod tests {
             // Asking again doesn't change it.
             store.announce(&node, RUN, told(false, ""), NOW).unwrap();
             assert_eq!(value(&store, "state").as_deref(), Some(state));
+            // It was only quiet, and goes on.
+            store.add_events(&node, RUN, &events()[8..9], NOW).unwrap();
+            assert_eq!(value(&store, "state").as_deref(), Some("finishing"));
+            assert_eq!(value(&store, "ended_at"), None);
+            store.add_events(&node, RUN, &events()[9..], NOW).unwrap();
+            assert_eq!(value(&store, "state").as_deref(), Some("passed"));
         }
     }
 
@@ -949,11 +964,22 @@ mod tests {
         store.announce(&node, RUN, told(false, ""), NOW).unwrap();
         store.add_events(&node, RUN, &events()[..2], NOW).unwrap();
         store.remove_node(&node, "a test", NOW).unwrap();
+        // What was on its way comes too late.
+        let profile = Profile::default();
+        for result in [
+            store.announce(&node, RUN, told(false, ""), NOW).map(drop),
+            store.add_events(&node, RUN, &events()[2..3], NOW).map(drop),
+            store.put_picture(&node, RUN, JPEG, NOW, "", NOW),
+            store.put_profile(&node, &profile, NOW),
+        ] {
+            assert_eq!(kind(result), Some(RefusalKind::Removed));
+        }
         assert!(!folder.path().join("observed").join(&node).exists());
         let left: i64 = store
             .with(|database| {
                 let count = "SELECT (SELECT count(*) FROM fleet_observed_runs) \
-                             + (SELECT count(*) FROM fleet_observed_receipts)";
+                             + (SELECT count(*) FROM fleet_observed_receipts) \
+                             + (SELECT count(*) FROM fleet_node_profiles)";
                 Ok(database.query_row(count, [], |row| row.get(0))?)
             })
             .unwrap();

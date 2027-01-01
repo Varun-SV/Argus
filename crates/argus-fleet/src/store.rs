@@ -11,6 +11,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 
 use crate::files;
 use crate::refusal::Refusal;
+use crate::registry::active;
 use crate::runs::Runs;
 
 const REGISTRY_VERSION: &str = "argus-fleet-registry-v1";
@@ -215,6 +216,21 @@ impl Store {
         let result = work(&database, runs)?;
         database.commit()?;
         Ok(result)
+    }
+}
+
+impl Store {
+    /// As [`Self::with_runs`], for something that a PC says. It can have been removed since it
+    /// began to speak, and then nothing of it may be written any more.
+    pub(crate) fn with_runs_of<T>(
+        &self,
+        id: &str,
+        work: impl FnOnce(&Transaction<'_>, &mut Runs) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        self.with_runs(|database, runs| {
+            active(database, id)?;
+            work(database, runs)
+        })
     }
 }
 
