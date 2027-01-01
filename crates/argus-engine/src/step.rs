@@ -380,6 +380,7 @@ impl Actor<'_> {
                 checked.map(|()| action).map_err(&mut blocked)
             });
         // A button that is covered or gone is a plan that no longer fits. It is no action.
+        // To find out, the browser scrolls, and a page that isn't allowed would notice.
         if let Ok(action) = &allowed
             && let Err(error) = adapter.reach(action)
         {

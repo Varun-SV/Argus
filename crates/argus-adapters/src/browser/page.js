@@ -140,16 +140,18 @@
         };
 
         // Keep an element that is shown. ``start`` is where its text begins, and ``place`` is
-        // where it stands in the list: before those inside of it.
-        const note = (node, style, area, start, place) => {
+        // where it stands in the list: before those inside of it. What can't be ``seen`` has no
+        // name, because a name is as good as a text that the page shows.
+        const note = (node, style, area, start, place, seen = true) => {
             if (nodes.length >= most || style.visibility !== 'visible') return;
             if (!node.matches(USABLE) && !(node.localName === 'label' && node.control)) return;
             if (![...node.getClientRects()].some(r => isShown(r, area))) return;
             const box = node.getBoundingClientRect();
+            const called = short(node.getAttribute('aria-label'));
             nodes.splice(place, 0, node);
             elements.splice(place, 0, {
-                kind: node.localName, name: short(text.slice(start)) || short(node.getAttribute('aria-label')),
-                label: describe(node), state: stateOf(node), enabled: !node.matches(':disabled'),
+                kind: node.localName, name: short(text.slice(start)) || (seen ? called : ''),
+                label: (seen ? '' : called) || describe(node), state: stateOf(node), enabled: !node.matches(':disabled'),
                 edges: [box.left, box.top, box.right, box.bottom].map(Math.trunc),
             });
         };
@@ -172,7 +174,7 @@
             if (style.contentVisibility === 'hidden') return;
             if (style.position === 'fixed' || style.position === 'absolute') area = placed[style.position];
             const around = area;
-            if (!seen) return note(node, style, around, text.length, nodes.length);
+            if (!seen) return note(node, style, around, text.length, nodes.length, false);
             if (node !== document.body || !bodyScrollsWindow) area = inside(node, style, area);
             if (holdsFixed(style)) placed = {absolute: area, fixed: area};
             else if (style.position !== 'static') placed = {...placed, absolute: area};
@@ -315,6 +317,7 @@
     // What an element holds now.
     value(nodes, index) {
         const node = nodes[index];
+        if (node.localName === 'select') return [...node.selectedOptions].map(option => option.text).join(', ');
         return node.value ?? node.innerText;
     },
 })
