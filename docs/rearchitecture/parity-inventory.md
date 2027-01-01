@@ -154,7 +154,7 @@ Behaviour kept from PR #28:
 
 ## 12. Packaging and release
 
-Keep every artifact the release pipeline produces today ([releasing.md](../releasing.md)): Windows portable ZIP, EXE installer and MSI (x64, ARM64); macOS universal2 app and DMG; Linux AppImage, DEB, RPM and Arch packages (x86_64, aarch64); and PyPI distributions (now platform wheels with native binaries, plus an sdist that builds from source with a Rust toolchain).
+Keep every artifact the release pipeline produces today ([releasing.md](../releasing.md)): Windows portable ZIP, EXE installer and MSI (x64, ARM64; Fix on ARM64, where today's desktop app does not open, ARG-34); macOS universal2 app and DMG; Linux AppImage, DEB, RPM and Arch packages (x86_64, aarch64); and PyPI distributions (now platform wheels with native binaries, plus an sdist that builds from source with a Rust toolchain).
 
 ## 13. Added by the December 25 app
 

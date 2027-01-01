@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Browser adapter: closing a browser really ends its driver, so a second browser test in the same process starts (ARG-13). A browser that can't be closed now ends the run as an error
 - Browser adapter: `text_visible` finds all text a web page shows. It used to read only links, buttons, form fields, the first three heading levels and labelled elements, 80 characters of each and 150 in all, so a check for text in a paragraph or a table failed on a correct page. Text inside frames is still not read
 - Packaged apps find the Chromium that Playwright installs for the user
+- Windows: the portable desktop app opens after a normal download. Windows marks such files as coming from the internet, and the app then ended with an error about `Python.Runtime.Loader` (ARG-35)
 - Linux packages: the application shortcut starts Argus, and Qt WebEngine and the Linux adapter are included
 - `argus run` keeps its verdict, exit code and saved results when output goes to a console or file with an older encoding, such as CP1252 on Windows
 - Release publication explicitly selects its GitHub repository and validates/stages all 18 package files before checksumming, attesting and uploading; nested Linux installers are published as individual download assets
