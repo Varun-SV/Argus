@@ -91,14 +91,20 @@ def _connect(playwright, port: int, app: subprocess.Popen):
 
 def _page(browser, app: subprocess.Popen, text: str) -> Page:
     """The window that shows ``text``."""
-    def ready():
-        for context in browser.contexts:
-            for page in context.pages:
-                if page.get_by_text(text, exact=True).count():
-                    return page
-        return None
+    pages: list[Page] = []
+    # Waiting in Python alone does not take in new windows; a request to the browser does.
+    session = browser.new_browser_cdp_session()
 
-    return _until(f'a window shows "{text}"', ready, app, START_S)
+    def ready():
+        session.send("Browser.getVersion")
+        pages[:] = [page for context in browser.contexts for page in context.pages]
+        return next((page for page in pages if page.get_by_text(text, exact=True).count()), None)
+
+    try:
+        return _until(f'a window shows "{text}"', ready, app, START_S)
+    except RuntimeError as exc:
+        seen = [(page.url, page.locator("body").inner_text()[:500]) for page in pages]
+        raise RuntimeError(f"{exc}; windows: {seen}") from exc
 
 
 def _close(app: subprocess.Popen) -> None:
