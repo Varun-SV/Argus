@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write as _};
+use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use argus_ates::{Event, EvidenceReader, RunId, json};
@@ -168,7 +168,9 @@ impl Copy {
         files::private_folder(folder)?;
         let path = folder.join("evidence.jsonl");
         let mut options = OpenOptions::new();
-        options.read(true).append(true).create(true);
+        // Windows flushes a file only for someone who may write anywhere in it, so it can't
+        // be opened just for more at its end.
+        options.write(true).create(true).truncate(false);
         let file = paths::open_own_file(&path, &mut options)?;
         let mut reader = EvidenceReader::open(folder, run.clone())?;
         let mut progress = Progress::default();
@@ -192,6 +194,7 @@ impl Copy {
     }
 
     fn add(&mut self, lines: &[u8]) -> Result<(), Refusal> {
+        self.file.seek(SeekFrom::Start(self.reader.position()))?;
         self.file.write_all(lines)?;
         self.file.sync_data()?;
         // What is shown is made from what was written.
