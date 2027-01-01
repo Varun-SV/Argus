@@ -454,9 +454,10 @@ fn fields_say_what_they_hold() {
          <label>Notes <textarea>One\nTwo</textarea></label>\
          <label>Size <select multiple><option selected>Small</option><option selected>Extra\
          \u{20} large</option></select></label>\
+         <label>Color <select><option>Red</option><option>Blue</option></select> of it</label>\
          <label>News <input type='checkbox' checked></label>\
          <label>Some <input type='checkbox' id='some'></label>\
-         <div role='switch' aria-checked='true' aria-label='Dark'></div>\
+         <div role='switch' aria-checked='true' aria-label='Dark' style='height:9px'></div>\
          <div contenteditable='true' aria-label='Editor'>Bold&nbsp;text<br></div>\
          <fieldset aria-disabled='true' style='border:0'><button>Later</button></fieldset>\
          <input type='checkbox' id='hidden' style='display:none' checked disabled>\
@@ -481,6 +482,7 @@ fn fields_say_what_they_hold() {
     assert_eq!(of("Shown"), (None, None, true));
     assert_eq!(of("Notes"), (Some("One\nTwo"), None, true));
     assert_eq!(of("Size"), (Some("Small, Extra large"), None, true));
+    assert_eq!(of("Color of it"), (Some("Red"), None, true));
     assert_eq!(of("News"), (None, Some(true), true));
     assert_eq!(of("Some"), (None, None, true));
     assert_eq!(of("Dark"), (None, Some(true), true));

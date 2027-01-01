@@ -121,9 +121,12 @@
         // that the page shows it.
         const describe = node => {
             const isShown = label => label.checkVisibility({opacityProperty: true, visibilityProperty: true});
+            // A label around a list would otherwise say every choice too.
+            const choices = node.localName === 'select' ? node.innerText : '';
+            const saidBy = label => label.innerText.replace(choices, () => ' ');
             const images = () => [...node.querySelectorAll('img[alt]')].map(image => image.alt);
             for (const way of [
-                () => [...(node.labels || [])].filter(isShown).map(label => label.innerText),
+                () => [...(node.labels || [])].filter(isShown).map(saidBy),
                 () => [node.matches('[type=submit], [type=reset], [type=button]') ? node.value : ''],
                 () => [node.placeholder], () => [node.alt], images, () => [node.title],
             ]) {
@@ -173,12 +176,13 @@
             }
             const box = node.getBoundingClientRect();
             const called = words(node.getAttribute('aria-label'));
+            const name = words(text.slice(start)) || (seen ? called : '');
             // Where a label stands for a field that isn't shown, the field says what is chosen.
             const field = node.localName === 'label' ? node.control : node;
             nodes.splice(place, 0, node);
             elements.splice(place, 0, {
-                kind: node.localName, name: words(text.slice(start)) || (seen ? called : ''),
-                label: (seen ? '' : called) || describe(node), state: stateOf(field),
+                kind: node.localName, name,
+                label: (called !== name && called) || describe(node), state: stateOf(field),
                 enabled: !field.matches(':disabled') && !this.above(field, '[aria-disabled=true]'),
                 checked: isChecked(field), value: heldBy(field),
                 edges: [box.left, box.top, box.right, box.bottom].map(Math.trunc),
