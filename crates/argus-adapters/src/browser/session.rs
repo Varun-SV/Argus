@@ -56,7 +56,7 @@ const ARGUMENTS: [&str; 21] = [
     "--password-store=basic",
     "--use-mock-keychain",
     "--disable-features=Translate,MediaRouter,OptimizationHints,NetworkTimeServiceQuerying,\
-     AutofillServerCommunication,AimEnabled,AimServerEligibilityEnabled",
+     AutofillServerCommunication,AimEnabled,AimServerEligibilityEnabled,PreconnectToSearch",
 ];
 
 /// Without these, the browser would fetch a dictionary, and offer to keep passwords.
