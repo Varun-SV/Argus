@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from argus.capsule.base import CapsuleCleanupError, CapsuleSettings
+from argus.capsule.cleanup import safe_cause
 from argus.execution.secure_capsule import SecureCapsuleExecutionEnvironment
 from argus.provisioning.build import ProvisioningCleanupError
 from argus.provisioning.capsule_bridge import capsule_settings_from_derived_image
@@ -105,7 +106,7 @@ def validate_secure_capsule_baseline(
 
     def boot_once() -> tuple[str, str, str, str, str]:
         environment = SecureCapsuleExecutionEnvironment("cli", bound)
-        failed = False
+        failed = ""
         capsule_id = ""
         machine_identity = ""
         try:
@@ -158,8 +159,10 @@ def validate_secure_capsule_baseline(
                     "baseline Capsule preparation cleanup is uncertain"
                 ) from None
             raise
-        except Exception:
-            failed = True
+        except ProvisioningError as error:
+            failed = f": {error}"
+        except Exception as error:
+            failed = safe_cause(error)
         finally:
             try:
                 environment.close()
@@ -173,7 +176,7 @@ def validate_secure_capsule_baseline(
                 )
         if failed:
             raise ProvisioningError(
-                "baseline Capsule boot or agent validation failed"
+                "baseline Capsule boot or agent validation failed" + failed
             )
         return capsule_id, machine_identity, environment.session_id, pin, bearer_digest
 

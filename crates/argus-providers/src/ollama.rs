@@ -98,15 +98,25 @@ impl Ollama {
             }
             return Ok(has("vision"));
         }
-        let kinds = words(model.pointer("/details/families"))?;
-        let details = model.get("model_info").and_then(Value::as_object);
+        // An older Ollama only describes the model. Without that, nothing is known about it.
+        let part = |name: &str| match model.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Object(part)) => Ok(Some(part).filter(|part| !part.is_empty())),
+            Some(_) => Err(odd()),
+        };
+        let (about, details) = (part("details")?, part("model_info")?);
+        let eyes = part("projector_info")?;
+        if about.is_none() && details.is_none() && eyes.is_none() {
+            return Err(odd());
+        }
+        let kinds = words(about.and_then(|about| about.get("families")))?;
         Ok(kinds.iter().any(|kind| SEEING.contains(&kind.as_str()))
             || details.is_some_and(|details| {
                 details
                     .keys()
                     .any(|name| name.to_lowercase().contains("vision"))
             })
-            || model.get("projector_info").is_some())
+            || eyes.is_some())
     }
 
     /// Whether the model is in the list of Ollama.
@@ -149,7 +159,9 @@ impl Ollama {
         if reply.status == 404 {
             return Err(self.missing());
         }
-        if reply.names("does not support chat") || reply.names("does not support generate") {
+        // A model can say the same words, or have them in its description.
+        let error = reply.error().unwrap_or_default();
+        if error.contains("does not support chat") || error.contains("does not support generate") {
             return Err(self.cannot_chat());
         }
         self.usable(&reply)

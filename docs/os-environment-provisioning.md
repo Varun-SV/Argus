@@ -180,6 +180,9 @@ Compatibility answer-only generation can still use `installation.credential_ref`
 with a SHA-512 crypt value. The seed and temporary installer resources are
 removed after installation.
 
+The installer gets network settings for any wired card (`en*`), because a Capsule has other
+devices than the machine that was installed, so its card has another name.
+
 The unattended installers prepare the OS-specific runtime and generalization
 steps. Windows stages the runtime under ProgramData, configures the bootstrap
 service and first-Capsule specialization, and invokes Sysprep. These steps do
@@ -301,6 +304,12 @@ report desktop readiness. Agent readiness polls for the target desktop within
 the configured agent timeout. The two children are torn down before the image
 is published; preparation rollback or teardown uncertainty blocks publication,
 preserves the recovery workspace, and leaves ATES unfinalized.
+
+An Ubuntu 24.04 server image was built from the official installer in the desktop app's own
+way on a real KVM host on 2027-01-01, passed this baseline, and a Capsule made from it ran a
+command as the locked `argus` account
+([native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml),
+job *Ubuntu image from its installer*). An Ubuntu Desktop image has not been built yet.
 
 Static checks and mocked provider tests do not establish live host acceptance.
 Release acceptance requires successful installation, generalization, baseline,
