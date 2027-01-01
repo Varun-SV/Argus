@@ -2,7 +2,9 @@
   "cases": [
     "cli-pass",
     "cli-fail",
-    "cli-launch-error"
+    "cli-launch-error",
+    "cli-verdicts",
+    "cli-verdicts-0.1.8"
   ],
   "files": {
     "expected/cli-fail.json": {
@@ -16,6 +18,14 @@
     "expected/cli-pass.json": {
       "bytes": 3681,
       "sha256": "aa465b7a898cabe1bf3e946e88ddba78d5b98628f76c94a4951d261d7816bbe4"
+    },
+    "expected/cli-verdicts-0.1.8.json": {
+      "bytes": 4064,
+      "sha256": "35d0f9caacec7022ffc0a7e22c5b8744ae52177f40265c0995b54ce50946d32d"
+    },
+    "expected/cli-verdicts.json": {
+      "bytes": 4654,
+      "sha256": "f1ef485ccf40cc23f5d89c602432ecb99e9d406ccf42287f6f80bc52693c7b59"
     },
     "expected/tamper.json": {
       "bytes": 19051,
@@ -176,14 +186,118 @@
     "stores/cli-pass/project/.argus/runs/RUN-0ac4300f6bdd4e038fbb02d67fb8e258/run.json": {
       "bytes": 1111,
       "sha256": "bbeeb715824eabfa205938e91a86b71adecfb2dd4079643d17966a7f38476fd4"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/cli-verdicts-0.1.8.test.yaml": {
+      "bytes": 307,
+      "sha256": "76649ec10003b665c1b5b0676eb8128bfaa58abe849da93b4f7f900a737b731f"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/.ates-runtime-identity.key": {
+      "bytes": 32,
+      "sha256": "fd3636c6579dff1eca0069ecaa895a54e7d5107b821068874f57eee6106f2c27"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/approvals.jsonl": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/audit.jsonl": {
+      "bytes": 574,
+      "sha256": "f22bc953c73cb64a62dc3964609134c6741ed632e13832856d04a08846b58bf9"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/evidence.jsonl": {
+      "bytes": 21469,
+      "sha256": "0b6f8bee605f80a9537ad3681d42e74254922685dc8148806dab649f49648694"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/manifests/manifest-0001.json": {
+      "bytes": 977,
+      "sha256": "a174c7cb04bddf810a322b91703528a974b73df755a2bd6f750c66a38ca6f814"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/manifests/package-manifest-0001.json": {
+      "bytes": 1013,
+      "sha256": "a9b878798c20f56b9e9e08f18502437ceb6dc45787ed24dd2934739e65f9de10"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/junit.xml": {
+      "bytes": 1248,
+      "sha256": "1b4bc64f13a29263fdfba71d67629eab9fc79e0050d70b74e112c45f87ce5587"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report-manifest-0001.json": {
+      "bytes": 1551,
+      "sha256": "a1f1e6b0385c5c2ffec7993ec80d0efe0df7067aa45f641155e1ae0467541227"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report.html": {
+      "bytes": 41002,
+      "sha256": "0eb23e516d93f2cdbe979e26b3998a47256d847126e44433341785c80f3ef21c"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report.json": {
+      "bytes": 30811,
+      "sha256": "5568668c363a1a289eb4ef48201121997c0c82fa1a7e422bff1732ccfecf4783"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/reports/report.md": {
+      "bytes": 32573,
+      "sha256": "61ab0c34bff97a5e0d7263ea8755683a4ee94c569f4ecff389362e480c695ca8"
+    },
+    "stores/cli-verdicts-0.1.8/project/.argus/runs/RUN-5fc81f1d59c8477fb766f39284cd7435/run.json": {
+      "bytes": 1111,
+      "sha256": "4fb3db2211c43381446bdccbf0c9c7c2e963581bdd177bebe3fad93d4221ee2f"
+    },
+    "stores/cli-verdicts/project/.argus/cli-verdicts.test.yaml": {
+      "bytes": 546,
+      "sha256": "898fd035183ac734d6df4901475ca7e7e0d6ec7fac38cfafc8c1fa40bae31310"
+    },
+    "stores/cli-verdicts/project/.argus/runs/.ates-runtime-identity.key": {
+      "bytes": 32,
+      "sha256": "ed757fac4aa938a7d90ea8864a2bc510cbadea15d120d6217ba38e8d82fbb0e7"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/approvals.jsonl": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/audit.jsonl": {
+      "bytes": 574,
+      "sha256": "5c6a38635df3746b5c4e495b1dabb66a0fca4d60555337c9bfae90d6a845c576"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/evidence.jsonl": {
+      "bytes": 41245,
+      "sha256": "e49c99531157e91ba21c3b76766d2371d780cb425d884819d6d3b94ba5fff401"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/manifests/manifest-0001.json": {
+      "bytes": 977,
+      "sha256": "386cdb586ad5129063f8d9e0a391f51d00898e05dfb9ed0a838112540ea75deb"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/manifests/package-manifest-0001.json": {
+      "bytes": 1013,
+      "sha256": "05ec9d4b17842d45b6602d014817b81891fff1eda5c3c9a2e6fada426398724c"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/junit.xml": {
+      "bytes": 1214,
+      "sha256": "05795eda5db26126d8f270436a6638429462f55d2b7646758a24766d37e24ce8"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report-manifest-0001.json": {
+      "bytes": 1551,
+      "sha256": "f16ef21a31efb1bcd9d0131e715384680b40432b21338dd6e218663083bafbf0"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report.html": {
+      "bytes": 77043,
+      "sha256": "da4a35d46eac7a48a0dee8f169b9d729cbc70b51d0f0949aa1aa17a2522e337c"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report.json": {
+      "bytes": 58137,
+      "sha256": "e13e127079fd63d65860c2dab337be9e84c88ac6cdd7760d357bce99c786c8b2"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/reports/report.md": {
+      "bytes": 61712,
+      "sha256": "cdf51eb8dbf8d24b6b43e7c745ff589efaa1d6cfdeb6ac8feb8dcf35d3374830"
+    },
+    "stores/cli-verdicts/project/.argus/runs/RUN-d19d87d0759442a0ae6cc5d73da439c3/run.json": {
+      "bytes": 1111,
+      "sha256": "b2b66586dc0e4e0be41e674f97cf2f5e76248d07cf399df3276a95a9c39d55b1"
     }
   },
   "generated_with": {
     "_note": "informational; ignored by --check",
     "argus_package_version": "unknown",
-    "git_commit": "05e6755d6d71187e62d12cbb1e430ffdd206dc01",
+    "git_commit": "31d46367fc372e2f07b7b21d7a25116a9d28cb68",
     "python": "3.13.18",
-    "sources_last_commit": "05e6755d6d71187e62d12cbb1e430ffdd206dc01"
+    "sources_last_commit": "32441959f4914fbe383be064524dc53c976277be"
   },
   "generator": "scripts/golden/export_ates.py",
   "implementation": {
@@ -196,15 +310,16 @@
       "argus/ates/evidence_validation.py": "5e9d72d43ffc4488f8cd30391b017a70d5ebbbbd73bdb0e9e8f9284eed197274",
       "argus/ates/finalization.py": "047eb51bb6008cc6e4a4dab894ea0248b34e6e3c44e2d1ec6548d44e2bef62e8",
       "argus/ates/finalization_io.py": "90668f0dcca3fc73ba3cfa966ac746dce701747d36df94584c572bb9e5105766",
-      "argus/ates/package.py": "061c0674a9037af09c68e97536de8c1f88649b6f2f0cbbd045c595d015f15cd0",
+      "argus/ates/package.py": "4e4969eef2172b080339cd66d7da00b5bfe6472379db9a7ab2e75cde359de623",
       "argus/ates/privacy.py": "414c4e78e9381825a1d7086f48cb075a7cbd377ac37103a4efcb09fc9a309c4a",
-      "argus/ates/reports.py": "4cbf4e89f4dde218c84a01bf2365f96b6bfa0bd65e6394251a9074e9bc86efd3",
+      "argus/ates/reports.py": "d73e0cdb6669a7598057a2b5e517a605b344d1fce5ada44960a8aedc5f370c32",
       "argus/ates/status.py": "f09a1072a036ecf1ba3fb74e5bbd5504dd3bca008b50f085ef9767cacc50007e",
+      "argus/ates/step_verdicts.py": "7c8d9cfff7cec6d7c022f66d394c56757cc6edc75b23908ff1835cfbae8b0da6",
       "argus/ates/store.py": "7281acad7d362475b64b62fba7ed0096e6da472d517350fd262d3c01c98a8468",
       "argus/engine/ates_runtime.py": "7d7afdcf5751b8161676dcd8c0492624ad9321fb198013df77b55c2b388d0625",
       "argus/engine/runner_impl.py": "b36fff42ad89f774b844c112d1d63396a75d73c1b90765f31446449b7847e5ef"
     },
-    "sources_sha256": "7363bffde3edd81c0a64a19717992b00c6a6689fee7c14c00337b25e7a2c54f1"
+    "sources_sha256": "4c81b97461516417adda0d0a90913eacd34ecf8936900ae6da3cf8dacfa0ecd0"
   },
   "pinned_version": "0.0.0+golden",
   "schema": "argus-golden-ates-v1"

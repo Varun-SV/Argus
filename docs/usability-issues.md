@@ -70,6 +70,7 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 | ARG-29 | P2 | A project without a model setting asks Ollama for `gemma3:9b`, which does not exist. | `_default_model` in `argus/config.py`. Ollama's [list of tags](https://ollama.com/library/gemma3/tags) has 270m, 1b, 4b, 12b and 27b. The settings file that Argus writes and the README already say `gemma3:4b`. | The same existing model in both places. The golden configuration files hold the old name, so change it before P1 copies it. |
 | ARG-30 | P2 | `argus providers` says "this model cannot do any vision-related testing" when the check for pictures could not be made, for example after a time limit. | An OpenAI-compatible provider now answers "could not be verified"; the command reads that as "no" (`providers` in `argus/cli.py`). The desktop app shows "Unverified". | Three answers in both places: yes, no, not known (CFG-04). |
 | ARG-31 | P1 | When the home folder is reached through a link or junction, saved keys and Capsule tokens can no longer be read and the desktop app cannot open a project. | Reproduced on Linux with `XDG_DATA_HOME` and `ARGUS_GUI_STATE_DIR` below a link: the same key that 0.1.12 reads is refused with "must not be a symlink or reparse point". The check looks at every folder above, not only at Argus's own (`argus/_path_safety.py`). Not tried on Windows, where a user folder moved to another drive with a junction would be the same case. | Accept the user's data folder as the system gives it, and refuse links only below it. |
+| ARG-32 | P1 | In a browser test, `text_visible` does not find text in an ordinary paragraph or table, so a correct page fails. | `argus/adapters/browser_adapter.py` lists only links, buttons, form fields, headings of the first three levels and labelled elements, 80 characters of each and 150 in all; the check looks only there. Found in the review of the older pull requests. | The check reads all text that the page shows, and nothing that it hides. |
 
 ### State of the items on 2027-01-01
 
@@ -90,7 +91,7 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 | ARG-11 | Fixed on `main`, not published: the draft keeps the real adapter and target, and leaves the steps and the expected result to the user |
 | ARG-12 | Mostly fixed on `main`, not published: exploration shows completed and skipped actions, findings and the reason for the end, and says that coverage is unverified when no action was completed. The rest is VER-02 |
 | ARG-13 | Fixed on `main`, not published (PR #51, contained in #53) |
-| ARG-14 | Fixed (PR #44, 0.1.9) except in the ATES reports. Under the policy `report` they still show a plain pass; that needs Part 1 of the [additive-fields amendment](rearchitecture/ates-additive-fields.md), which is proposed |
+| ARG-14 | Fixed (PR #44, 0.1.9). In the ATES reports it is fixed on `main`, not published: they show which steps no check confirmed, also under the policy `report` ([Part 1 of the amendment](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence), accepted on 2027-01-01). Reports of versions up to 0.1.12 still show a plain pass |
 | ARG-15; ARG-16, refusal before launch | Fixed (PR #44, 0.1.9). Elements on the Linux desktop are still open |
 | ARG-17 | Open |
 | ARG-18 | Open. The instructions for exploration now ask the model for made-up input only and to leave files, accounts and settings alone, and the Windows adapter stops at a standard file dialog. An instruction is not a limit, so UNT-02 stays open. It is proposed to treat that limit as a critical fix for the Python line ([R-10](rearchitecture/specification.md#193-rules-proposed)) |
@@ -99,6 +100,7 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 | ARG-27 | P6. Only the wait for Sysprep is in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47); nothing of it has run on a Windows guest |
 | ARG-28 to ARG-30 | Open. ARG-28 belongs to the Capsule repairs |
 | ARG-31 | Fixed on `main` after `fb0cbfe`, not published: links on the way to the user's own folders are accepted, links below them are refused ([PTH-02](desktop-app-rules.md#8-folders-that-lead-elsewhere)). Tested with junctions on Windows and links on Linux and macOS |
+| ARG-32 | The operator decided on 2027-01-01 to fix it in the Python version as a critical fix ([PR #58](https://github.com/Varun-SV/Argus/pull/58)) |
 
 ## Reproduction status and follow-up
 
