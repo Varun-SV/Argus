@@ -329,7 +329,7 @@ mod tests {
             Integer::from_digits("ff", 16).unwrap(),
             Integer::from(255_i64)
         );
-        assert_eq!(Integer::from(0).negated(), Integer::from(0));
+        assert_eq!(Integer::from(0_i64).negated(), Integer::from(0_i64));
     }
 
     #[test]
@@ -343,7 +343,7 @@ mod tests {
         ] {
             assert_eq!(
                 Integer::from_python_str(text).unwrap(),
-                Integer::from(expected)
+                Integer::from(i64::from(expected))
             );
         }
         for text in [
