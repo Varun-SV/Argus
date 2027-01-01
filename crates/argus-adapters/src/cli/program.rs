@@ -173,12 +173,13 @@ impl Program {
         }
     }
 
-    /// Wait until it has ended.
+    /// Wait until it has ended. If somebody stops the run meanwhile, what it started in the
+    /// background must not go on, so then it counts as one that runs.
     pub(super) fn wait_for_end(&mut self, time: Duration, stop: &Stop) -> Option<i64> {
         self.wait(time, stop, |program| program.exit_code().is_some());
         let code = self.exit_code()?;
         self.wait_for_rest(stop);
-        Some(code)
+        (!stop.is_stopped()).then_some(code)
     }
 
     /// It has ended. What it started in the background may keep its output open.
