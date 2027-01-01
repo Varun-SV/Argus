@@ -193,22 +193,18 @@ impl Scope {
     }
 
     /// Whether the test may do this with the page that is open now. Wherever a link has led,
-    /// the page can be looked at, and the test can leave it.
+    /// the page can be looked at, and the test can leave it. For a page that another one made,
+    /// such as one at `about:blank`, this is the address of the other one.
     ///
     /// # Errors
     /// The page is somewhere else, and the action would change something there.
     pub fn check_on_page(&self, action: &Action, address: &str) -> Result<(), ActionError> {
         match action.kind() {
-            // An empty page is nowhere.
             Kind::Click(..)
             | Kind::Type { .. }
             | Kind::Key(_)
             | Kind::Scroll { .. }
-            | Kind::Menu(_)
-                if address != "about:blank" =>
-            {
-                self.check_address(address)
-            }
+            | Kind::Menu(_) => self.check_address(address),
             _ => Ok(()),
         }
     }

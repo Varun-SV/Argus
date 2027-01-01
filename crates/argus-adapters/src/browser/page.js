@@ -310,9 +310,10 @@
         return active === node || active?.contains(node) ? {done: false} : {problem: 'no focus'};
     },
 
-    // Where the page is.
+    // Where the page is. One without an address of its own belongs to the page that made it.
     address() {
-        return document.URL;
+        const isMade = location.protocol === 'about:' || location.protocol === 'blob:';
+        return isMade && self.origin !== 'null' ? self.origin + '/' : document.URL;
     },
 
     // What an element holds now.
