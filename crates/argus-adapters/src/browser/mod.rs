@@ -486,7 +486,7 @@ impl Adapter for Browser {
         let session = self.session()?;
         let gets_there = match point {
             Some((x, y)) => session.is_frame_at(x, y)?,
-            None => session.call("typesInFrame", Vec::new(), false)? == true,
+            None => session.is_frame_focused()?,
         };
         if !gets_there {
             return Ok(Vec::new());

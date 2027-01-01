@@ -708,9 +708,9 @@ fn what_gets_to_a_frame_is_known() {
             .frames(&Action::from_model(action).unwrap())
             .unwrap()
     };
-    let hidden = |inside: &str| {
+    let hidden = |host: &str, inside: &str| {
         format!(
-            "<div id='host'></div><script>host.attachShadow({{mode: 'closed'}}).innerHTML = \
+            "{host}<script>host.attachShadow({{mode: 'closed'}}).innerHTML = \
              `{inside}`</script>"
         )
     };
@@ -720,7 +720,18 @@ fn what_gets_to_a_frame_is_known() {
         (frame(&format!("src='{far}'")), &far),
         (frame(&format!("src='{own}'")), &own),
         (made.clone(), &format!("{}/", site.address)),
-        (hidden(&frame(&format!("src='{far}'"))), &far),
+        (
+            hidden("<div id='host'></div>", &frame(&format!("src='{far}'"))),
+            &far,
+        ),
+        // The wall itself can get the keyboard too.
+        (
+            hidden(
+                "<div id='host' tabindex='0'></div>",
+                &format!("<div>{}<p>Text</p></div>", frame(&format!("src='{far}'"))),
+            ),
+            &far,
+        ),
         (
             format!(
                 "<div style='height:1500px'></div>{}<div style='height:1500px'>\
@@ -763,8 +774,10 @@ fn what_gets_to_a_frame_is_known() {
     }
     // Everything else belongs to the page itself.
     let page = format!(
-        "<body style='margin:0'><input id='field'><p>Text</p><div id='host'></div>{}<script>\
-         host.attachShadow({{mode: 'open'}}).innerHTML = '<button>Inside</button>'</script>",
+        "<body style='margin:0'><input id='field'><p>Text</p><div id='host'></div>\
+         <div id='wall' style='position:absolute;top:0;left:400px'></div>{}<script>\
+         host.attachShadow({{mode: 'open'}}).innerHTML = '<button>Inside</button>';\
+         wall.attachShadow({{mode: 'closed'}}).innerHTML = '<input>'</script>",
         frame(&format!("src='{far}'"))
     );
     let address = site.page("/with", &page);
@@ -772,7 +785,9 @@ fn what_gets_to_a_frame_is_known() {
     let seen = look(&mut browser);
     let field = json!({"action": "type", "text": "a", "element_id": 0});
     let inside = json!({"action": "click", "element_id": id(&seen, "button:Inside")});
-    for action in [&json!({"action": "click", "x": 9, "y": 9}), &field, &inside] {
+    let behind = json!({"action": "click", "x": 410, "y": 10});
+    let first = json!({"action": "click", "x": 9, "y": 9});
+    for action in [&first, &field, &inside, &behind] {
         assert!(frames(&mut browser, action).is_empty(), "{action}");
         act(&mut browser, action).unwrap();
         for action in [&key, &typed] {

@@ -421,15 +421,6 @@ impl Session {
 
     /// Whether a click at a point gets to a frame.
     pub(super) fn is_frame_at(&mut self, x: f64, y: f64) -> Result<bool, Trouble> {
-        /// What shows a page of its own.
-        const FRAMES: [&str; 6] = [
-            "iframe",
-            "frame",
-            "object",
-            "embed",
-            "fencedframe",
-            "portal",
-        ];
         // The browser counts from the start of the page here, and also looks behind closed walls.
         let scrolled = self.call("scrolled", Vec::new(), false)?;
         let from_start =
@@ -438,7 +429,7 @@ impl Session {
         let (x, y) = (from_start(x, 0) as i64, from_start(y, 1) as i64);
         self.tell("DOM.enable", json!({}))?;
         let found = self.tell("DOM.getNodeForLocation", json!({"x": x, "y": y}));
-        let is_frame = match found {
+        let gets_there = match found {
             // There is nothing at all.
             Err(Trouble::Refused(_)) => Ok(false),
             Err(trouble) => return Err(trouble),
@@ -446,14 +437,33 @@ impl Session {
             Ok(found) => {
                 let node = json!({"backendNodeId": found["backendNodeId"]});
                 let node = self.tell("DOM.describeNode", node);
-                node.map(|found| {
-                    let name = found["node"]["localName"].as_str();
-                    name.is_some_and(|name| FRAMES.contains(&name))
-                })
+                node.map(|found| is_frame(&found["node"]))
             }
         };
         self.tell("DOM.disable", json!({}))?;
-        is_frame
+        gets_there
+    }
+
+    /// Whether what is typed can get to a frame.
+    pub(super) fn is_frame_focused(&mut self) -> Result<bool, Trouble> {
+        let active = self.call("active", Vec::new(), true)?;
+        let active = active.as_str().unwrap_or_default().to_owned();
+        let node = json!({"objectId": active, "depth": 0});
+        let node = self.tell("DOM.describeNode", node)?["node"].take();
+        let roots = node["shadowRoots"].as_array().into_iter().flatten();
+        let is_closed = roots.clone().any(|root| root["shadowRootType"] == "closed");
+        let gets_there = if is_frame(&node) {
+            true
+        } else if is_closed {
+            // The page only says that it is somewhere behind this wall. There it could be in
+            // any frame.
+            let all = json!({"objectId": active, "depth": -1, "pierce": true});
+            has_frame(&self.tell("DOM.describeNode", all)?["node"])
+        } else {
+            false
+        };
+        self.forget(&active)?;
+        Ok(gets_there)
     }
 
     /// The addresses of all frames in the page.
@@ -556,6 +566,26 @@ impl Drop for Session {
 fn text(answer: &Value, name: &str) -> Result<String, Trouble> {
     let text = answer[name].as_str().map(str::to_owned);
     text.ok_or_else(|| Trouble::Refused(format!("it said nothing about its {name}")))
+}
+
+/// Whether a node shows a page of its own.
+fn is_frame(node: &Value) -> bool {
+    const FRAMES: [&str; 6] = [
+        "iframe",
+        "frame",
+        "object",
+        "embed",
+        "fencedframe",
+        "portal",
+    ];
+    let name = node["localName"].as_str();
+    name.is_some_and(|name| FRAMES.contains(&name))
+}
+
+/// Whether there is a frame in a node, also behind closed walls.
+fn has_frame(node: &Value) -> bool {
+    let below = ["children", "shadowRoots"].map(|name| node[name].as_array());
+    is_frame(node) || below.into_iter().flatten().flatten().any(has_frame)
 }
 
 /// What a function gave back.
