@@ -74,6 +74,10 @@ pub struct StepResult {
     /// model found another way that was proven.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replay: Option<&'static str>,
+    /// It is proven, but the checks after it already held before it began. So they don't show
+    /// that it did anything (VER-10).
+    #[serde(rename = "already_true", skip_serializing_if = "std::ops::Not::not")]
+    pub was_true: bool,
     /// Why the recording no longer fits.
     #[serde(skip)]
     pub(crate) unfit: Option<String>,
@@ -103,6 +107,7 @@ impl StepResult {
             flaky: false,
             screenshot_path: None,
             replay: None,
+            was_true: false,
             unfit: None,
             verdict: None,
         }

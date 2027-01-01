@@ -53,6 +53,7 @@ pub(crate) fn replay(
                 return Ok(Replayed::Over(reason));
             }
             let seen = watch.look(adapter, false)?;
+            watch.look_ahead(&seen, adapter.name());
             if !seen.alive {
                 let problem = seen.error;
                 let problem = problem.unwrap_or_else(|| "target process exited".to_owned());

@@ -80,6 +80,10 @@ pub(crate) struct Watch<'a> {
     pub(crate) follower: Option<&'a mut dyn Follower>,
     /// The application as somebody has looked at it since, for a picture of a finding.
     pub(crate) newer: Option<Observation>,
+    /// The checks of a step that has begun. They are evaluated once on its first look (VER-10).
+    pub(crate) awaited: Option<Vec<&'a Check>>,
+    /// They all held then, so they don't show that the step did anything.
+    pub(crate) was_true: bool,
     /// What was done in this step, for its recording.
     pub(crate) taken: Taken,
     /// What the person should hear that isn't part of a step.
@@ -154,6 +158,13 @@ impl Watch<'_> {
             follower.sees(&picture, &name);
         }
         Ok(seen)
+    }
+
+    /// Evaluate the checks of the step on its first look.
+    pub(crate) fn look_ahead(&mut self, seen: &Observation, adapter: &str) {
+        if let Some(checks) = self.awaited.take() {
+            self.was_true = seen.alive && checks::hold_on(&checks, seen, adapter, self.project);
+        }
     }
 
     /// Look once more after a failure, because a picture can show what went wrong.
@@ -242,7 +253,20 @@ pub(crate) struct Sentence<'a> {
 
 /// Carry out a sentence, as it is recorded or with the model, and try it again if it doesn't
 /// work.
-pub(crate) fn sentence(
+pub(crate) fn sentence<'a>(
+    sentence: &Sentence<'a>,
+    actor: &mut Actor<'_>,
+    adapter: &mut dyn Adapter,
+    watch: &mut Watch<'a>,
+) -> Result<StepResult, Trouble> {
+    watch.awaited = Some(sentence.checks.clone());
+    watch.was_true = false;
+    let mut result = carry_out(sentence, actor, adapter, watch)?;
+    result.was_true = watch.was_true;
+    Ok(result)
+}
+
+fn carry_out(
     sentence: &Sentence<'_>,
     actor: &mut Actor<'_>,
     adapter: &mut dyn Adapter,
@@ -441,6 +465,7 @@ impl Actor<'_> {
         }
         let sees = self.sees == Some(true);
         let mut seen = watch.look(adapter, sees)?;
+        watch.look_ahead(&seen, adapter.name());
         if !seen.alive {
             return wrong(
                 seen.error

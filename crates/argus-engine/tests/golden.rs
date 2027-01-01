@@ -87,8 +87,18 @@ fn tests_run_as_in_python() {
     }
     assert_eq!(cases.len(), expected.len());
     let differences = cases.iter().filter_map(|case| {
-        let found = outcome(case);
+        let mut found = outcome(case);
         let wanted = &mut expected[&case.name];
+        // Only this version tells whether the checks held before the step already (VER-10).
+        let steps = found["result"]["steps"].as_array_mut().unwrap();
+        let steps = steps.iter_mut().filter_map(Value::as_object_mut);
+        let marks = steps.filter_map(|step| step.remove("already_true"));
+        if marks.count() > 0 {
+            let report = found["report"].as_str().unwrap();
+            let without = report.replace(", already true before the step", "");
+            assert_ne!(report, without);
+            found["report"] = without.into();
+        }
         if case.policy.is_some() {
             // Only this version has the rule in the number of the settings.
             let number = "/evidence/0/1/run/configuration_commitment/value";

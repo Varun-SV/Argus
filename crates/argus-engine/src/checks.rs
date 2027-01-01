@@ -137,6 +137,19 @@ pub(crate) fn pause_after(looks: usize, waited: Duration) -> Duration {
     pause.max(waited.mul_f64(SHARE)).min(LONGEST_PAUSE)
 }
 
+/// Whether all of these checks hold on a look that is there already. If there are none, nothing
+/// does.
+pub(crate) fn hold_on(
+    checks: &[&Check],
+    seen: &Observation,
+    adapter: &str,
+    project: &Path,
+) -> bool {
+    let holds =
+        |check: &&Check| Question::new(check, adapter, project).answer(seen).0 == Answer::Holds;
+    !checks.is_empty() && checks.iter().all(holds)
+}
+
 /// Wait until each of these checks holds once. The text says which one doesn't.
 ///
 /// This is no result of a check. It only tells whether what was done so far was enough.

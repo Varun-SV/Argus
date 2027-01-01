@@ -110,7 +110,7 @@ pub(crate) fn reports_of(
 pub(crate) const REFUSED: &str = "the model wanted something that was refused, and the evidence \
                                   counts a run with such an action as an error";
 
-impl Run<'_> {
+impl<'a> Run<'a> {
     /// Run the test. Whatever goes wrong is part of the result.
     pub fn start(mut self) -> RunResult {
         let policy = self.policy;
@@ -204,6 +204,8 @@ impl Run<'_> {
             has_refused: false,
             follower,
             newer: None,
+            awaited: None,
+            was_true: false,
             taken: Taken::default(),
             warnings: Vec::new(),
         };
@@ -266,7 +268,7 @@ impl Run<'_> {
     fn go(
         &mut self,
         result: &mut RunResult,
-        watch: &mut Watch<'_>,
+        watch: &mut Watch<'a>,
         tape: &mut Tape,
     ) -> &'static str {
         if !self.test.staging.is_empty() || !self.test.collect.is_empty() {
@@ -336,12 +338,13 @@ impl Run<'_> {
         &mut self,
         actor: &mut Actor<'_>,
         result: &mut RunResult,
-        watch: &mut Watch<'_>,
+        watch: &mut Watch<'a>,
         tape: &mut Tape,
         course: &mut Course,
     ) -> Result<(), Trouble> {
         let mut is_told = false;
-        for (index, step) in self.test.steps.iter().enumerate() {
+        let steps = &self.test.steps;
+        for (index, step) in steps.iter().enumerate() {
             let began = self.clock.now();
             let is_teardown = step.kind() == "teardown";
             let skip =
@@ -360,7 +363,6 @@ impl Run<'_> {
             let mut ended = match step {
                 Step::Check(check) => step::check(check, index, self.adapter, watch)?,
                 Step::Sentence { text, .. } if step.needs_model() => {
-                    let steps = &self.test.steps;
                     let checks = verdicts::checks_after(steps, index);
                     let checks = steps[checks].iter().filter_map(|step| match step {
                         Step::Check(check) => Some(check),
@@ -426,6 +428,7 @@ impl Run<'_> {
         let verdicts = verdicts::classify(&self.test.steps, &outcomes, self.adapter.name());
         for (step, verdict) in result.steps.iter_mut().zip(verdicts) {
             step.verdict = verdict;
+            step.was_true &= verdict == Some(Verdict::Proven);
             if verdict == Some(Verdict::Proven) && step.unfit.is_some() {
                 step.replay = Some(HEALED);
             }

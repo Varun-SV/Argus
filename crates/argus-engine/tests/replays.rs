@@ -619,3 +619,31 @@ fn a_model_that_is_away_is_said_to_be() {
          \"Sign in\""
     );
 }
+
+/// VER-10: a check that held before the step doesn't show that the step did anything.
+#[test]
+fn what_was_true_before_is_marked() {
+    let test = TEST.to_owned()
+        + "  - Look around\n  - assert: {text_visible: Hello}\n\
+           \x20 - assert: {url_contains: list}\n\
+           \x20 - Throw the bread away\n  - assert: {text_visible: Hello}\n\
+           \x20 - assert: {text_visible: Goodbye, within: 0}\n";
+    let answers = [signs_in(), vec![click(1), done(), click(2), done()]].concat();
+    let (mut shop, mut project) = (Shop::new(), Project::new());
+    for model in [Script::of(&answers), Script::of(&[done()])] {
+        let result = project.run(&test, &mut shop, &model, Replay::Auto);
+        let marks: Vec<_> = result
+            .steps
+            .iter()
+            .filter(|step| step.verdict.is_some())
+            .map(|step| (step.was_true, step.verdict.unwrap().name()))
+            .collect();
+        // The last one isn't proven at all.
+        assert_eq!(
+            marks,
+            [(false, "proven"), (true, "proven"), (false, "failed")]
+        );
+        assert_eq!(result.document()["steps"][2]["already_true"], true);
+        assert!(result.document()["steps"][0].get("already_true").is_none());
+    }
+}

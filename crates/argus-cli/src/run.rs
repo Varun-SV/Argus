@@ -356,6 +356,10 @@ fn print_summary(result: &RunResult) {
         let name = styled(QUIET, "plain-language steps:");
         anstream::println!("{name} {verdicts}");
     }
+    for step in result.steps.iter().filter(|step| step.was_true) {
+        let text = shown(&step.text);
+        anstream::println!("  already true before the step: {text}");
+    }
     if let Some(recordings) = &result.recordings {
         print_recordings(recordings, result);
     }

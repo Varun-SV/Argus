@@ -269,6 +269,8 @@ impl Roam<'_> {
             has_refused: false,
             follower,
             newer: None,
+            awaited: None,
+            was_true: false,
             taken: Taken::default(),
             warnings: Vec::new(),
         };

@@ -2,6 +2,9 @@
 
 use crate::result::{RunResult, Status};
 
+/// What is said beside a proof that the step may have had nothing to do with.
+const WAS_TRUE: &str = ", already true before the step";
+
 fn sign(status: Status) -> &'static str {
     match status {
         Status::Pass => "✅",
@@ -52,9 +55,10 @@ pub(crate) fn of(result: &RunResult) -> String {
         .map(str::to_owned),
     );
     for step in &result.steps {
-        let verdict = step
-            .verdict
-            .map_or_else(String::new, |verdict| format!(" ({})", verdict.name()));
+        let verdict = step.verdict.map_or_else(String::new, |verdict| {
+            let mark = if step.was_true { WAS_TRUE } else { "" };
+            format!(" ({}{mark})", verdict.name())
+        });
         lines.push(format!(
             "| {} | {} | {} | {} {}{verdict} | {:.1}s |",
             step.index + 1,
@@ -79,7 +83,8 @@ pub(crate) fn of(result: &RunResult) -> String {
             format!("**Kind:** {}  ", step.kind),
         ]);
         if let Some(verdict) = step.verdict {
-            lines.push(format!("**Confirmed:** {}  ", verdict.name()));
+            let mark = if step.was_true { WAS_TRUE } else { "" };
+            lines.push(format!("**Confirmed:** {}{mark}  ", verdict.name()));
         }
         if let Some(replay) = step.replay {
             lines.push(format!("**Recording:** {replay}  "));
