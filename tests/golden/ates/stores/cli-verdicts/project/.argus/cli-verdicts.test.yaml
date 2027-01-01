@@ -1,0 +1,23 @@
+name: CLI step verdicts
+target:
+  adapter: cli
+  launch: 'python3 -c "print(''OK'')"'
+continue_on_failure: true
+steps:
+  - "Check that the invoice total is 500 dollars"
+  - "Check that the program is running"
+  - assert:
+      process_running: true
+  - "Check that the program says OK"
+  - assert:
+      text_visible: "OK"
+  - "Check that the program ends normally"
+  - assert:
+      exit_code_is: 0
+  - "Check that the program says goodbye"
+  - assert:
+      stdout_contains: "goodbye"
+      within: 0
+teardown:
+  - "Delete the draft"
+  - close
