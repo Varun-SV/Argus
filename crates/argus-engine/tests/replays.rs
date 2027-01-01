@@ -544,6 +544,19 @@ fn only_what_was_proven_is_recorded() {
     assert!(!project.file().exists());
 }
 
+/// A step that only looks has nothing to do again. Its checks decide.
+#[test]
+fn a_step_without_actions_needs_no_model_either() {
+    let test = TEST.to_owned() + "  - Look at the list\n  - assert: {url_contains: list}\n";
+    let (mut shop, mut project) = (Shop::new(), Project::new());
+    let model = Script::of(&[signs_in(), vec![done()]].concat());
+    let result = project.run(&test, &mut shop, &model, Replay::Auto);
+    assert_eq!(result.recordings.unwrap().recorded, 2);
+    let result = project.run(&test, &mut shop, &Script::away(), Replay::Only);
+    assert_eq!(result.status.name(), "pass", "{:?}", result.steps);
+    assert_eq!(result.recordings.unwrap().replayed, 2);
+}
+
 #[test]
 fn a_recording_is_only_for_its_test() {
     let mut shop = Shop::new();
