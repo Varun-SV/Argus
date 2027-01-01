@@ -193,15 +193,16 @@ impl PartialEq for Evidence<'_> {
 }
 
 impl<'a> Evidence<'a> {
+    pub(crate) const FIELDS: [&'static str; 5] = [
+        "disposition",
+        "value",
+        "reason",
+        "secret_refs",
+        "protected_ref",
+    ];
+
     pub(crate) fn read(record: &'a Map<String, Value>) -> Option<Self> {
-        let known = [
-            "disposition",
-            "value",
-            "reason",
-            "secret_refs",
-            "protected_ref",
-        ];
-        let fields = Fields::of(record, "evidence", &known).ok()?;
+        let fields = Fields::of(record, "evidence", &Self::FIELDS).ok()?;
         let disposition = fields.word("disposition", &DISPOSITIONS).ok()?;
         let value = record.get("value").unwrap_or(&Value::Null);
         let reason = fields.maybe("reason", Fields::text).ok()?;
