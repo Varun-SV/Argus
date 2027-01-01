@@ -19,6 +19,7 @@ anstyle.workspace = true
 argus-core.workspace = true
 clap.workspace = true
 rpassword.workspace = true
+terminal_size.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
