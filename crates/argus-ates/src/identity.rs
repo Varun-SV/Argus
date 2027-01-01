@@ -140,7 +140,7 @@ pub(crate) fn source_of(test: &TestSpec) -> Value {
             "sha256": file.sha256,
         })
     });
-    json!({
+    let mut source = json!({
         "kind": "test_spec",
         "name": test.name,
         "adapter": test.adapter,
@@ -150,7 +150,21 @@ pub(crate) fn source_of(test: &TestSpec) -> Value {
         "retries": test.retries,
         "staging": staging.collect::<Vec<_>>(),
         "collect": test.collect.iter().map(ToString::to_string).collect::<Vec<_>>(),
-    })
+    });
+    // As above.
+    for (name, rules) in [
+        ("allowed_origins", texts(&test.allow.origins)),
+        ("allowed_commands", texts(&test.allow.commands)),
+    ] {
+        if !rules.is_empty() {
+            source[name] = rules.into();
+        }
+    }
+    source
+}
+
+fn texts(items: &[impl ToString]) -> Vec<String> {
+    items.iter().map(ToString::to_string).collect()
 }
 
 /// What makes a test the same one in every run: its name and its file.

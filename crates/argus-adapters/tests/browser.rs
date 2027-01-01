@@ -429,7 +429,8 @@ fn drawn_checkboxes_can_be_used() {
     let page = "<label><input type='checkbox' style='opacity:0'><i>Terms</i></label>\
                 <input type='checkbox' id='news' style='display:none'><label for='news'>News</label>\
                 <label for='size'>Size</label><select id='size'><option>Small</option>\
-                <option value='L'>Large  one</option><option disabled>Huge</option></select>\
+                <option value='L'>Large  one</option><option disabled>Huge</option>\
+                <optgroup label='Later' disabled><option>Giant</option></optgroup></select>\
                 <select onchange='selectedIndex = 0'><option>Free</option><option>Paid</option></select>\
                 <input type='checkbox' aria-label='Payment succeeded' style='opacity:0'>";
     let Some(mut browser) = open(&site.page("/", page)) else {
@@ -461,16 +462,16 @@ fn drawn_checkboxes_can_be_used() {
         )
         .unwrap();
     }
-    let size = |text: &str| json!({"action": "type", "element_id": 2, "text": text});
+    let choose = |text: &str| json!({"action": "type", "element_id": 2, "text": text});
     assert_eq!(
-        act(&mut browser, &size("large ONE")).unwrap(),
+        act(&mut browser, &choose("large ONE")).unwrap(),
         "chose 'Large one' in element 2"
     );
-    let problem = act(&mut browser, &size("Huge")).unwrap_err();
-    assert!(
-        problem.contains("has no option 'Huge'. It has: 'Small', 'Large one'"),
-        "{problem}"
-    );
+    for size in ["Huge", "Giant"] {
+        let problem = act(&mut browser, &choose(size)).unwrap_err();
+        let why = format!("has no option '{size}'. It has: 'Small', 'Large one'");
+        assert!(problem.ends_with(&why), "{problem}");
+    }
     let paid = json!({"action": "type", "element_id": 3, "text": "Paid"});
     assert_eq!(
         act(&mut browser, &paid).unwrap_err(),
@@ -567,6 +568,34 @@ fn a_page_is_drawn_before_anything_is_typed() {
     act(&mut browser, &json!({"action": "type", "text": "abc\n"})).unwrap();
     let address = look(&mut browser).address.unwrap();
     assert!(address.ends_with("/found?q=abc"), "{address}");
+}
+
+/// The next page may be one where nothing is allowed.
+#[test]
+fn the_rest_of_a_text_is_not_for_the_next_page() {
+    let site = Site::new();
+    let next = "<title>next</title><input autofocus oninput='document.title = value'>";
+    site.page("/next?q=abc", next);
+    let form = "<form action='/next'><input name='q' autofocus></form>";
+    let Some(mut browser) = open(&site.page("/", form)) else {
+        return;
+    };
+    let action = json!({"action": "type", "text": "abc\nsecret"});
+    assert_eq!(
+        act(&mut browser, &action).unwrap(),
+        r"typed only 'abc\n', because the page changed then"
+    );
+    assert_eq!(look(&mut browser).title, "next");
+    // Where a line end is only that, everything is typed.
+    let text = "<textarea autofocus oninput='document.title = value.length'></textarea>";
+    let note = site.page("/note", text);
+    act(&mut browser, &json!({"action": "navigate", "url": note})).unwrap();
+    let action = json!({"action": "type", "text": "one\r\ntwo\n\nthree"});
+    assert_eq!(
+        act(&mut browser, &action).unwrap(),
+        r"typed 'one\ntwo\n\nthree'"
+    );
+    assert_eq!(look(&mut browser).title, "14");
 }
 
 /// A page that is on its way is waited for, and one that never comes is a failure.
