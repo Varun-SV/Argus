@@ -390,10 +390,11 @@ impl Actor<'_> {
             .and_then(|action| adapter.check(&action).map(|()| action))
             .and_then(|action| {
                 // A link may have led anywhere since the last look.
-                let address = adapter.address()?;
-                let address = address.as_deref().unwrap_or("about:blank");
-                let checked = self.scope.check_on_page(&action, address);
-                checked.map(|()| action).map_err(&mut blocked)
+                if let Some(address) = adapter.address()? {
+                    let checked = self.scope.check_on_page(&action, &address);
+                    checked.map_err(&mut blocked)?;
+                }
+                Ok(action)
             });
         // A button that is covered or gone is a plan that no longer fits. It is no action.
         // To find out, the browser scrolls, and a page that isn't allowed would notice.
