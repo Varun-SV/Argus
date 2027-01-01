@@ -341,7 +341,12 @@ fn python_and_a_shell_answer() {
     if python.observe(false).unwrap().end == Some(End::NotFound) {
         return; // It isn't part of every computer.
     }
-    assert!(python.observe(false).unwrap().has_text(">>>"));
+    // On a slow computer it is quiet for a while between its first lines and this.
+    let began = Instant::now();
+    while !python.observe(false).unwrap().has_text(">>>") {
+        assert!(began.elapsed() < Duration::from_secs(20), "no prompt");
+        sleep(Duration::from_millis(50));
+    }
     act(&mut python, &typed("number = 6 * 7"));
     let (note, seen) = act(&mut python, &typed("print('it is', number, 'café')"));
     assert!(
