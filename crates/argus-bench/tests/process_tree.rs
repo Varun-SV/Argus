@@ -50,7 +50,6 @@ fn as_u64(v: &Value) -> u64 {
     v.as_u64().unwrap_or_else(|| panic!("not a u64: {v}"))
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn tracked_process_name_follows_exec_without_changing_identity() {
     use std::io::Write;
@@ -68,12 +67,14 @@ fn tracked_process_name_follows_exec_without_changing_identity() {
     let ready = child.stdin.take().unwrap().write_all(b"ready\n");
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut after = None;
-    let executable = format!("/proc/{pid}/exe");
     while Instant::now() < deadline {
-        // Read the kernel link independently of sysinfo's cached process names.
-        if std::fs::read_link(&executable)
-            .is_ok_and(|path| path.file_name().is_some_and(|name| name == "sleep"))
-        {
+        // Ask the system independently of sysinfo's cached process names.
+        let ps = Command::new("ps")
+            .args(["-o", "comm=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let command = String::from_utf8_lossy(&ps.stdout).into_owned();
+        if Path::new(command.trim()).file_name() == Some("sleep".as_ref()) {
             after = source.snapshot().into_iter().find(|p| p.pid == pid);
             break;
         }

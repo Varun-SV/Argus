@@ -181,7 +181,7 @@ The operator accepted both recommendations ([specification §18, R-6](specificat
 
 Mocks never stand in for these.
 
-**Capsules.** P6 libvirt acceptance runs on a KVM host. GitHub's `ubuntu-24.04` runners are such a host: the [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) start real Ubuntu guests there. It covers isolation (the network and nwfilter rules), overlay lifecycle, preflight failures and the native guest agent.
+**Capsules.** P6 libvirt acceptance runs on a KVM host. GitHub's `ubuntu-24.04` runners are such a host: the [native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml) of the Python version, on `main` since PR #57, start real Ubuntu guests there. The acceptance covers isolation (the network and nwfilter rules), overlay lifecycle, preflight failures and the native guest agent.
 
 What those checks showed on 2026-12-31, with the repaired Python providers:
 
