@@ -42,9 +42,9 @@ static KNOWN: Mutex<Known> = Mutex::new(Known {
 /// The folder or the counter can't be used, leads out of the project, or is locked by
 /// another program for more than 30 seconds.
 pub fn reserve(project_dir: &Path, keep: Option<u128>) -> io::Result<u128> {
-    let runs_dir = runs_dir(project_dir)?;
+    let runs_dir = paths::own_folder(project_dir, &[".argus", "runs"])?;
     let path = runs_dir.join(COUNTER);
-    refuse_link(&path)?;
+    paths::refuse_link(&path)?;
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -130,42 +130,6 @@ fn lock(file: &File) -> io::Result<()> {
             }
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
         }
-    }
-}
-
-/// `.argus/runs`, created where it is missing. A link in place of one of the two folders
-/// would send results out of the project.
-fn runs_dir(project_dir: &Path) -> io::Result<PathBuf> {
-    let project = fs::canonicalize(project_dir).and_then(|_| paths::resolve(project_dir))?;
-    let mut folder = project;
-    for name in [".argus", "runs"] {
-        folder.push(name);
-        refuse_link(&folder)?;
-        match fs::create_dir(&folder) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-        refuse_link(&folder)?;
-        if !folder.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotADirectory,
-                format!("{} is not a folder", folder.display()),
-            ));
-        }
-    }
-    Ok(folder)
-}
-
-fn refuse_link(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(found) if paths::is_link(&found) => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} cannot be a link to somewhere else", path.display()),
-        )),
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
     }
 }
 
