@@ -19,6 +19,8 @@ from argus.capsule.base import (
     CapsuleRequest,
     CapsuleSettings,
     FailureCapsule,
+    describe_error,
+    raise_cleanup_failure,
 )
 from argus.capsule.bootstrap import (
     CapsuleBootstrapAttempt,
@@ -127,6 +129,9 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
                     explicit_transfers=True,
                     failure_retention=True,
                     egress_allowlist=True,
+                    protected_bootstrap_media=(
+                        IsolatedHyperVProvider.provider_capabilities.protected_bootstrap_media
+                    ),
                 )
 
             return SecureHyperVProvider()
@@ -469,9 +474,10 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
                             current.capsule_id,
                             CapsuleLifecycleState.RECOVERY_REQUIRED.value,
                         )
-                        raise ExecutionEnvironmentError(
+                        raise_cleanup_failure(exc, ExecutionEnvironmentError(
                             "failed Capsule generation could not be stopped safely"
-                        ) from stop_exc
+                            f"{self._safe_cause(stop_exc)}"
+                        ), hide_cause=True)
                 if attached:
                     try:
                         self.provider.detach_bootstrap(current, media)
@@ -480,9 +486,10 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
                             current.capsule_id,
                             CapsuleLifecycleState.RECOVERY_REQUIRED.value,
                         )
-                        raise ExecutionEnvironmentError(
+                        raise_cleanup_failure(exc, ExecutionEnvironmentError(
                             "failed Capsule generation has uncertain bootstrap detachment"
-                        ) from detach_exc
+                            f"{self._safe_cause(detach_exc)}"
+                        ), hide_cause=True)
                 try:
                     self._destroy_bootstrap_material(attempt, media)
                 except Exception:
@@ -490,9 +497,9 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
                         current.capsule_id,
                         CapsuleLifecycleState.RECOVERY_REQUIRED.value,
                     )
-                    raise ExecutionEnvironmentError(
+                    raise_cleanup_failure(exc, ExecutionEnvironmentError(
                         "failed Capsule generation has uncertain material cleanup"
-                    ) from None
+                    ), hide_cause=True)
                 if index + 1 < attempts and isinstance(exc, Exception):
                     continue
                 registry.transition(
@@ -546,11 +553,7 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
                         environment_id=self.settings.environment_id,
                         base_image_sha256=self.settings.base_image_sha256,
                         effective_execution_mode=mode,
-                        network_policy_identity=(
-                            self.settings.network_mode
-                            + ":"
-                            + ",".join(self.settings.egress_allowlist)
-                        ),
+                        network_policy_identity=self._network_policy_identity(),
                     )
                 )
                 record_created = True
@@ -584,12 +587,12 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
                                 capsule_id,
                                 CapsuleLifecycleState.RECOVERY_REQUIRED.value,
                             )
-                        raise ExecutionCleanupError(
+                        raise_cleanup_failure(prepare_exc, ExecutionCleanupError(
                             "provisioned Capsule preparation failed and destroy is uncertain; "
                             f"prepare{self._safe_cause(prepare_exc)}; "
                             f"destroy{self._safe_cause(cleanup_exc)}; "
                             f"VM {handle.vm_name} and {handle.root_dir} were kept"
-                        ) from None
+                        ), hide_cause=True)
                 if record_created:
                     registry.transition(
                         capsule_id,
@@ -638,10 +641,10 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
             cleanup_exc = self._rollback_handle(handle)
             self._session_token_rotated = False
             if cleanup_exc is not None:
-                raise ExecutionEnvironmentError(
+                raise_cleanup_failure(prepare_exc, ExecutionEnvironmentError(
                     "secure Capsule preparation failed and rollback also failed: "
-                    f"prepare={prepare_exc}; cleanup={cleanup_exc}"
-                ) from prepare_exc
+                    f"prepare={describe_error(prepare_exc)}; cleanup={cleanup_exc}"
+                ))
             raise
 
     def prepare(self) -> None:
@@ -692,6 +695,9 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
             )
         return mode
 
+    def _network_policy_identity(self) -> str:
+        return self.settings.network_mode + ":" + ",".join(self.settings.egress_allowlist)
+
     def _verify_retained_ownership(
         self,
         registry: CapsuleControlRegistry,
@@ -702,6 +708,11 @@ class SecureCapsuleExecutionEnvironment(CapsuleExecutionEnvironment):
                 or record.base_image_sha256 != self.settings.base_image_sha256):
             raise ExecutionEnvironmentError(
                 "retained Capsule belongs to a different environment or base image"
+            )
+        if record.network_policy_identity != self._network_policy_identity():
+            raise ExecutionEnvironmentError(
+                "retained Capsule was isolated under other network settings; restore them "
+                "before reconnecting"
             )
         resource_id, disk_id = self.provider.inspect_ownership(handle)
         if (

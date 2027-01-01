@@ -73,7 +73,7 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 
 ### State of the items on 2027-01-01
 
-"On `main`" means `fb0cbfe`. The newest published version is 0.1.12; it contains everything merged on December 31 but not the desktop app of December 25.
+"On `main`" means `fb0cbfe`, and for ARG-19 to ARG-28 the merge of PR #57. The newest published version is 0.1.12; it contains everything merged on December 31 but not the desktop app of December 25.
 
 | Item | State |
 |---|---|

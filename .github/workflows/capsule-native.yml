@@ -5,10 +5,12 @@ name: Capsule native checks
 on:
   pull_request:
     paths:
+      - "argus/adapters/**"
       - "argus/capsule/**"
       - "argus/execution/**"
       - "argus/provisioning/**"
       - "argus/gui/capsule_checks.py"
+      - "pyproject.toml"
       - "tests/native/**"
       - ".github/workflows/capsule-native.yml"
   workflow_dispatch:

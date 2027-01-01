@@ -359,6 +359,25 @@ def test_interrupted_startup_is_cleaned_up_and_not_retried(tmp_path, monkeypatch
     assert record.lifecycle_state == CapsuleLifecycleState.DESTROYED.value
 
 
+@pytest.mark.parametrize("failing", ["stop_existing", "detach_bootstrap", "destroy"])
+def test_an_interrupt_stays_one_when_the_clean_up_fails(tmp_path, monkeypatch, caplog, failing):
+    env, provider = _environment(tmp_path)
+
+    def interrupted(handle, request):
+        provider.starts.append(request)
+        raise KeyboardInterrupt
+
+    def busy(*args):
+        raise CapsuleError("virtual switch is busy")
+
+    monkeypatch.setattr(provider, "start_existing", interrupted)
+    monkeypatch.setattr(provider, failing, busy)
+    with pytest.raises(KeyboardInterrupt):
+        env.prepare()
+    assert len(provider.starts) == 1
+    assert "virtual switch is busy" in caplog.text
+
+
 @pytest.mark.parametrize("error, reported", [
     (CapsuleError("guest got no address within 120 seconds"), "guest got no address within 120 seconds"),
     (OSError("/private/path and other host detail"), "(OSError)"),
@@ -564,6 +583,22 @@ def test_host_restart_restores_quarantined_reference_without_adopting_lost_state
     (env.settings.resolved_control_root / (retained.capsule_id + ".json")).unlink()
     with pytest.raises(ExecutionEnvironmentError, match="durable ownership is invalid"):
         fresh.restore_failure(metadata)
+
+
+def test_kept_capsule_is_not_started_under_other_network_settings(tmp_path):
+    env, provider = _environment(tmp_path)
+    env.prepare()
+    env.record_failure("assertion")
+    env.close()
+    metadata = Path(env._retained_failure.root_dir) / "failure-capsule.json"
+    env._retained_failure.persist(metadata)
+    wider = replace(env.settings, network_mode="allowlist", egress_allowlist=("10.0.0.0/8",))
+    fresh = SecureCapsuleExecutionEnvironment("cli", wider, provider=provider, client_factory=LifecycleClient)
+    fresh.restore_failure(metadata)
+    starts = len(provider.starts)
+    with pytest.raises(ExecutionEnvironmentError, match="other network settings"):
+        fresh.reconnect_failure()
+    assert len(provider.starts) == starts
 
 
 def test_restored_mode_policy_uses_retained_mode_before_provider_mutation(tmp_path):

@@ -6,7 +6,14 @@ import ipaddress
 from dataclasses import replace
 from pathlib import Path
 
-from argus.capsule.base import CapsuleCleanupError, CapsuleError, CapsuleHandle, CapsuleRequest
+from argus.capsule.base import (
+    CapsuleCleanupError,
+    CapsuleError,
+    CapsuleHandle,
+    CapsuleRequest,
+    describe_error,
+    raise_cleanup_failure,
+)
 from argus.capsule.hyperv import HOST_SWITCH_IPV4_FUNCTION, HyperVProvider, _ps_quote
 from argus.capsule.provider_identity import (
     mutable_disk_identity,
@@ -143,6 +150,12 @@ class IsolatedHyperVProvider(HyperVProvider):
             f"$vm={_ps_quote(vm_name)}",
             "Get-VMNetworkAdapterExtendedAcl -VMName $vm -ErrorAction SilentlyContinue | "
             "Remove-VMNetworkAdapterExtendedAcl -ErrorAction Stop",
+            # The lowest weights, but added first: if a later rule fails, what is left of
+            # this Capsule reaches nothing, whoever starts it.
+            "Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Deny "
+            "-Direction Inbound -Weight 1",
+            "Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Deny "
+            "-Direction Outbound -Weight 1",
         ]
 
         weight = 1000
@@ -181,14 +194,6 @@ class IsolatedHyperVProvider(HyperVProvider):
                 )
                 weight -= 1
 
-        commands.extend(
-            [
-                "Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Deny "
-                "-Direction Inbound -Weight 1",
-                "Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Deny "
-                "-Direction Outbound -Weight 1",
-            ]
-        )
         self._run_ps("; ".join(commands), 45)
 
     def _disable_and_verify_integration_service(
@@ -349,10 +354,10 @@ class IsolatedHyperVProvider(HyperVProvider):
         except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             cleanup_exc = self._cleanup_partial(vm_name, root)
             if cleanup_exc is not None:
-                raise CapsuleError(
+                raise_cleanup_failure(create_exc, CapsuleError(
                     "Hyper-V Capsule creation failed and partial cleanup also failed: "
-                    f"create={create_exc}; cleanup={cleanup_exc}"
-                ) from create_exc
+                    f"create={describe_error(create_exc)}; cleanup={cleanup_exc}"
+                ))
             raise
 
 
@@ -490,10 +495,10 @@ class IsolatedHyperVProvider(HyperVProvider):
                 vm_name, root, expected_vm_path=vm_path / vm_name, expected_disk=child_vhd,
             )
             if cleanup_exc is not None:
-                raise CapsuleCleanupError(
+                raise_cleanup_failure(create_exc, CapsuleCleanupError(
                     "Hyper-V stopped allocation failed and cleanup also failed: "
-                    f"create={create_exc}; cleanup={cleanup_exc}"
-                ) from create_exc
+                    f"create={describe_error(create_exc)}; cleanup={cleanup_exc}"
+                ))
             raise
 
     def inspect_ownership(self, handle: CapsuleHandle) -> tuple[str, str]:

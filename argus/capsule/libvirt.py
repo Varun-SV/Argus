@@ -43,6 +43,8 @@ from argus.capsule.base import (
     CapsuleRequest,
     CapsuleSettings,
     FailureCapsule,
+    describe_error,
+    raise_cleanup_failure,
 )
 from argus.capsule.files import validate_session_id
 from argus.capsule.provider_identity import (
@@ -826,7 +828,7 @@ class LibvirtProvider(CapsuleProvider):
             except Exception as probe_exc:
                 raise _AmbiguousResourceOwnership(
                     f"could not reconcile {kind} {name!r} after ambiguous {command} failure: "
-                    f"create={create_exc}; probe={probe_exc}"
+                    f"create={describe_error(create_exc)}; probe={probe_exc}"
                 ) from create_exc
             raise
         owned_resources.add(kind)
@@ -1119,15 +1121,15 @@ class LibvirtProvider(CapsuleProvider):
                 remove_nvram=arch == "aarch64",
             )
             if cleanup_exc is not None:
-                raise CapsuleError(
+                raise_cleanup_failure(create_exc, CapsuleError(
                     "libvirt Capsule creation failed and partial cleanup also failed: "
-                    f"create={create_exc}; cleanup={cleanup_exc}"
-                ) from create_exc
+                    f"create={describe_error(create_exc)}; cleanup={cleanup_exc}"
+                ))
             if preserve_storage:
-                raise CapsuleError(
+                raise_cleanup_failure(create_exc, CapsuleError(
                     "libvirt Capsule creation has ambiguous provider ownership; "
                     f"session storage was preserved at {root}: {create_exc}"
-                ) from create_exc
+                ))
             raise
 
     def retain_failure(self, handle: CapsuleHandle, reason: str) -> FailureCapsule:
@@ -1388,15 +1390,15 @@ class LibvirtProvider(CapsuleProvider):
                 remove_nvram=arch == "aarch64",
             )
             if cleanup_exc is not None:
-                raise CapsuleCleanupError(
+                raise_cleanup_failure(create_exc, CapsuleCleanupError(
                     "libvirt stopped allocation failed and cleanup also failed: "
-                    f"create={create_exc}; cleanup={cleanup_exc}"
-                ) from create_exc
+                    f"create={describe_error(create_exc)}; cleanup={cleanup_exc}"
+                ))
             if preserve_storage:
-                raise CapsuleCleanupError(
+                raise_cleanup_failure(create_exc, CapsuleCleanupError(
                     "libvirt allocation has ambiguous provider ownership; "
                     f"storage preserved at {root}: {create_exc}"
-                ) from create_exc
+                ))
             raise
 
     def inspect_ownership(self, handle: CapsuleHandle) -> tuple[str, str]:

@@ -179,6 +179,28 @@ def test_windows_powershell_gets_its_own_module_path(monkeypatch):
     assert "PATH" in {name.upper() for name in seen}
     assert "PSMODULEPATH" not in {name.upper() for name in seen}
 
+    def page(argv, **options):
+        seen.clear()
+        seen.update(options["env"])
+        return subprocess.CompletedProcess(argv, 0, stdout=b"{}", stderr=b"")
+
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    monkeypatch.setattr("argus.gui.capsule_checks.subprocess.run", page)
+    assert capsule_checks.hyperv_host() == {}
+    assert "PSMODULEPATH" not in {name.upper() for name in seen}
+
+
+def test_a_hanging_hyperv_is_named_without_the_script(monkeypatch):
+    def hang(argv, **options):
+        raise subprocess.TimeoutExpired(argv, options["timeout"])
+
+    monkeypatch.setattr("argus.capsule.hyperv.subprocess.run", hang)
+    provider = IsolatedHyperVProvider()
+    provider._powershell = "powershell.exe"
+    with pytest.raises(CapsuleError) as raised:
+        provider._host_switch_ipv4s("Default Switch")
+    assert str(raised.value) == "Hyper-V did not answer within 20 seconds"
+
 
 def test_every_stateful_rule_names_its_protocol(tmp_path):
     rules = [
@@ -189,4 +211,15 @@ def test_every_stateful_rule_names_its_protocol(tmp_path):
     allowed = [rule for rule in rules if "10.20.30.0/24" in rule]
     assert {"TCP", "UDP"} == {word for rule in allowed for word in rule.split() if word in ("TCP", "UDP")}
     weights = [rule.split("-Weight ")[1].split()[0] for rule in rules[: len(rules) // 2]]
-    assert len(weights) == len(set(weights)) + 1  # both final denials share the lowest weight
+    assert len(weights) == len(set(weights)) + 1  # both denials share the lowest weight
+
+
+def test_the_denials_are_in_place_before_anything_is_allowed(tmp_path):
+    """So a rule that Hyper-V refuses leaves a machine that reaches nothing, not an open one."""
+    for script in _collected_scripts(tmp_path):
+        actions = [
+            part.split("-Action ")[1].split()[0] for part in script.split("; ")
+            if part.startswith("Add-VMNetworkAdapterExtendedAcl")
+        ]
+        if actions:
+            assert actions[:2] == ["Deny", "Deny"] and set(actions[2:]) == {"Allow"}

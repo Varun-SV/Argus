@@ -19,6 +19,8 @@ from argus.capsule.base import (
     CapsuleProvider,
     CapsuleRequest,
     FailureCapsule,
+    describe_error,
+    raise_cleanup_failure,
 )
 
 
@@ -151,7 +153,12 @@ class HyperVProvider(CapsuleProvider):
                 creationflags=flags,
                 check=False,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired:
+            # The exception quotes the whole script, which would bury the reason.
+            raise CapsuleError(
+                f"Hyper-V did not answer within {timeout_seconds:.0f} seconds"
+            ) from None
+        except OSError as exc:
             raise CapsuleError(f"Hyper-V PowerShell invocation failed: {exc}") from exc
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or "unknown PowerShell error").strip()
@@ -266,10 +273,10 @@ class HyperVProvider(CapsuleProvider):
         except BaseException as create_exc:  # Ctrl+C must not leave a VM behind
             cleanup_exc = self._cleanup_partial(vm_name, root)
             if cleanup_exc is not None:
-                raise CapsuleError(
+                raise_cleanup_failure(create_exc, CapsuleError(
                     "Hyper-V Capsule creation failed and partial cleanup also failed: "
-                    f"create={create_exc}; cleanup={cleanup_exc}"
-                ) from create_exc
+                    f"create={describe_error(create_exc)}; cleanup={cleanup_exc}"
+                ))
             raise
 
     @staticmethod

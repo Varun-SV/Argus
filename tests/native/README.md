@@ -47,7 +47,7 @@ You need Windows 10 or 11 Pro, Enterprise or Education with Hyper-V turned on, G
 If the run is cut off, remove what it left:
 
 ```powershell
-Get-VM Argus-* | Stop-VM -TurnOff -Force -Passthru | Remove-VM -Force
+Get-VM Argus-* | Where-Object Path -like '*argus-native-*' | Stop-VM -TurnOff -Force -Passthru | Remove-VM -Force
 Remove-LocalUser argus-native -ErrorAction SilentlyContinue
 ```
 

@@ -126,7 +126,7 @@ Then low-priority catch-all rules deny every other inbound and outbound packet. 
 
 The management-host IPv4 address is resolved from the Hyper-V **ManagementOS virtual network adapter attached to the named switch**, not by guessing the default `vEthernet (<switch>)` Windows adapter display name. Renaming the Windows network adapter therefore does not invalidate Capsule isolation setup. Hyper-V itself reports no address for that adapter, so Argus finds the same adapter among the PC's network adapters, by interface identifier or else by MAC address, and reads the address there. The readiness page of the desktop app reads it the same way.
 
-Windows' built-in *Default Switch* has a host address and hands out addresses to guests. An Internal switch that you create has neither: give its host adapter a static address, and the guest a static address or a DHCP server. The Default Switch can change its subnet when the PC restarts, so Argus installs the rules of a kept Capsule again before every start.
+Windows' built-in *Default Switch* has a host address and hands out addresses to guests. An Internal switch that you create has neither: give its host adapter a static address, and the guest a static address or a DHCP server.
 
 Example target-network access:
 
