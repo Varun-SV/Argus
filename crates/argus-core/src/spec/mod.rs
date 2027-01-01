@@ -6,6 +6,8 @@
 
 mod allowed;
 mod checks;
+mod condition;
+mod excerpt;
 mod files;
 
 use std::fmt;
@@ -14,6 +16,8 @@ use std::path::{Path, PathBuf};
 pub use allowed::Allowed;
 pub(crate) use checks::Adapter;
 pub use checks::unusable_checks;
+pub use condition::{Condition, Wanted, Which};
+pub use excerpt::Excerpt;
 pub use files::{GuestPath, StageFile};
 
 use crate::python::{format_g, strip, universal_newlines};
@@ -88,11 +92,29 @@ pub enum Assertion {
     UrlContains,
     /// The title of the page contains it.
     PageTitleContains,
+    /// No text of the target contains it.
+    TextAbsent,
+    /// No element with this name and type is there.
+    ElementAbsent,
+    /// The elements with this name and type can be used, are ticked, or hold a text.
+    ElementState,
+    /// There are so many elements with this name and type.
+    Count,
+    /// Some text of the target fits this pattern.
+    TextMatches,
+    /// What the program printed fits this pattern.
+    StdoutMatches,
+    /// What the program printed as errors fits this pattern.
+    StderrMatches,
+    /// The project has this file.
+    FileExists,
+    /// A file of the project contains a text.
+    FileContains,
 }
 
 impl Assertion {
-    /// Every kind, in the order of Argus's messages.
-    pub const ALL: [Self; 10] = [
+    /// Every kind, in the order of Argus's messages. The Python version knows the first ten.
+    pub const ALL: [Self; 19] = [
         Self::TextVisible,
         Self::WindowTitleContains,
         Self::ElementExists,
@@ -103,6 +125,15 @@ impl Assertion {
         Self::ExitCodeIs,
         Self::UrlContains,
         Self::PageTitleContains,
+        Self::TextAbsent,
+        Self::ElementAbsent,
+        Self::ElementState,
+        Self::Count,
+        Self::TextMatches,
+        Self::StdoutMatches,
+        Self::StderrMatches,
+        Self::FileExists,
+        Self::FileContains,
     ];
 
     /// The name in a test file.
@@ -119,6 +150,15 @@ impl Assertion {
             Self::ExitCodeIs => "exit_code_is",
             Self::UrlContains => "url_contains",
             Self::PageTitleContains => "page_title_contains",
+            Self::TextAbsent => "text_absent",
+            Self::ElementAbsent => "element_absent",
+            Self::ElementState => "element_state",
+            Self::Count => "count",
+            Self::TextMatches => "text_matches",
+            Self::StdoutMatches => "stdout_matches",
+            Self::StderrMatches => "stderr_matches",
+            Self::FileExists => "file_exists",
+            Self::FileContains => "file_contains",
         }
     }
 

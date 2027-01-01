@@ -31,14 +31,21 @@ impl Adapter {
     fn never_shows(self, assertion: Assertion) -> Option<&'static str> {
         use Adapter::{Browser, CommandLine, LinuxDesktop, WindowsDesktop};
         match (assertion, self) {
-            (Assertion::ElementExists, CommandLine | LinuxDesktop) => {
-                Some("reads no interface elements")
-            }
+            (
+                Assertion::ElementExists
+                | Assertion::ElementAbsent
+                | Assertion::ElementState
+                | Assertion::Count,
+                CommandLine | LinuxDesktop,
+            ) => Some("reads no interface elements"),
             (Assertion::DialogOpen, CommandLine | LinuxDesktop | Browser) => {
                 Some("reads no dialogs")
             }
             (
-                Assertion::StdoutContains | Assertion::StderrContains,
+                Assertion::StdoutContains
+                | Assertion::StderrContains
+                | Assertion::StdoutMatches
+                | Assertion::StderrMatches,
                 Browser | WindowsDesktop | LinuxDesktop,
             ) => Some("reads no program output"),
             (Assertion::ExitCodeIs, Browser | WindowsDesktop | LinuxDesktop) => {
@@ -75,8 +82,13 @@ impl Check {
             let reason = Adapter::from_name(adapter)?.never_shows(self.assertion)?;
             let name = adapter.to_lowercase();
             let name = strip(&name);
+            let so = match self.assertion {
+                // It would hold whatever happens.
+                Assertion::ElementAbsent | Assertion::Count => "decide anything",
+                _ => "hold",
+            };
             Some(format!(
-                "the {name} adapter {reason}, so this can never hold"
+                "the {name} adapter {reason}, so this can never {so}"
             ))
         })
     }
@@ -127,6 +139,15 @@ impl Check {
                 Value::Str(text) if Integer::from_python_str(text).is_ok() => return None,
                 _ => "it needs a whole number",
             },
+            Assertion::TextAbsent
+            | Assertion::ElementAbsent
+            | Assertion::ElementState
+            | Assertion::Count
+            | Assertion::TextMatches
+            | Assertion::StdoutMatches
+            | Assertion::StderrMatches
+            | Assertion::FileExists
+            | Assertion::FileContains => return self.condition().err(),
         };
         Some(reason.to_owned())
     }

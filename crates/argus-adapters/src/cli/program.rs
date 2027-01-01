@@ -126,10 +126,11 @@ impl Program {
         self.ended
     }
 
-    /// Everything that it printed, as output and as errors, and how many bytes are missing.
-    pub(super) fn output(&self) -> (String, String, u64) {
+    /// Everything that it printed, as output and as errors, and how many bytes of each are
+    /// missing.
+    pub(super) fn output(&self) -> (String, String, [u64; 2]) {
         let ((stdout, lost), (stderr, more)) = (self.stdout.since(0), self.stderr.since(0));
-        (stdout, stderr, lost + more)
+        (stdout, stderr, [lost, more])
     }
 
     /// Where its output is now.

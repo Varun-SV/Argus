@@ -86,6 +86,14 @@ fn test_files_mean_the_same_as_in_python() {
                 "spec/steps-not-iterable" => "steps must be a list, got: 5",
                 _ => expected["error"]["message"].as_str().unwrap(),
             };
+            // The Python version has only the first kinds of checks.
+            let message = match message.split_once(", text_absent, ") {
+                Some((first, more)) if case == "spec/assert-unknown-kind" => {
+                    assert!(more.ends_with("file_exists, file_contains"), "{more}");
+                    first.to_owned()
+                }
+                _ => message,
+            };
             assert_eq!(message, wanted, "{case}");
         }
         count += 1;
@@ -177,6 +185,147 @@ fn a_check_that_could_never_decide_anything_is_named() {
             Some("reads no interface elements"),
         ),
         ("something-else", "element_exists: a", None),
+        ("web", "text_absent: Error", None),
+        ("web", "text_absent: ' '", Some("no text to look for")),
+        ("web", "element_absent: Save", None),
+        (
+            "web",
+            "element_absent: {name_is: Save, control_type: button}",
+            None,
+        ),
+        (
+            "web",
+            "element_absent: {name_is: a, name: b}",
+            Some("not both"),
+        ),
+        ("web", "element_absent: {}", Some("names no element")),
+        (
+            "web",
+            "element_absent: {role: a}",
+            Some("can't check role; only name, name_is and control_type are"),
+        ),
+        (
+            "cli",
+            "element_absent: a",
+            Some("the cli adapter reads no interface elements, so this can never decide anything"),
+        ),
+        (
+            "x11",
+            "count: {name: a, is: 0}",
+            Some("so this can never decide anything"),
+        ),
+        (
+            "cli",
+            "element_state: {name: a, enabled: true}",
+            Some("so this can never hold"),
+        ),
+        (
+            "web",
+            "element_state: {name: a, checked: true, value: ''}",
+            None,
+        ),
+        ("web", "element_state: {name: a, value: 5}", None),
+        (
+            "web",
+            "element_state: {name: a}",
+            Some("needs enabled, checked or value"),
+        ),
+        (
+            "web",
+            "element_state: {enabled: true}",
+            Some("names no element"),
+        ),
+        (
+            "web",
+            "element_state: {name: a, enabled: 'yes'}",
+            Some("enabled must be true or false, without quotes"),
+        ),
+        (
+            "web",
+            "element_state: {name: a, value: ~}",
+            Some("value must be a text"),
+        ),
+        (
+            "web",
+            "element_state: Save",
+            Some("must be written like {name: I agree, checked: true}"),
+        ),
+        (
+            "web",
+            "element_state: {name: [a], value: b}",
+            Some("name must be one text"),
+        ),
+        ("web", "count: {name: a, is: 3}", None),
+        ("web", "count: {name: a, at_least: 1, at_most: 1}", None),
+        (
+            "web",
+            "count: {name: a}",
+            Some("needs is, at_least or at_most"),
+        ),
+        (
+            "web",
+            "count: {name: a, is: '3'}",
+            Some("is must be a whole number from 0 on"),
+        ),
+        (
+            "web",
+            "count: {name: a, at_most: -1}",
+            Some("at_most must be a whole number from 0 on"),
+        ),
+        (
+            "web",
+            "count: {name: a, at_least: 0}",
+            Some("always at least 0"),
+        ),
+        (
+            "web",
+            "count: {name: a, is: 1, at_most: 2}",
+            Some("can't be together"),
+        ),
+        (
+            "web",
+            "count: {name: a, at_least: 3, at_most: 2}",
+            Some("can never hold"),
+        ),
+        ("cli", r"stdout_matches: '^Order \d+$'", None),
+        ("cli", "stdout_matches: '^$'", None),
+        (
+            "cli",
+            "stdout_matches: '(a'",
+            Some("no pattern that Argus understands: unclosed group"),
+        ),
+        ("cli", "stdout_matches: 'a*'", Some("fits any text")),
+        ("cli", "stdout_matches: '^.{0,10}$'", None),
+        ("cli", "stdout_matches: ''", Some("no text to look for")),
+        ("web", "stderr_matches: a", Some("reads no program output")),
+        ("web", "text_matches: a", None),
+        ("cli", "file_exists: out/a.txt", None),
+        (
+            "cli",
+            "file_exists: ../a.txt",
+            Some("needs a path inside the project"),
+        ),
+        (
+            "cli",
+            "file_exists: /etc/passwd",
+            Some("needs a path inside the project"),
+        ),
+        (
+            "cli",
+            "file_exists: 'C:\\a.txt'",
+            Some("needs a path inside the project"),
+        ),
+        ("gui", "file_contains: {path: a.txt, text: b}", None),
+        (
+            "gui",
+            "file_contains: {path: a.txt}",
+            Some("no text to look for"),
+        ),
+        (
+            "gui",
+            "file_contains: a.txt",
+            Some("must be written like {path: out/report.txt, text: Done}"),
+        ),
     ] {
         let spec = parse(&format!("{RUNS}steps: [Do it, {{assert: {{{check}}}}}]"));
         let found = unusable_checks(&spec.steps, adapter);
@@ -362,5 +511,58 @@ fn a_test_can_allow_more_than_its_target() {
             problem,
             "{allow}"
         );
+    }
+}
+
+/// A pattern that is found in any text proves nothing. One that isn't is never refused.
+#[test]
+fn a_pattern_says_something() {
+    let fits_any = |pattern: &str| {
+        let check = format!("stdout_matches: '{pattern}'");
+        let spec = parse(&format!("{RUNS}steps: [{{assert: {{{check}}}}}]"));
+        let found = unusable_checks(&spec.steps, "cli");
+        assert!(found.len() < 2, "{found:?}");
+        found
+            .iter()
+            .any(|problem| problem.contains("fits any text"))
+    };
+    for pattern in [
+        "a*",
+        "a?b*",
+        "(a*)",
+        "a|b*",
+        "^",
+        "$",
+        "^a*",
+        "a*$",
+        "(^.*)",
+        "(?s)^.*$",
+        r"^[\s\S]*$",
+        r"^(.|\n)*$",
+        r"^\s*(?s:.*)$",
+        "(?m)^.*$",
+        "x|(?m)^(.*)$",
+    ] {
+        assert!(fits_any(pattern), "{pattern}");
+    }
+    for pattern in [
+        "a",
+        "a+",
+        "^$",
+        "^a*$",
+        ".",
+        "^.*$",
+        "^.{0,10}$",
+        "(?s)^.{0,10}$",
+        "^[^a-z]*$",
+        "^([^E]|E[^R])*$",
+        r"\b",
+        "(?m)^a*$",
+        "(?m)^$",
+        r"^\s*$",
+        "^.*x",
+        "(?s)^.+$",
+    ] {
+        assert!(!fits_any(pattern), "{pattern}");
     }
 }

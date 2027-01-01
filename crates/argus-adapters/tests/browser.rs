@@ -357,7 +357,7 @@ fn all_shown_text_is_read_and_no_other() {
     for unwanted in &hidden {
         assert!(!seen.has_text(unwanted), "{unwanted:?} is in {seen:#?}");
     }
-    assert_eq!(seen.elements.len(), 150);
+    assert!(seen.elements.len() > 150 && !seen.is_cut);
 
     for (number, (style, text)) in [
         ("", "At the top\nFar below"),
@@ -428,6 +428,126 @@ fn hidden_elements_say_nothing() {
     assert!(seen.has_text("Pay now") && seen.has_text("Full name"));
 }
 
+/// A check must not take what Argus leaves out for what isn't there.
+#[test]
+fn a_page_with_too_much_says_so() {
+    let site = Site::new();
+    let Some(mut browser) = open(&site.page("/", &"<button>x</button>".repeat(5001))) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    assert!(seen.elements.len() == 5000 && seen.is_cut);
+    let long = site.page("/long", &"<p>Ten chars.</p>".repeat(100_000));
+    act(&mut browser, &json!({"action": "navigate", "url": long})).unwrap();
+    assert!(look(&mut browser).is_cut);
+    // What others are inside of says it all again.
+    let deep = format!(
+        "{}{}",
+        "<div role=main>".repeat(8),
+        "Ten chars. ".repeat(80_000)
+    );
+    let deep = site.page("/deep", &deep);
+    act(&mut browser, &json!({"action": "navigate", "url": deep})).unwrap();
+    let seen = look(&mut browser);
+    assert!(seen.elements.len() == 8 && seen.is_cut);
+    // The last ones have no room, and no name that looks like a whole one.
+    let names = seen.elements.iter().map(|element| element.name.len());
+    let mut names: Vec<_> = names.collect();
+    names.sort_unstable();
+    assert_eq!(names, [[0; 3].as_slice(), &[879_999; 5]].concat());
+    // One that is only read in part has no name either.
+    let text = "<button title=Whole><span>Prefix</span><span>Suffix</span></button>";
+    let part = format!("<p>{}</p>{text}", "x".repeat(999_995));
+    let part = site.page("/part", &part);
+    act(&mut browser, &json!({"action": "navigate", "url": part})).unwrap();
+    let seen = look(&mut browser);
+    let [button] = seen.elements.as_slice() else {
+        panic!("{:#?}", seen.elements);
+    };
+    assert!(seen.is_cut);
+    assert_eq!((button.name.as_str(), button.hint.as_str()), ("", "Whole"));
+}
+
+/// A check for what isn't there must see all of a name, and all that a field holds.
+#[test]
+fn long_ones_are_complete() {
+    let site = Site::new();
+    let (name, value) = ("word ".repeat(600), "x".repeat(30_000));
+    let page = format!(
+        "<button aria-label='{name}Delete'><svg></svg></button><textarea>{value}!</textarea>\
+         <label role='note'>Description</label>"
+    );
+    let Some(mut browser) = open(&site.page("/", &page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    assert!(!seen.is_cut);
+    let [button, field, label] = seen.elements.as_slice() else {
+        panic!("{:#?}", seen.elements);
+    };
+    assert!(button.name.ends_with(" Delete"));
+    assert_eq!(field.value, Some(format!("{value}!")));
+    assert_eq!(label.name, "Description");
+}
+
+/// Checks ask for the state of a field. A model never sees what one holds.
+#[test]
+fn fields_say_what_they_hold() {
+    let site = Site::new();
+    let long = "word ".repeat(40);
+    let page = format!(
+        "<label>Mail <input value='me@home.test'></label>\
+         <label>Word <input type='password' value='secret'></label>\
+         <label>Shown <input autocomplete='current-password' value='secret'></label>\
+         <label>Notes <textarea>One\nTwo</textarea></label>\
+         <label>Size <select multiple><option selected>Small</option><option selected>Extra\
+         \u{20} large</option></select></label>\
+         <label>Color <select><option>Red</option><option>Blue</option></select> of it</label>\
+         <label>News <input type='checkbox' checked></label>\
+         <label>Some <input type='checkbox' id='some'></label>\
+         <div role='switch' aria-checked='true' aria-label='Dark' style='height:9px'></div>\
+         <div contenteditable='true' aria-label='Editor'>Bold&nbsp;text<br></div>\
+         <fieldset aria-disabled='true' style='border:0'><button>Later</button></fieldset>\
+         <input type='checkbox' id='hidden' style='display:none' checked disabled>\
+         <label for='hidden'>Drawn</label><button>{long}end</button>\
+         <script>some.indeterminate = true</script>"
+    );
+    let Some(mut browser) = open(&site.page("/", &page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    let of = |name: &str| {
+        let named = |element: &&argus_adapters::Element| {
+            (element.name == name || element.hint == name) && element.name != element.hint
+        };
+        let found: Vec<_> = seen.elements.iter().filter(named).collect();
+        assert_eq!(found.len(), 1, "{name}: {:#?}", seen.elements);
+        let element = found[0];
+        (element.value.as_deref(), element.checked, element.enabled)
+    };
+    assert_eq!(of("Mail"), (Some("me@home.test"), None, true));
+    assert_eq!(of("Word"), (None, None, true));
+    assert_eq!(of("Shown"), (None, None, true));
+    assert_eq!(of("Notes"), (Some("One\nTwo"), None, true));
+    assert_eq!(of("Size"), (Some("Small, Extra large"), None, true));
+    assert_eq!(of("Color of it"), (Some("Red"), None, true));
+    assert_eq!(of("News"), (None, Some(true), true));
+    assert_eq!(of("Some"), (None, None, true));
+    assert_eq!(of("Dark"), (None, Some(true), true));
+    assert_eq!(of("Editor"), (Some("Bold text"), None, true));
+    assert_eq!(of("Later"), (None, None, false));
+    assert_eq!(of("Drawn"), (None, Some(true), false));
+    let button = seen.elements.last().unwrap();
+    assert!(button.name.ends_with(" end"), "{}", button.name);
+    let shown = button.to_string();
+    assert!(shown.contains(&format!("\"{}\"", &long[..80])), "{shown}");
+    assert!(
+        seen.elements
+            .iter()
+            .all(|one| !one.to_string().contains("secret"))
+    );
+}
+
 /// Checkboxes are often drawn by the page, and the real one can't be seen.
 #[test]
 fn drawn_checkboxes_can_be_used() {
@@ -453,7 +573,7 @@ fn drawn_checkboxes_can_be_used() {
         listed(&seen),
         [
             "input Terms (checkbox)",
-            "label News ()",
+            "label News (checkbox)",
             "select Size (chosen: Small)",
             "select  (chosen: Free)",
             "input Payment succeeded (checkbox)"
@@ -487,7 +607,7 @@ fn drawn_checkboxes_can_be_used() {
         listed(&look(&mut browser)),
         [
             "input Terms (checkbox, checked)",
-            "label News ()",
+            "label News (checkbox, checked)",
             "select Size (chosen: Large one)",
             "select  (chosen: Free)",
             "input Payment succeeded (checkbox)"

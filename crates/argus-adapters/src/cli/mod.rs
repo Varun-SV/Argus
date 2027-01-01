@@ -508,7 +508,7 @@ fn title(kind: &str, command: &str) -> String {
     format!("{kind}: {}", command.chars().take(60).collect::<String>())
 }
 
-fn some(output: (String, String, u64)) -> (Option<String>, Option<String>, u64) {
+fn some(output: (String, String, [u64; 2])) -> (Option<String>, Option<String>, [u64; 2]) {
     (Some(output.0), Some(output.1), output.2)
 }
 

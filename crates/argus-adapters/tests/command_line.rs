@@ -115,7 +115,9 @@ fn a_file_with_spaces_is_one_program() {
 fn a_flood_ends() {
     let (_, seen) = run(&mut CommandLine::default(), "flood 30000000");
     assert!(stdout(&seen).ends_with("x\nthe end\n"));
-    assert!(seen.dropped > 20_000_000 && stdout(&seen).len() > 8_000_000);
+    assert!(
+        seen.dropped[0] > 20_000_000 && seen.dropped[1] == 0 && stdout(&seen).len() > 8_000_000
+    );
 }
 
 #[test]

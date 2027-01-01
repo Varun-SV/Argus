@@ -1,6 +1,7 @@
 //! The steps of a test: sentences that a model carries out, and checks.
 
 use std::fmt;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,6 +16,7 @@ use argus_core::yaml;
 use argus_providers::Question;
 use serde_json::Value;
 
+use crate::checks::Answer;
 use crate::clock::Clock;
 use crate::follow::Follower;
 use crate::model::{Model, STOPPED};
@@ -61,6 +63,8 @@ impl From<EvidenceError> for Trouble {
 
 /// What every step needs of its run.
 pub(crate) struct Watch<'a> {
+    /// Folder of the project. Checks may look at its files.
+    pub(crate) project: &'a Path,
     pub(crate) clock: &'a dyn Clock,
     pub(crate) stop: &'a Stop,
     pub(crate) limit: &'a dyn Limit,
@@ -178,13 +182,17 @@ pub(crate) fn check(
     let mut result = StepResult::new(index, "assert", check.to_string());
     result.expected = Some(check.to_string());
     let mut actual = outcome.actual;
-    let recorded = if outcome.holds {
-        result.status = Status::Pass;
-        CheckResult::Passed
-    } else if let Some(reason) = outcome.interrupted {
+    let recorded = if let Some(reason) = outcome.interrupted {
         // Nobody waited long enough, so it decided nothing.
         result.status = Status::Error;
         result.note = Some(format!("check not finished: {reason}"));
+        CheckResult::Error
+    } else if outcome.answer == Answer::Holds {
+        result.status = Status::Pass;
+        CheckResult::Passed
+    } else if outcome.answer == Answer::CannotTell {
+        result.status = Status::Error;
+        result.note = Some("Argus can't see enough to decide this check".to_owned());
         CheckResult::Error
     } else {
         result.status = Status::Fail;
@@ -195,7 +203,7 @@ pub(crate) fn check(
         CheckResult::Failed
     };
     result.actual = Some(actual);
-    if !outcome.holds {
+    if recorded != CheckResult::Passed {
         watch.keep(outcome.picture.as_deref(), Shows::Failure)?;
     }
     watch.recorder.checked(check, recorded)?;

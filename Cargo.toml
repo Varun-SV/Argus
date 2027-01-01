@@ -62,6 +62,7 @@ pyo3-build-config = "=0.29.3"
 # Makes the certificate of a Control Center.
 rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "=1.13.1"
+regex-syntax = "=0.8.11"
 # Requests to model services, encrypted by aws-lc-rs, with the certificates that the computer
 # trusts.
 reqwest = { version = "=0.13.6", default-features = false, features = [
