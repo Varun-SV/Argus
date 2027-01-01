@@ -29,7 +29,7 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{OBJID_CLIENT, WM_GETOBJECT};
 
 use super::menu::Item;
-use super::windows::{press_button, press_in_title_bar, send};
+use super::windows::{press_button, press_in_title_bar, press_part, send};
 use super::{Window, WindowId, within};
 
 /// So many controls are read, and no deeper than this.
@@ -417,26 +417,28 @@ fn press_natively(
     kind: &str,
     name: &str,
 ) -> Option<Result<(), Problem>> {
-    let window = window_of(element)?;
-    let id = || text(ask!(element.CachedAutomationId()));
-    match kind {
-        "MenuItem" => {
-            let place = ask!(element.CachedBoundingRectangle()).ok()?;
-            let edges = [place.left, place.top, place.right, place.bottom];
-            let item = Item::find(window, edges, name)?;
-            let failed = |why: &str| Problem::Failed(why.to_owned());
-            Some(item.press().map_err(failed))
-        }
-        "Button" if is_in(element, "TitleBar") => {
-            press_in_title_bar(window, &id()).then_some(Ok(()))
-        }
-        "Button" | "CheckBox" | "RadioButton" => {
-            let own = ask!(element.CachedNativeWindowHandle()).ok()?.0;
-            let is_plain = !own.is_null() && !has_own_object(own);
-            (is_plain && press_button(own)).then_some(Ok(()))
-        }
-        _ => None,
+    if !matches!(
+        kind,
+        "Button" | "CheckBox" | "MenuItem" | "RadioButton" | "SplitButton" | "TabItem"
+    ) {
+        return None;
     }
+    let own = ask!(element.CachedNativeWindowHandle()).ok()?.0;
+    if !own.is_null() {
+        let is_plain = !has_own_object(own);
+        return (is_plain && press_button(own)).then_some(Ok(()));
+    }
+    let window = window_of(element)?;
+    let place = ask!(element.CachedBoundingRectangle()).ok()?;
+    let edges = [place.left, place.top, place.right, place.bottom];
+    if kind == "MenuItem" {
+        let failed = |why: &str| Problem::Failed(why.to_owned());
+        return Some(Item::find(window, edges, name)?.press().map_err(failed));
+    }
+    let id = text(ask!(element.CachedAutomationId()));
+    let is_in_title = kind == "Button" && is_in(element, "TitleBar");
+    let is_done = is_in_title && press_in_title_bar(window, &id) || press_part(window, edges);
+    is_done.then_some(Ok(()))
 }
 
 /// Whether a window speaks this older interface itself. Otherwise Windows does it for it, and

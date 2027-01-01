@@ -65,12 +65,15 @@ fn act(desktop: &mut Desktop, what: &Value) -> Result<String, AdapterError> {
 
 /// Its number, once this can be done with it. A list that opens has its lines a moment before.
 fn usable(desktop: &mut Desktop, kind: &str, name: &str, action: &str) -> i64 {
-    let offers = |element: &Element| {
-        let actions = element.actions.as_deref().unwrap_or_default();
-        actions.contains(&action)
+    let find = |seen: &Observation| {
+        let mut all = seen.elements.iter().filter(|element| {
+            let actions = element.actions.as_deref().unwrap_or_default();
+            element.kind == kind && actions.contains(&action)
+        });
+        let element = all.find(|element| element.name == name || element.hint == name);
+        element.map(|element| element.id)
     };
-    let seen = until(desktop, |seen| find(seen, kind, name).is_some_and(offers));
-    find(&seen, kind, name).unwrap().id
+    find(&until(desktop, |seen| find(seen).is_some())).unwrap()
 }
 
 fn click(desktop: &mut Desktop, kind: &str, name: &str) -> String {
@@ -314,6 +317,25 @@ fn an_older_menu_is_used() {
     click(&mut desktop, "MenuItem", "File");
     click(&mut desktop, "MenuItem", "Exit");
     until(&mut desktop, |seen| !seen.alive);
+}
+
+/// Those of Windows Forms are made of the older ones of Windows.
+#[test]
+fn tabs_lists_and_tool_bars_are_used() {
+    let mut desktop = open("older.ps1");
+    for (kind, name, said) in [
+        ("Button", "Large", "Made it Large"),
+        ("TabItem", "Pictures", "All pictures"),
+        ("TabItem", "Words", "All words"),
+        ("ListItem", "Bread", "Chose Bread"),
+        ("TreeItem", "Trees", "Looked at Trees"),
+        ("TreeItem", "Trees", "Oak"),
+        ("TreeItem", "Oak", "Looked at Oak"),
+        ("Hyperlink", "More about it", "There is more"),
+    ] {
+        click(&mut desktop, kind, name);
+        says(&mut desktop, said);
+    }
 }
 
 /// Trial only: a dialog with tabs of Windows itself.

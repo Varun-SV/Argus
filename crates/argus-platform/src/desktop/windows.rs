@@ -6,10 +6,11 @@ use std::io;
 use std::mem::size_of;
 use std::ptr::{from_mut, null_mut};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
+use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -17,7 +18,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
     RealGetWindowClassW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, SetForegroundWindow, WM_CLOSE, WM_SYSCOMMAND,
+    SendMessageTimeoutW, SetForegroundWindow, WM_CLOSE, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_SYSCOMMAND,
 };
 
 /// The number of a window. Windows can give it to another one after this one is gone.
@@ -132,6 +134,35 @@ pub(super) fn press_button(window: HWND) -> bool {
         return false;
     }
     post(window, BM_CLICK, 0, 0);
+    true
+}
+
+/// Click on a tab or a button that isn't a window itself, in those controls of Windows that have
+/// such. They only look at what the message says, and not at the mouse.
+pub(super) fn press_part(window: HWND, [left, top, right, bottom]: [i32; 4]) -> bool {
+    // Others build on these, and put their own name around it.
+    let class = class_of(window).to_lowercase();
+    let parts = ["systabcontrol32", "toolbarwindow32"];
+    if !parts.iter().any(|part| class.contains(part)) {
+        return false;
+    }
+    let mut middle = POINT {
+        x: left.midpoint(right),
+        y: top.midpoint(bottom),
+    };
+    // SAFETY: the pointer is that of the value, and Windows checks the number of the window.
+    #[allow(unsafe_code)]
+    if unsafe { ScreenToClient(window, &raw mut middle) } == 0 {
+        return false;
+    }
+    let (Ok(x @ 0..), Ok(y @ 0..)) = (i16::try_from(middle.x), i16::try_from(middle.y)) else {
+        return false;
+    };
+    // The left button is down.
+    const MK_LBUTTON: WPARAM = 1;
+    let place = isize::from(y) << 16 | isize::from(x);
+    post(window, WM_LBUTTONDOWN, MK_LBUTTON, place);
+    post(window, WM_LBUTTONUP, 0, place);
     true
 }
 
