@@ -827,7 +827,13 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
         out["found"] = [text for text in {shown + hidden!r} if seen.find_text(text)]
         page.evaluate("() => {{ document.body.style.display = 'none' }}")
         out["page_hidden"] = adapter.observe(include_screenshot=False).visible_text
+        for scrolling in ("", "html {{ overflow: hidden }}", "body {{ overflow: hidden }}"):
+            page.set_content("<style>" + scrolling + "</style><p>At the top</p>"
+                             "<p style='margin-top: 3000px'>Far below</p>")
+            out[scrolling] = adapter.observe(include_screenshot=False).visible_text
         """
     )
     assert out["found"] == shown, out["text"]
     assert out["page_hidden"] == ""
+    assert out[""] == "At the top\nFar below"
+    assert out["html { overflow: hidden }"] == out["body { overflow: hidden }"] == "At the top"

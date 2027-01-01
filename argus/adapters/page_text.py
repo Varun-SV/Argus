@@ -91,6 +91,10 @@ PAGE_TEXT_JS = r"""limit => {
         apart = false;
     };
 
+    // The window scrolls as the root element says, or the body when the root says nothing.
+    const root = getComputedStyle(document.documentElement);
+    const bodyScrollsWindow = root.overflowX === 'visible' && root.overflowY === 'visible';
+
     // ``positioned`` is the area for what is placed absolutely, which a box only cuts off
     // when it is positioned itself.
     const read = (node, area, positioned) => {
@@ -103,7 +107,7 @@ PAGE_TEXT_JS = r"""limit => {
         } else if (style.position === 'absolute') {
             area = positioned;
         }
-        if (node !== document.body) area = inside(node, style, area);
+        if (node !== document.body || !bodyScrollsWindow) area = inside(node, style, area);
         if (style.position !== 'static' || style.transform !== 'none') positioned = area;
 
         const ownBox = node.localName === 'br' || !/^(inline|contents)$/.test(style.display);
@@ -126,10 +130,14 @@ PAGE_TEXT_JS = r"""limit => {
     };
 
     if (document.body) {
+        const scroll = bodyScrollsWindow ? getComputedStyle(document.body) : root;
+        const [lockedX, lockedY] = [scroll.overflowX, scroll.overflowY].map(way => /^(hidden|clip)$/.test(way));
         // Nothing can be scrolled to above the page, or left of it unless it is written that way.
-        const leftwards = getComputedStyle(document.documentElement).direction === 'rtl';
-        const left = leftwards ? -Infinity : -scrollX;
-        const page = {left, top: -scrollY, right: Infinity, bottom: Infinity};
+        const page = {
+            left: lockedX ? 0 : root.direction === 'rtl' ? -Infinity : -scrollX,
+            right: lockedX ? innerWidth : Infinity,
+            top: lockedY ? 0 : -scrollY, bottom: lockedY ? innerHeight : Infinity,
+        };
         read(document.body, page, page);
     }
     return text.slice(0, limit);
