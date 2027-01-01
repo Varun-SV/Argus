@@ -312,13 +312,14 @@ enum Key {
 }
 
 impl Key {
-    /// `None` for lists, mappings and NaN, which equal nothing.
+    /// `None` for lists and mappings, which can't be keys in Python.
     fn of(value: &Value) -> Option<Self> {
         Some(match value {
             Value::Null => Self::Null,
             Value::Bool(value) => Self::Whole(Integer::from(i64::from(*value))),
             Value::Int(value) => Self::Whole(value.clone()),
-            Value::Float(value) if value.is_nan() => return None,
+            // PyYAML has one NaN, and Python finds a key that is the same object.
+            Value::Float(value) if value.is_nan() => Self::Fraction(f64::NAN.to_bits()),
             Value::Float(value) => match Integer::from_float(*value) {
                 Ok(whole) if value.fract() == 0.0 => Self::Whole(whole),
                 _ => Self::Fraction(value.to_bits()),
