@@ -9,9 +9,10 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension as _};
+use rusqlite::{Connection, MAIN_DB, OpenFlags, OptionalExtension as _};
 
 use super::Secret;
 use crate::config::Environment;
@@ -352,9 +353,22 @@ fn cannot_resolve() -> SecretError {
     SecretError::new("Argus secret cannot be resolved")
 }
 
+/// Open the database for reading and writing.
 fn connect(path: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let database = Connection::open_with_flags(path, flags)?;
+    let started = Instant::now();
+    let database = loop {
+        let opened = Connection::open_with_flags(path, flags)
+            .and_then(|database| Ok((database.is_readonly(MAIN_DB)?, database)));
+        // On Windows, someone else may have the file for a moment, such as the Argus that has
+        // just made it or a virus scanner. SQLite then opens it only for reading, or not.
+        let is_worth_a_wait = cfg!(windows) && started.elapsed() < Duration::from_secs(2);
+        if !is_worth_a_wait || matches!(opened, Ok((false, _))) {
+            break opened?.1;
+        }
+        drop(opened);
+        thread::sleep(Duration::from_millis(20));
+    };
     database.busy_timeout(Duration::from_secs(30))?;
     // What is removed or replaced is overwritten in the file.
     database.pragma_update_and_check(None, "secure_delete", "ON", |_| Ok(()))?;

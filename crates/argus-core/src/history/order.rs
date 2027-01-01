@@ -6,7 +6,7 @@
 //! while it changes.
 
 use std::collections::HashMap;
-use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -44,13 +44,12 @@ static KNOWN: Mutex<Known> = Mutex::new(Known {
 pub fn reserve(project_dir: &Path, keep: Option<u128>) -> io::Result<u128> {
     let runs_dir = paths::own_folder(project_dir, &[".argus", "runs"])?;
     let path = runs_dir.join(COUNTER);
-    paths::refuse_link(&path)?;
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
-    only_for_this_user(&mut options);
-    let mut file = options.open(&path)?;
-    require_own_file(&file, &path)?;
+    // The counter is written again at every run. If its name led to another file, or that
+    // file had a second name, a run would overwrite it.
+    let mut file = paths::open_own_file(&path, &mut options)?;
     lock(&file)?;
     // Closing the file releases the lock, also after an error.
     advance(&mut file, runs_dir, keep, &mut known)
@@ -132,47 +131,3 @@ fn lock(file: &File) -> io::Result<()> {
         }
     }
 }
-
-/// The counter is written again at every run. If its name led to another file, or that file
-/// had a second name, a run would overwrite it.
-fn require_own_file(file: &File, path: &Path) -> io::Result<()> {
-    let opened = file.metadata()?;
-    let named = fs::symlink_metadata(path)?;
-    if opened.is_file() && !paths::is_link(&named) && is_the_only_name(file, &opened, path, &named)?
-    {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        format!(
-            "{} must be a file of its own in the project",
-            path.display()
-        ),
-    ))
-}
-
-#[cfg(unix)]
-fn is_the_only_name(_: &File, opened: &Metadata, _: &Path, named: &Metadata) -> io::Result<bool> {
-    use std::os::unix::fs::MetadataExt as _;
-    Ok(opened.nlink() == 1 && (opened.dev(), opened.ino()) == (named.dev(), named.ino()))
-}
-
-#[cfg(windows)]
-fn is_the_only_name(file: &File, _: &Metadata, path: &Path, _: &Metadata) -> io::Result<bool> {
-    use winapi_util::{Handle, file::information};
-    let opened = information(file)?;
-    let named = information(Handle::from_path_any(path)?)?;
-    let identity =
-        |found: &winapi_util::file::Information| (found.volume_serial_number(), found.file_index());
-    Ok(opened.number_of_links() == 1 && identity(&opened) == identity(&named))
-}
-
-#[cfg(unix)]
-fn only_for_this_user(options: &mut OpenOptions) {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let no_links = rustix::fs::OFlags::NOFOLLOW.bits().cast_signed();
-    options.mode(0o600).custom_flags(no_links);
-}
-
-#[cfg(windows)]
-fn only_for_this_user(_: &mut OpenOptions) {}
