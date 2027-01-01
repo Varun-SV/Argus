@@ -15,7 +15,7 @@ An outcome is `{"value": repr(value)}`, `{"error": message}` for a `YAMLError`, 
 for `!!bool maybe`. In that last case the Rust version only has to refuse the text, with a
 message of its own.
 
-The first 406 texts are written by hand. The rest were put together at random from pieces
+The first 421 texts are written by hand. The rest were put together at random from pieces
 of YAML and chosen so that, together, they run through every part of the loader that a
 text can reach. Add a text at the end of `inputs.json`, then run:
 

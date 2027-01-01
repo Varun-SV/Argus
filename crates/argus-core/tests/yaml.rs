@@ -94,6 +94,17 @@ fn nesting_and_merging_have_limits() {
     assert!(limit(&nested(201)).contains("200 levels"));
     assert!(limit(&"- ".repeat(50_000)).contains("200 levels"));
 
+    // Every list holds the one before, side by side in the file.
+    let lists = |count: usize| -> String {
+        let rest = (1..count).map(|list| format!("- &a{list} [*a{}]\n", list - 1));
+        std::iter::once("- &a0 []\n".to_owned())
+            .chain(rest)
+            .collect()
+    };
+    assert!(from_str(&lists(199)).is_ok());
+    assert!(limit(&lists(200)).contains("200 levels"));
+    assert!(limit(&lists(20_000)).contains("200 levels"));
+
     // Every line copies all keys of the lines before.
     let chain = |lines: usize| -> String {
         (1..lines)
@@ -109,6 +120,12 @@ fn nesting_and_merging_have_limits() {
         .collect();
     let text = format!("deep: [[[&m0 {{k: 1}}{links}]]]\ntop: {{<<: *m4999}}\n");
     assert!(limit(&text).starts_with("merge keys follow each other"));
+}
+
+#[test]
+fn a_very_long_number_is_refused_quickly() {
+    let error = from_str(&format!("0x{}", "f".repeat(1_000_000))).unwrap_err();
+    assert_eq!(error.kind(), YamlErrorKind::Value);
 }
 
 #[test]

@@ -60,11 +60,14 @@ impl Tag {
     }
 }
 
-/// The type of a scalar without quotes and without a tag.
-///
-/// PyYAML's patterns end in `$`, which also matches before a final line break. A plain
-/// scalar never ends in one.
+/// The type of a scalar without quotes and without a tag, or with the tag `!`.
 pub(crate) fn resolve_plain(text: &str) -> Tag {
+    // PyYAML's patterns end in `$`, which also matches before a final line break. A block
+    // scalar with the tag `!` can have one.
+    let text = match text.strip_suffix('\n') {
+        Some("") | None => text,
+        Some(line) => line,
+    };
     match text {
         "" | "~" | "null" | "Null" | "NULL" => return Tag::Null,
         "yes" | "Yes" | "YES" | "no" | "No" | "NO" | "true" | "True" | "TRUE" | "false"
