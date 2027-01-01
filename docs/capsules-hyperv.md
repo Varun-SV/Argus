@@ -1,6 +1,6 @@
 # Hyper-V Argus Capsules
 
-> **Current state (2026-12-31):** no Capsule can start in the released Python version, on Windows or on Linux (checked on 0.1.8), and that stays so until a release says otherwise. The test stops with an error; it never runs without the isolation it asked for. The causes are known, and the repairs pass on real Hyper-V and KVM hosts in [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged. On Windows, Argus never finds the PC's own address on the virtual switch ([ARG-24](usability-issues.md#added-on-2026-12-31)). This guide describes how Capsules are meant to work.
+> **Current state (2027-01-01):** up to version 0.1.12 no Capsule can start, on Windows or on Linux. The repairs are on `main` and come with the next release. They pass on real Hyper-V and KVM hosts with Linux guests ([native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml)). Not tried yet: a Windows guest, and Windows 10 or 11 as the host. Windows images that Argus builds itself stay blocked ([provisioning guide](os-environment-provisioning.md)).
 
 Argus can execute a test inside a disposable Hyper-V virtual machine instead of on the interactive host desktop. The Capsule execution environment owns VM allocation, guest-agent readiness, network isolation, secure control authentication, test execution, optional failure retention, explicit file staging/collection, and teardown.
 
@@ -120,11 +120,13 @@ The policy permits:
 
 - management host → guest TCP control port, using a **stateful inbound** Hyper-V extended ACL so only the matching outbound return flow is dynamically permitted;
 - DHCP bootstrap when `allow_dhcp: true`;
-- explicit outbound IPv4 CIDRs only when `network_mode: allowlist`.
+- explicit outbound IPv4 CIDRs, for TCP and UDP, only when `network_mode: allowlist`.
 
 Then low-priority catch-all rules deny every other inbound and outbound packet. External Hyper-V switches remain rejected even though the control plane is encrypted; Argus intentionally prefers an Internal switch plus narrowly declared egress over broad physical-network attachment.
 
-The management-host IPv4 address is resolved from the Hyper-V **ManagementOS virtual network adapter attached to the named switch**, not by guessing the default `vEthernet (<switch>)` Windows adapter display name. Renaming the Windows network adapter therefore does not invalidate Capsule isolation setup.
+The management-host IPv4 address is resolved from the Hyper-V **ManagementOS virtual network adapter attached to the named switch**, not by guessing the default `vEthernet (<switch>)` Windows adapter display name. Renaming the Windows network adapter therefore does not invalidate Capsule isolation setup. Hyper-V itself reports no address for that adapter, so Argus finds the same adapter among the PC's network adapters, by interface identifier or else by MAC address, and reads the address there. The readiness page of the desktop app reads it the same way.
+
+Windows' built-in *Default Switch* has a host address and hands out addresses to guests. An Internal switch that you create has neither: give its host adapter a static address, and the guest a static address or a DHCP server.
 
 Example target-network access:
 
@@ -179,6 +181,6 @@ Collection is transactional across the declared set: if a later artifact fails, 
 
 Hosted GitHub Actions exercises TLS/auth policy, bearer rotation and lost-response recovery, credential-file consumption, network-policy generation/order, management-vNIC resolution, forensic-only retention, rollback behavior, integration-service policy, protocol/lifecycle code, path containment, Windows/POSIX handle behavior, quotas, and simulated provider/client paths. The regular CI does not start a real Capsule.
 
-GitHub's `windows-2025` runners do have Hyper-V. The [native checks](https://github.com/Varun-SV/Argus/actions/runs/52961272210) of [draft PR #47](https://github.com/Varun-SV/Argus/pull/47) run there on Windows Server 2025. They create and remove Capsules on the host, and start one with an Ubuntu guest that reaches neither the host nor the internet. They do not cover a Windows guest, or Windows 10 or 11 with the built-in *Default Switch* as the host. A test on a real Windows PC therefore remains necessary before claiming hardware-backed isolation between the host and a Windows guest. The [procedure](https://github.com/Varun-SV/Argus/blob/reference/p6-capsules/tests/native/README.md) lists the steps.
+GitHub's `windows-2025` runners do have Hyper-V. The [native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml) run there on Windows Server 2025 whenever a change touches the Capsule code. They create and remove Capsules on the host, and start one with an Ubuntu guest that reaches neither the host nor the internet. They do not cover a Windows guest, or Windows 10 or 11 with the built-in *Default Switch* as the host. A test on a real Windows PC therefore remains necessary before claiming hardware-backed isolation between the host and a Windows guest. The [procedure](../tests/native/README.md) lists the steps.
 
 PR6 does not automate certificate issuance/rotation for golden images and does not use Hyper-V sockets or mTLS. Those can be future hardening layers without weakening the current pinned-HTTPS, per-session-bearer, default-deny network boundary.

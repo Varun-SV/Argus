@@ -13,16 +13,15 @@ are Hyper-V on Windows and system libvirt/QEMU on Linux, both for x86_64 guests.
 > ACLs, and ambiguous media. This boundary has not yet passed the required
 > native retained-startup attack test, so the Windows provider's
 > `protected_bootstrap_media` capability remains false. Provisioned Windows
-> Capsule preparation fails closed before exposing the media, and the Windows
-> image build cannot pass its real secure baseline. Do not treat the Windows
+> Capsule preparation fails closed before exposing the media, and a Windows
+> image build is refused before it installs anything. Do not treat the Windows
 > runtime image path as complete or reconnectable. The gate can change only
 > after native protected delivery is verified, including the
 > retained-startup attack test described below.
 >
-> **Linux image builds cannot finish either** (checked on version 0.1.8). The
-> baseline starts real Capsules, and no Capsule can start
-> ([ARG-19, ARG-20](usability-issues.md#added-on-2026-12-31)). The repairs are in
-> [draft PR #47](https://github.com/Varun-SV/Argus/pull/47), which is not merged.
+> **Linux image builds** could not finish up to version 0.1.12, because the
+> baseline starts real Capsules and none could start. The repairs are on `main`
+> ([state](usability-issues.md#state-of-the-items-on-2027-01-01)).
 
 An environment definition pins the source ISO, virtual hardware, installation
 policy, and offline Argus guest runtime. Its content identity includes the ISO
@@ -105,8 +104,7 @@ guest_runtime:
 
 Load definitions with `load_environment_definition(path)`. The following
 shows the provider and plan API shape for a Windows build; with the current
-provider security capability, its real Capsule baseline will fail closed and
-no image will be published:
+provider security capability it is refused before anything is installed:
 
 ```python
 from argus.capsule.base import CapsuleSettings
@@ -126,7 +124,7 @@ plan = build_provisioning_plan(
     definition, provider.capabilities(), output_format="vhdx",
     cache_root="images", evidence_root="provisioning-evidence",
 )
-# Currently fails at the real secure Capsule baseline; no image is published.
+# Currently refused: the finished image could not start as a secure Capsule.
 result = provider.provision(definition, plan)
 ```
 

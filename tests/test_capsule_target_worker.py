@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -44,6 +45,20 @@ def test_worker_rejects_root_equivalent_target_groups(tmp_path, monkeypatch, gro
     monkeypatch.setattr(grp, "getgrgid", lambda gid: SimpleNamespace(gr_name=group))
     with pytest.raises(AdapterError, match="must not be privileged"):
         _linux_target(tmp_path)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
+def test_closing_a_worker_that_already_died_does_not_raise():
+    child = subprocess.Popen(
+        [sys.executable, "-c", "pass"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        start_new_session=True,
+    )
+    child.wait(timeout=30)
+    adapter = TargetWorkerAdapter("cli", "isolated")
+    adapter._child = child
+    child.stdin.write(b"unsent request")  # flushing this on close raises BrokenPipeError
+    adapter.close()
+    adapter.close()
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="POSIX descriptor ownership")
