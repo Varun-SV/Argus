@@ -295,9 +295,9 @@
   "generated_with": {
     "_note": "informational; ignored by --check",
     "argus_package_version": "unknown",
-    "git_commit": "31b9210cb6a96d23a89677f3049c18ab3dd31f9f",
+    "git_commit": "31d46367fc372e2f07b7b21d7a25116a9d28cb68",
     "python": "3.13.18",
-    "sources_last_commit": "05e6755d6d71187e62d12cbb1e430ffdd206dc01"
+    "sources_last_commit": "32441959f4914fbe383be064524dc53c976277be"
   },
   "generator": "scripts/golden/export_ates.py",
   "implementation": {
@@ -314,12 +314,12 @@
       "argus/ates/privacy.py": "414c4e78e9381825a1d7086f48cb075a7cbd377ac37103a4efcb09fc9a309c4a",
       "argus/ates/reports.py": "d73e0cdb6669a7598057a2b5e517a605b344d1fce5ada44960a8aedc5f370c32",
       "argus/ates/status.py": "f09a1072a036ecf1ba3fb74e5bbd5504dd3bca008b50f085ef9767cacc50007e",
-      "argus/ates/step_verdicts.py": "999275ddbd4d2c7fc5305ef315e516d7b8f81c6bc865573dcda68c37fc443d1d",
+      "argus/ates/step_verdicts.py": "7c8d9cfff7cec6d7c022f66d394c56757cc6edc75b23908ff1835cfbae8b0da6",
       "argus/ates/store.py": "7281acad7d362475b64b62fba7ed0096e6da472d517350fd262d3c01c98a8468",
       "argus/engine/ates_runtime.py": "7d7afdcf5751b8161676dcd8c0492624ad9321fb198013df77b55c2b388d0625",
       "argus/engine/runner_impl.py": "b36fff42ad89f774b844c112d1d63396a75d73c1b90765f31446449b7847e5ef"
     },
-    "sources_sha256": "ee8244b17e314bbe6cf03b81e9cf73cbd070be00f2ab1d9e6c3db6eec6d5e66c"
+    "sources_sha256": "4c81b97461516417adda0d0a90913eacd34ecf8936900ae6da3cf8dacfa0ecd0"
   },
   "pinned_version": "0.0.0+golden",
   "schema": "argus-golden-ates-v1"

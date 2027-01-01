@@ -28,8 +28,9 @@ NOT_CLASSIFIED = "not_classified"
 RESULTS = (PROVEN, UNPROVEN, FAILED, ERROR, NOT_RUN, NOT_CLASSIFIED)
 
 _SENTENCES = frozenset({"setup", "step", "teardown"})
-# A Capsule run of a command-line test can be recorded as "custom-adapter".
-_COMMAND_LINE = frozenset({"cli", "custom-adapter"})
+# A Capsule keeps the adapter name of the test file, and the evidence records "terminal",
+# "web" and every other name outside its fixed list as this one.
+_UNNAMED_ADAPTER = "custom-adapter"
 # On the command line the title is the command itself, and a command that ended
 # normally still counts as running: these checks hold whatever the command did.
 _NEVER_PROOF = frozenset({"process_running", "window_title_contains", "page_title_contains"})
@@ -49,7 +50,17 @@ def _checks_are_reliable(argus_version: object) -> bool:
     return version > (0, 1, 9)  # a development or test version comes before its number
 
 
-def _result(attempt: Optional[str], checks: Sequence[str], proof: bool, teardown: bool) -> str:
+def _reads_program_output(observation: Mapping[str, object]) -> bool:
+    """False only when the evidence says that there was none, as for a window or a page."""
+    facts = observation.get("facts")
+    for name in ("has_stdout", "has_stderr"):
+        fact = facts.get(name) if isinstance(facts, Mapping) else None
+        if not isinstance(fact, Mapping) or fact.get("value") is not False:
+            return True
+    return False
+
+
+def _result(attempt: Optional[str], checks: Sequence[str], proof: bool, *, closing: bool) -> str:
     if attempt == "failed":
         return FAILED
     if attempt in ("error", "outcome_unknown"):
@@ -62,16 +73,15 @@ def _result(attempt: Optional[str], checks: Sequence[str], proof: bool, teardown
         return FAILED
     if proof and all(check == "passed" for check in checks):
         return PROVEN
-    # The built-in "close" and a sentence look the same here, and closing the
-    # application is nothing that a check could confirm.
-    return NOT_CLASSIFIED if teardown and not checks else UNPROVEN
+    return NOT_CLASSIFIED if closing else UNPROVEN
 
 
 def step_verdicts(run: Mapping[str, object], steps: Sequence[Mapping[str, object]],
                   events: Sequence) -> dict[str, object]:
     """Sort the plain-language steps of a run. Assertions are not listed themselves."""
     attempts: dict[object, str] = {}  # step -> how its last attempt ended
-    checks: dict[object, list[tuple[object, str, str]]] = {}  # step -> (id, kind, result)
+    checks: dict[object, list[Mapping[str, object]]] = {}  # step -> its assertion records
+    output: dict[object, bool] = {}  # observation -> whether it reads a program's output
     for event in events:
         kind = event.envelope.event_type
         if kind in (EventType.STEP_ATTEMPT_STARTED, EventType.STEP_ATTEMPT_COMPLETED):
@@ -83,35 +93,47 @@ def step_verdicts(run: Mapping[str, object], steps: Sequence[Mapping[str, object
         elif kind is EventType.ASSERTION_EVALUATED:
             record = event.payload.get("assertion")
             if isinstance(record, Mapping):
-                checks.setdefault(record.get("step_id"), []).append(
-                    (record.get("assertion_id"), str(record.get("kind")), str(record.get("result"))))
+                checks.setdefault(record.get("step_id"), []).append(record)
+        elif kind is EventType.OBSERVATION_CAPTURED:
+            record = event.payload.get("observation")
+            if isinstance(record, Mapping):
+                output[record.get("observation_id")] = _reads_program_output(record)
 
     reliable = _checks_are_reliable(run.get("argus_version"))
-    never = frozenset()
-    if run.get("adapter_type") in _COMMAND_LINE:
-        never = _NEVER_PROOF if reliable else _NEVER_PROOF | _NOT_PROOF_BEFORE_0_1_9
+    never_on_command_line = _NEVER_PROOF if reliable else _NEVER_PROOF | _NOT_PROOF_BEFORE_0_1_9
+    adapter = run.get("adapter_type")
+
+    def can_prove(check: Mapping[str, object]) -> bool:
+        command_line = adapter == "cli" or (
+            adapter == _UNNAMED_ADAPTER and output.get(check.get("observation_id"), True))
+        return not (command_line and check.get("kind") in never_on_command_line)
 
     entries: list[dict[str, object]] = []
     for index, step in enumerate(steps):
         if step.get("kind") not in _SENTENCES:
             continue
-        attached: list[tuple[object, str, str]] = []
+        attached: list[Mapping[str, object]] = []
+        reached = True
         for check in steps[index + 1:]:
             if check.get("kind") != "assert":
                 break
+            found = checks.get(check.get("step_id"), [])
+            attached.extend(found)
             # A check that never got to a result was not reached, whatever ended it.
-            attached.extend(checks.get(check.get("step_id")) or [(None, "", "not_reached")])
+            reached = reached and bool(found)
         entries.append({
             "step_id": step.get("step_id"),
             "position": index + 1,
             "kind": step.get("kind"),
             "result": _result(
                 attempts.get(step.get("step_id")),
-                [result for _, _, result in attached],
-                any(kind and kind not in never for _, kind, _ in attached),
-                step.get("kind") == "teardown",
+                [str(check.get("result")) for check in attached],
+                reached and any(can_prove(check) for check in attached),
+                # Closing the application is nothing that a check could confirm, and the
+                # built-in "close" and a sentence look the same here.
+                closing=step.get("kind") == "teardown" and reached and not attached,
             ),
-            "assertion_ids": [str(check_id) for check_id, _, _ in attached if check_id is not None],
+            "assertion_ids": [str(check.get("assertion_id")) for check in attached],
         })
 
     results = [entry["result"] for entry in entries]

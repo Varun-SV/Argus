@@ -46,7 +46,7 @@ For the same run, reports and `result.json` MUST give the same result for every 
 
 **What counts as proof** depends on the adapter in `RUN_STARTED` and the kind in `ASSERTION_EVALUATED`:
 
-- On the command line, `process_running`, `window_title_contains` and `page_title_contains` never count. That includes runs whose adapter is recorded as `custom-adapter`, because a Capsule run with `adapter: terminal` or `shell` is recorded that way. The title repeats the command, and that a command ran says nothing about what it did.
+- On the command line, `process_running`, `window_title_contains` and `page_title_contains` never count. A Capsule run keeps the adapter name of the test file, and the evidence records `terminal` and `shell`, but also `web` or `desktop`, as `custom-adapter`. Such a run counts as a command line unless the observation behind the check says that there was no program output (`has_stdout` and `has_stderr` are both false). The title repeats the command, and that a command ran says nothing about what it did.
 - In a run written by version 0.1.8 or earlier, a command-line `text_visible` or `stderr_contains` does not count either. The first also matched the title there, and both matched Argus's own message about a program that it could not run. `argus_version` in `RUN_STARTED` tells them apart. A development version counts like the release before it, so `0.1.9.dev3` is too old and `0.1.13.dev2` is not. When the version is missing or cannot be read, the check does not count.
 - Version 0.1.8 and earlier also accepted checks that cannot decide anything, such as a text check with no text (CHK-03). The expected value is redacted, so a report cannot see that. For such runs it MUST say that "proven" means only that a check after the step passed.
 

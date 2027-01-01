@@ -166,6 +166,17 @@ def test_a_capsule_command_line_is_held_to_the_same_rule(tmp_path):
     assert (result.steps[0].verdict, reported(run_dir)) == ("unproven", ["unproven"])
 
 
+@pytest.mark.parametrize("name", ["web", "playwright", "desktop", "gui"])
+def test_a_capsule_window_or_page_is_not_taken_for_a_command_line(tmp_path, name):
+    class Other(FakeAdapter):
+        type_name = name
+
+    result, run_dir = run(tmp_path, ['"Save"', "assert: {process_running: true}"], adapter=name,
+                          target=Other())
+    assert _report_model(run_dir)["run"]["adapter_type"] == "custom-adapter"
+    assert (result.steps[0].verdict, reported(run_dir)) == ("proven", ["proven"])
+
+
 def test_closing_the_application_is_not_counted_as_unproven(tmp_path):
     result, run_dir = run(tmp_path, ["assert: {process_running: true}"],
                           teardown='"Delete the draft", close', replies=[DONE])
