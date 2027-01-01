@@ -288,15 +288,21 @@ impl Look<'_> {
         self.seen.extend(window.map(|window| window.id));
 
         let mut control = describe(&element, depth, is_usable);
-        // A part of a text would look like all of it.
-        for text in [&mut control.name, &mut control.hint] {
-            if !self.fits(text) {
-                text.clear();
+        let [left, top, right, bottom] = control.edges;
+        // A closed menu can have all in it that it would show. Nobody at a screen sees it.
+        let is_shown = left < right && top < bottom;
+        if is_shown {
+            // A part of a text would look like all of it.
+            for text in [&mut control.name, &mut control.hint] {
+                if !self.fits(text) {
+                    text.clear();
+                }
             }
+            control.value = control.value.filter(|value| self.fits(value));
+            self.found.all.push(control);
+            self.found.objects.push(Object(element.clone()));
         }
-        control.value = control.value.filter(|value| self.fits(value));
-        self.found.all.push(control);
-        self.found.objects.push(Object(element.clone()));
+        let inside = depth + usize::from(is_shown);
 
         let mut next = ask!(
             self.walker
@@ -315,7 +321,7 @@ impl Look<'_> {
                 self.found.is_cut = true;
                 return;
             }
-            self.at(child.clone(), depth + 1, is_usable);
+            self.at(child.clone(), inside, is_usable);
             next = ask!(
                 self.walker
                     .GetNextSiblingElementBuildCache(&child, &self.questions)
@@ -467,6 +473,11 @@ fn describe(element: &IUIAutomationElement, depth: usize, is_usable: bool) -> Co
 }
 
 fn writable(element: &IUIAutomationElement) -> Option<IUIAutomationValuePattern> {
+    // It says that it takes a text, and nobody at a screen could give it one.
+    let kind = ask!(element.CachedControlType()).map_or("", |kind| kind_of(kind.0));
+    if kind == "TitleBar" {
+        return None;
+    }
     let value = pattern::<IUIAutomationValuePattern>(element)?;
     let is_closed = ask!(value.CachedIsReadOnly()).map_or(true, BOOL::as_bool);
     (!is_closed).then_some(value)

@@ -44,10 +44,11 @@ enum Command {
     /// Create .argus/ with a starter config and example test.
     Init,
     /// Run one test file, or every .argus/*.test.yaml when TEST is omitted. So far only tests
-    /// of websites (adapter: browser) and of the command line (adapter: cli).
+    /// of websites (adapter: browser), of the command line (adapter: cli) and, on Windows, of
+    /// programs with windows (adapter: desktop-gui).
     Run(run::Options),
     /// Explore TARGET without a test, look for bugs and write a report. TARGET is the address
-    /// of a website, or a command (with --adapter cli).
+    /// of a website, a program with windows, or a command (with --adapter cli).
     Roam(roam::Options),
     /// Manage per-user Argus secrets without putting values in command arguments.
     #[command(subcommand)]

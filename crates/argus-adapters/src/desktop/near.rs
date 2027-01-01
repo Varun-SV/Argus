@@ -8,8 +8,8 @@ use crate::Element;
 const LONGEST: usize = 2000;
 
 /// Say what is around each element that isn't the only one called like this: all that is in the
-/// largest part of the window that holds no other of them, such as a line of a table. Each
-/// element in the list comes before those inside of it.
+/// largest part of the window that holds no other of them, such as a line of a table, or the
+/// title of its window. Each element in the list comes before those inside of it.
 pub(super) fn describe(elements: &mut [Element]) {
     let parents = parents(elements);
     let mut groups: HashMap<(&str, &str, &str), Vec<usize>> = HashMap::new();
@@ -41,7 +41,11 @@ pub(super) fn describe(elements: &mut [Element]) {
                 .iter()
                 .map(|element| element.name.trim());
             let names: Vec<&str> = names.filter(|name| !name.is_empty()).collect();
-            let near = names.join(" ");
+            // All that is in a window changes too often.
+            let near = match elements[around].kind.as_str() {
+                "Window" => elements[around].name.trim().to_owned(),
+                _ => names.join(" "),
+            };
             if !near.is_empty() && near.chars().count() <= LONGEST {
                 found.push((place, near));
             }
@@ -87,6 +91,9 @@ mod tests {
             (1, "Pane", ""),
             (2, "Button", "Same"),
             (2, "Button", "Same"),
+            (0, "Window", "Basket"),
+            (1, "Text", "3 in it"),
+            (1, "Button", "Close"),
         ];
         let elements = all
             .iter()
@@ -112,9 +119,9 @@ mod tests {
             .map(|element| element.near.as_deref())
             .collect();
         let (milk, bread) = (Some("Milk Delete"), Some("Bread 2 left Delete"));
-        let same = Some("Same");
+        let (same, shop, basket) = (Some("Same"), Some("Shop"), Some("Basket"));
         let expected = [
-            None, None, None, milk, None, None, bread, None, None, same, same,
+            None, None, None, milk, None, None, bread, shop, None, same, same, None, None, basket,
         ];
         assert_eq!(near, expected);
     }

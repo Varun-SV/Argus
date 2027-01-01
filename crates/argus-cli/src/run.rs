@@ -10,7 +10,7 @@ use argus_adapters::cli::CommandLine;
 use argus_ates::SigningKey;
 use argus_core::actions::{Commands, Scope};
 use argus_core::config::{BrowserConfig, Config, process_environment};
-use argus_core::spec::{TestSpec, discover};
+use argus_core::spec::{self, TestSpec, discover};
 use argus_core::stop::Stop;
 use argus_core::tokens::{Budget, Tracker};
 use argus_engine::{
@@ -270,15 +270,46 @@ impl Runner<'_> {
 
 /// What starts and controls an application of this kind.
 pub(crate) fn adapter(name: &str, config: &Config) -> Result<Box<dyn Adapter>, String> {
-    match name.trim().to_lowercase().as_str() {
-        "cli" => Ok(Box::new(CommandLine::default())),
-        "browser" => browser(&config.browser).map(|browser| Box::new(browser) as _),
-        other => Err(format!(
-            "this preview can only test websites and programs of the command line so far \
-             (adapter: browser or cli), not '{}'. The argus-app-testing package can.",
-            shown(other)
+    match spec::Adapter::from_name(name) {
+        Some(spec::Adapter::CommandLine) => Ok(Box::new(CommandLine::default())),
+        Some(spec::Adapter::Browser) => {
+            browser(&config.browser).map(|browser| Box::new(browser) as _)
+        }
+        Some(spec::Adapter::WindowsDesktop) => desktop(),
+        Some(spec::Adapter::LinuxDesktop) => Err(
+            "this preview can't test programs with windows on Linux yet. The argus-app-testing \
+             package can."
+                .to_owned(),
+        ),
+        None => Err(format!(
+            "unknown adapter '{}': there are desktop-gui, browser and cli",
+            shown(name.trim())
         )),
     }
+}
+
+/// Programs with windows, without the mouse and the keyboard.
+#[cfg(windows)]
+fn desktop() -> Result<Box<dyn Adapter>, String> {
+    let mode = std::env::var("ARGUS_INPUT_MODE").unwrap_or_default();
+    match mode.trim().to_lowercase().as_str() {
+        "" | "safe" | "semantic" => Ok(Box::new(argus_adapters::desktop::Desktop::default())),
+        // Nobody may think that the mouse was used when it wasn't.
+        _ => Err(
+            "this preview never uses the mouse and the keyboard of this computer. Take \
+             ARGUS_INPUT_MODE out of the environment to test without them."
+                .to_owned(),
+        ),
+    }
+}
+
+#[cfg(not(windows))]
+fn desktop() -> Result<Box<dyn Adapter>, String> {
+    Err(
+        "this preview can only test programs with windows on Windows so far. The \
+         argus-app-testing package can do it on Linux too."
+            .to_owned(),
+    )
 }
 
 /// The browser that the settings ask for.

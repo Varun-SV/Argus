@@ -9,15 +9,21 @@ use crate::yaml::Value;
 
 /// The adapters, by the names that tests use for them. Any other name is not restricted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Adapter {
+pub enum Adapter {
+    /// Programs without windows.
     CommandLine,
+    /// Websites.
     Browser,
+    /// Programs with windows. A test says so on every system.
     WindowsDesktop,
+    /// Programs with windows, on Linux.
     LinuxDesktop,
 }
 
 impl Adapter {
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
+    /// The one that a test means. `None` if there is none of this name.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
         Some(match strip(&name.to_lowercase()) {
             "cli" | "terminal" | "shell" => Self::CommandLine,
             "browser" | "web" | "playwright" => Self::Browser,

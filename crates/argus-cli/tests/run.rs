@@ -601,11 +601,19 @@ fn what_this_preview_cannot_do_is_refused() {
         assert_eq!(output.status.code(), Some(2));
         assert!(text.contains(answer), "{text}");
     }
+    let mut unknown = test.clone();
+    unknown["target"] = json!({"adapter": "phone", "launch": "calc"});
+    let unknown = project(NOBODY, &unknown);
+    let (code, text) = run(unknown.path(), &["run"]);
+    assert!(
+        code == 2 && text.contains("unknown adapter 'phone'"),
+        "{text}"
+    );
     let mut desktop = test.clone();
-    desktop["target"] = json!({"adapter": "desktop", "launch": "calc"});
+    desktop["target"] = json!({"adapter": "linux-gui", "launch": "calc"});
     let window = project(NOBODY, &desktop);
     let (code, text) = run(window.path(), &["run"]);
-    assert!(code == 2 && text.contains("not 'desktop'"), "{text}");
+    assert!(code == 2 && text.contains("windows on Linux yet"), "{text}");
     // Evidence can't say yet that a browser ran like this (specification C-03).
     let mut website = test.clone();
     website["target"] = json!({"adapter": "browser", "launch": NOBODY});
@@ -614,7 +622,7 @@ fn what_this_preview_cannot_do_is_refused() {
     fs::write(website.path().join(".argus/config.yaml"), settings).unwrap();
     let (code, text) = run(website.path(), &["run"]);
     assert!(code == 2 && text.contains("without its sandbox"), "{text}");
-    for project in [here, window, website] {
+    for project in [here, unknown, window, website] {
         assert!(!project.path().join(".argus/runs").exists());
     }
 }

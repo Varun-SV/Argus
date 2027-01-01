@@ -14,8 +14,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 pub use allowed::Allowed;
-pub(crate) use checks::Adapter;
-pub use checks::unusable_checks;
+pub use checks::{Adapter, unusable_checks};
 pub use condition::{Condition, Wanted, Which};
 pub use excerpt::Excerpt;
 pub use files::{GuestPath, StageFile};
