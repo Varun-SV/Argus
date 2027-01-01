@@ -33,8 +33,6 @@ jobs:
       - shell: pwsh
         run: |
           $setup = (Get-ChildItem got -Filter *setup.exe).FullName; $msi = (Get-ChildItem got -Filter *.msi).FullName
-          Set-Content -LiteralPath $setup -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
-          Set-Content -LiteralPath $msi -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
           $app = "C:\Program Files\Argus\Argus\Argus.exe"
           Write-Host "Packaged desktop app, SETUP"
           $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru; "setup ended with $($p.ExitCode)"
