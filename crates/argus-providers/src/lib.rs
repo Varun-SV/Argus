@@ -165,16 +165,19 @@ impl Provider {
         }
         let answer = self.ask(question, LONGEST_WAIT).await?;
         if answer.text.trim().is_empty() {
-            return Err(ProviderError::new(
-                Problem::OddAnswer,
-                format!(
-                    "The model {} answered without any text. Try again, or choose another \
-                     model.",
-                    self.model
-                ),
-            ));
+            return Err(self.no_text());
         }
         Ok(answer)
+    }
+
+    fn no_text(&self) -> ProviderError {
+        ProviderError::new(
+            Problem::OddAnswer,
+            format!(
+                "The model {} answered without any text. Try again, or choose another model.",
+                self.model
+            ),
+        )
     }
 
     async fn ask(&self, question: &Question<'_>, time: Duration) -> Result<Answer, ProviderError> {
