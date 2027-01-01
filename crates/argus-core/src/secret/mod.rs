@@ -4,7 +4,6 @@
 mod store;
 
 use std::fmt;
-
 use std::path::Path;
 
 use crate::paths;

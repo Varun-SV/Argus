@@ -19,6 +19,9 @@ use crate::paths;
 
 const PREFIX: &str = "secret://argus/";
 const DATABASE: &str = "secrets.sqlite3";
+/// Windows keeps the key itself.
+#[cfg(unix)]
+const KEY: &str = "secrets.key";
 
 /// Why a secret can't be saved or read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -385,16 +388,14 @@ impl SecretStore<'_> {
 
 #[cfg(unix)]
 impl SecretStore<'_> {
-    const KEY: &str = "secrets.key";
-
     /// `A`, a number that is used once, and the encrypted text with its seal. The name is
     /// part of the seal, so that a value can't be moved to another name.
     fn hide(&self, name: &SecretRef, value: &Secret) -> Result<Vec<u8>, SecretError> {
         use ring::aead::{Aad, NONCE_LEN, Nonce};
 
         let failed = |_| SecretError::new("cannot encrypt Argus secret");
-        if self.private_file(Self::KEY)?.is_none() {
-            self.create_file(Self::KEY, &random::<32>()?)
+        if self.private_file(KEY)?.is_none() {
+            self.create_file(KEY, &random::<32>()?)
                 .map_err(|error| SecretError::caused("cannot create Argus secret key", error))?;
         }
         let key = self.key()?.ok_or_else(cannot_resolve)?;
@@ -433,7 +434,7 @@ impl SecretStore<'_> {
     fn key(&self) -> Result<Option<ring::aead::LessSafeKey>, SecretError> {
         use ring::aead::{AES_256_GCM, LessSafeKey, UnboundKey};
 
-        let Some(path) = self.private_file(Self::KEY)? else {
+        let Some(path) = self.private_file(KEY)? else {
             return Ok(None);
         };
         let bytes = fs::read(path)
