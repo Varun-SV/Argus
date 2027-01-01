@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::files::{self, Lease, clean};
-use crate::identity::sha256;
+use crate::identity::{encode, random, sha256};
 use crate::member::Membership;
 use crate::progress::{MOST_FINDINGS, MOST_STEPS};
 use crate::runs::{Details, FindingText, LARGEST_PICTURE, Note};
@@ -90,6 +90,9 @@ pub struct Feed {
     _alive: Lease,
     /// `None` if this PC shares only how far its runs are.
     details: Option<Details>,
+    /// Somebody said yes to these details, and that counts until they say no. A later yes is
+    /// for later runs.
+    yes: Option<Value>,
     last_picture: Option<Instant>,
 }
 
@@ -105,7 +108,8 @@ impl Feed {
         let folder = files::in_folder(&feeds, &run.run.folder_name());
         files::private_folder(&folder).ok()?;
         let alive = Lease::take(&folder.join(ALIVE), Duration::ZERO).ok()??;
-        let details = member.shares_details().then(|| Details {
+        let yes = consent(&member.folder);
+        let details = yes.is_some().then(|| Details {
             target: clean(run.target, 300),
             steps: run
                 .steps
@@ -120,6 +124,7 @@ impl Feed {
             folder,
             _alive: alive,
             details,
+            yes,
             last_picture: None,
         };
         feed.save_details();
@@ -141,7 +146,11 @@ impl Feed {
     pub fn wants_picture(&self) -> bool {
         self.details.is_some()
             && self.last_picture.is_none_or(|last| last.elapsed() >= PAUSE)
-            && shares_details(&self.node)
+            && self.is_allowed()
+    }
+
+    fn is_allowed(&self) -> bool {
+        self.yes.is_some() && consent(&self.node) == self.yes
     }
 
     /// Show a picture (JPEG) of the application. `observation` is the newest one in the
@@ -203,7 +212,7 @@ impl Feed {
 
     fn save_details(&self) {
         if let Some(details) = &self.details
-            && shares_details(&self.node)
+            && self.is_allowed()
         {
             let _ = files::write_json(&self.folder.join(DETAILS), details);
             self.keep_what_is_shared();
@@ -212,7 +221,7 @@ impl Feed {
 
     /// Somebody may have turned the sharing off in the same moment.
     fn keep_what_is_shared(&self) {
-        if !shares_details(&self.node) {
+        if !self.is_allowed() {
             forget_details(&self.folder);
         }
     }
@@ -232,13 +241,23 @@ fn sharing(node: &Path) -> PathBuf {
 
 /// Whether this PC shares texts and pictures of its runs. If in doubt, it doesn't.
 pub(crate) fn shares_details(node: &Path) -> bool {
-    let sharing: Option<Value> = files::read_json(&sharing(node)).ok().flatten();
-    sharing.is_some_and(|sharing| sharing["details"] == true)
+    consent(node).is_some()
 }
 
-/// Share texts and pictures of runs from now on, or not any more (FMN-12).
+/// The yes that counts now. Each has a number of its own.
+fn consent(node: &Path) -> Option<Value> {
+    let sharing: Option<Value> = files::read_json(&sharing(node)).ok()?;
+    sharing.filter(|sharing| sharing["details"] == true)
+}
+
+/// Share texts and pictures of runs that begin from now on, or not any more (FMN-12).
 pub(crate) fn share_details(node: &Path, shares: bool) -> io::Result<()> {
-    files::write_json(&sharing(node), &serde_json::json!({ "details": shares }))?;
+    if shares && shares_details(node) {
+        return Ok(());
+    }
+    let number = random::<16>().map_err(io::Error::other)?;
+    let choice = serde_json::json!({ "details": shares, "number": encode(&number) });
+    files::write_json(&sharing(node), &choice)?;
     if !shares {
         for folder in folders(&feeds(node)) {
             forget_details(&folder);
@@ -474,6 +493,10 @@ mod tests {
         assert_eq!(names(&run.folder), ["alive.lock", "run.json"]);
         feed.last_picture = None;
         feed.picture(JPEG, "OBS-2");
+        // Turned on again, it is for later tests. What this one said before stays deleted.
+        share_details(&node, true).unwrap();
+        assert!(!feed.wants_picture());
+        feed.finding("FINDING-2", "It crashes again", "");
         let note = Note {
             actual: "a secret".to_owned(),
             ..Note::default()
