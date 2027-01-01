@@ -30,6 +30,8 @@ const ELEMENTS: usize = 150;
 const WHEEL: i64 = 100;
 /// So often a page is looked at again that changes while Argus looks at it.
 const LOOKS: usize = 5;
+/// Most bytes of a picture for people elsewhere.
+const LIVE_PICTURE: usize = 512 * 1024;
 /// So often Argus looks whether the frames of a page have an address, and how long it waits
 /// each time.
 const FRAME_LOOKS: usize = 50;
@@ -62,6 +64,11 @@ impl Default for Browser {
 }
 
 #[allow(clippy::cast_precision_loss)] // The page isn't that large.
+fn picture(session: &mut Session, how: &Value) -> Option<Vec<u8>> {
+    let picture = session.tell("Page.captureScreenshot", how.clone()).ok()?;
+    BASE64_STANDARD.decode(picture["data"].as_str()?).ok()
+}
+
 fn centre() -> (f64, f64) {
     (WIDTH as f64 / 2.0, HEIGHT as f64 / 2.0)
 }
@@ -414,16 +421,20 @@ impl Adapter for Browser {
         observation.elements = elements(&seen["elements"]);
         observation.dialogs = session.dialogs();
         if with_picture {
-            let picture = session.tell("Page.captureScreenshot", json!({"format": "png"}));
-            let picture = picture.ok();
-            let picture = picture
-                .as_ref()
-                .and_then(|picture| picture["data"].as_str());
             // Without one, the texts and elements still say a lot.
-            observation.picture = picture.and_then(|picture| BASE64_STANDARD.decode(picture).ok());
+            observation.picture = picture(session, &json!({"format": "png"}));
         }
         self.nodes = Some(nodes);
         Ok(observation)
+    }
+
+    fn live_picture(&mut self) -> Option<Vec<u8>> {
+        let session = self.session.as_mut()?;
+        // The window is small enough. A page full of photos needs more than one try.
+        [70, 45, 25]
+            .iter()
+            .filter_map(|quality| picture(session, &json!({"format": "jpeg", "quality": quality})))
+            .find(|picture| picture.len() <= LIVE_PICTURE)
     }
 
     fn address(&mut self) -> Result<Option<String>, AdapterError> {

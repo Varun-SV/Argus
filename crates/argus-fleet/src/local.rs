@@ -1,7 +1,8 @@
 //! The tests that run on this PC.
 //!
-//! The Python version writes no more than its evidence. So this looks into the project
-//! folders that somebody has chosen on this PC, and nowhere else. It only reads.
+//! Those of this version tell about themselves. The Python version writes no more than its
+//! evidence. So this looks into the project folders that somebody has chosen on this PC too,
+//! and nowhere else. It only reads there.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -12,7 +13,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use argus_ates::{EventKind, EvidenceError, EvidenceReader, RunId};
 use argus_core::{history, paths};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+use crate::feed::Told;
 use crate::files::{self, clean};
 use crate::store::now;
 
@@ -101,6 +104,12 @@ impl Projects {
 pub(crate) struct LocalRun {
     pub(crate) id: RunId,
     project: PathBuf,
+    /// What the run says about itself. The Python version says nothing.
+    pub(crate) told: Option<Told>,
+    /// The texts that the other PC has.
+    pub(crate) sent_details: Option<Value>,
+    /// The digest of the picture that it has.
+    pub(crate) sent_picture: String,
     folder: PathBuf,
     reader: EvidenceReader,
     /// What was read and not yet sent: the number of the event, and its line.
@@ -122,6 +131,9 @@ impl LocalRun {
             reader: EvidenceReader::open(&folder, id.clone())?,
             id,
             project: project.to_owned(),
+            told: None,
+            sent_details: None,
+            sent_picture: String::new(),
             folder,
             pending: Vec::new(),
             committed: None,
@@ -221,6 +233,7 @@ fn changed_at(run: &Path) -> io::Result<f64> {
 
 /// Finds the runs on this PC.
 pub(crate) struct LocalRuns {
+    node: PathBuf,
     projects: Projects,
     /// Runs that need no second look.
     seen: HashSet<PathBuf>,
@@ -235,6 +248,7 @@ impl LocalRuns {
         // Without the list, the other PC says again what it has.
         let names: Vec<String> = files::read_json(&file).ok().flatten().unwrap_or_default();
         Self {
+            node: node.to_owned(),
             projects: Projects::in_folder(node),
             seen: HashSet::new(),
             reported: names.iter().filter_map(|name| name.parse().ok()).collect(),
@@ -245,6 +259,30 @@ impl LocalRuns {
 
     /// Look for new runs, and let go of those in folders that aren't chosen any more.
     pub(crate) fn look(&mut self) {
+        self.runs
+            .retain(|_, run| run.told.as_ref().is_none_or(Told::is_there));
+        for told in Told::all(&self.node) {
+            let known = self.runs.get(&told.run);
+            if known.is_some_and(|run| run.told.is_some()) {
+                continue;
+            }
+            if self.reported.contains(&told.run) {
+                if !told.is_alive() {
+                    told.remove();
+                }
+                continue;
+            }
+            // This takes the place of what was found in a project folder.
+            let evidence = told.evidence.clone();
+            if let Ok(mut run) = LocalRun::open(told.run.clone(), Path::new(""), evidence) {
+                run.told = Some(told);
+                self.runs.insert(run.id.clone(), run);
+            }
+        }
+        self.look_into_projects();
+    }
+
+    fn look_into_projects(&mut self) {
         let Ok(projects) = self.projects.list() else {
             return;
         };
@@ -252,7 +290,8 @@ impl LocalRuns {
             let mut projects = projects.iter();
             projects.any(|project| folder.starts_with(&project.path))
         };
-        self.runs.retain(|_, run| is_chosen(&run.project));
+        self.runs
+            .retain(|_, run| run.told.is_some() || is_chosen(&run.project));
         // If somebody chooses the folder again, a test that still runs there is found again.
         self.seen.retain(|folder| is_chosen(folder));
         for Project { path, since } in projects {
@@ -276,6 +315,9 @@ impl LocalRuns {
                     self.seen.insert(folder);
                     continue;
                 };
+                if self.runs.contains_key(&id) {
+                    continue;
+                }
                 // A run that has just begun may have no evidence yet.
                 let Ok(changed) = changed_at(&folder) else {
                     continue;
@@ -299,7 +341,9 @@ impl LocalRuns {
 
     /// A run was reported in full.
     pub(crate) fn finish(&mut self, id: &RunId) {
-        self.runs.remove(id);
+        if let Some(told) = self.runs.remove(id).and_then(|run| run.told) {
+            told.remove();
+        }
         self.reported.push(id.clone());
         let old = self.reported.len().saturating_sub(REMEMBERED);
         self.reported.drain(..old);

@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used)] // a broken fixture should stop the test
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
 use std::net::{IpAddr, Ipv4Addr};
@@ -11,8 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use argus_fleet::{
-    Agent, ControlCenter, Membership, Observer, Page, Presence, RunSummary, State, Trouble,
-    Watching, join, leave,
+    Agent, ControlCenter, Feed, Membership, NewRun, Note, Observer, Page, Presence, RunSummary,
+    State, Trouble, Watching, join, leave,
 };
 use tempfile::TempDir;
 
@@ -176,6 +177,91 @@ async fn a_test_is_followed_from_another_pc() {
     let view = observer.run(&test.id).unwrap().unwrap();
     assert!(!view.details && !view.picture.available);
 
+    agent.stop().await;
+    watching.stop().await;
+}
+
+/// A run of this version says more about itself than its evidence does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_test_tells_about_itself() {
+    let (desk, lab) = (Pc::new(), Pc::new());
+    let (watching, center) = desk.watch(0);
+    let observer = Observer::new(desk.root());
+    let member = lab.join(&center, "lab-1").await;
+    member.share_details(true).unwrap();
+    let agent = lab.report().await;
+
+    // One of them is in a project that was chosen too. Each is there once.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let begin = |project: &Path, number: u32| {
+        let test = Test::begin(project, number);
+        test.write(0..3);
+        let steps = ["Sign in".to_owned()];
+        let feed = Feed::begin(
+            lab.root(),
+            &NewRun {
+                run: &test.id.parse().unwrap(),
+                folder: test.evidence.parent().unwrap(),
+                kind: "scripted",
+                name: "login.test.yaml",
+                target: "https://example.com",
+                steps: &steps,
+            },
+        );
+        (test, feed.unwrap())
+    };
+    let (test, mut feed) = begin(elsewhere.path(), 1);
+    let (killed, killed_feed) = begin(lab.project.path(), 2);
+    let jpeg = b"\xff\xd8\xff picture";
+    feed.picture(jpeg, "OBS-1");
+    let look = || observer.run(&test.id).unwrap();
+    let view = until("picture", || look().filter(|view| view.picture.available)).await;
+    assert_eq!(observer.picture(&test.id).unwrap().unwrap(), jpeg);
+    assert_eq!(view.summary.name, "login.test.yaml");
+    assert_eq!(
+        (view.target.as_str(), view.details),
+        ("https://example.com", true)
+    );
+    assert_eq!(view.steps[0].text, "Sign in");
+
+    test.write(3..test.lines.len());
+    let text = Note {
+        note: "it took long".to_owned(),
+        ..Note::default()
+    };
+    feed.end("pass", "", BTreeMap::from([(0, text)]));
+    let view = until("end", || look().filter(|view| view.summary.ended)).await;
+    assert_eq!(view.summary.state, State::Passed);
+    assert_eq!(view.steps[0].note.as_ref().unwrap().note, "it took long");
+    assert!(observer.picture(&test.id).unwrap().is_none());
+
+    // It ends without a word.
+    drop(killed_feed);
+    let ended = || find(&observer, &killed.id).filter(|run| run.ended);
+    assert_eq!(until("end", ended).await.state, State::Interrupted);
+    assert_eq!(observer.overview().unwrap().runs.len(), 2);
+    let left = || {
+        let left = fs::read_dir(lab.root().join("node/feed")).unwrap().count();
+        (left == 0).then_some(())
+    };
+    until("empty folder", left).await;
+
+    // A no counts, also if nobody reports then, and if there is a new yes before it is heard.
+    agent.stop().await;
+    member.share_details(false).unwrap();
+    member.share_details(true).unwrap();
+    assert_eq!(look().unwrap().target, "https://example.com");
+    let agent = lab.report().await;
+    until("no texts", || look().filter(|view| view.target.is_empty())).await;
+    let (third, _feed) = begin(elsewhere.path(), 3);
+    let later = || observer.run(&third.id).unwrap();
+    let told = || later().filter(|view| view.target == "https://example.com");
+    until("texts of a later run", told).await;
+    assert!(look().unwrap().target.is_empty());
+
+    member.share_details(false).unwrap();
+    let hidden = || later().filter(|view| !view.details && view.target.is_empty());
+    until("no texts", hidden).await;
     agent.stop().await;
     watching.stop().await;
 }

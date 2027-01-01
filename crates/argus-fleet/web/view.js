@@ -59,7 +59,7 @@ const FleetView = (() => {
   const badge = ([label, tone]) => el("span", { class: "fleet-badge tone-" + tone, text: label });
 
   function mount(root, source, options = {}) {
-    const state = { view: null, pc: "", run: "", detail: null, log: [], picture: null, error: "", stopped: false };
+    const state = { view: null, pc: "", run: "", detail: null, log: [], picture: null, image: null, error: "", stopped: false };
     const summary = el("p", { class: "fleet-summary", role: "status" });
     const pcs = el("div", { class: "fleet-list" });
     const runs = el("div", { class: "fleet-list" });
@@ -150,9 +150,9 @@ const FleetView = (() => {
           el("b", { text: state.run ? "Loading…" : "Pick a test" }),
           el("span", { text: state.run ? "" : "Its steps, findings and live picture show up here." }))]);
       }
-      const picture = el("div", { class: "fleet-picture" }, state.picture
-        ? el("img", { src: state.picture, alt: "Latest picture of the app under test on " + run.pc_name })
-        : el("p", { text: run.picture.reason || "Loading the picture…" }));
+      if (state.image) state.image.alt = "Latest picture of the app under test on " + run.pc_name;
+      const picture = el("div", { class: "fleet-picture" },
+        state.image || el("p", { text: run.picture.reason || "Loading the picture…" }));
       const action = !run.ended && run.last_action && run.last_action.type
         ? el("p", { class: "fleet-now" }, el("b", { text: "Now: " }), ACTION[run.last_action.type] || "Working") : null;
       const steps = run.kind === "roam" ? [] : [el("h3", { text: "Steps" }), run.steps.length
@@ -224,6 +224,8 @@ const FleetView = (() => {
     function setPicture(url) {
       if (state.picture && state.picture.startsWith("blob:")) URL.revokeObjectURL(state.picture);
       state.picture = url;
+      // The same image is drawn again each time. A new one would be empty for a moment.
+      state.image = url && el("img", { src: url });
     }
 
     async function loadDetail() {

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod fleet;
+mod follow;
 mod init;
 mod output;
 mod providers;

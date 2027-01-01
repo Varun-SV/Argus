@@ -184,6 +184,9 @@ fn a_text_goes_into_the_field_that_was_seen() {
     let seen = browser.observe(true).unwrap();
     assert_eq!(seen.title, "hello");
     assert!(seen.picture.unwrap().starts_with(b"\x89PNG"));
+    // People elsewhere get a small one.
+    let live = browser.live_picture().unwrap();
+    assert!(live.starts_with(b"\xff\xd8\xff") && live.len() < 512 * 1024);
     assert!(
         seen.elements[1]
             .to_string()
@@ -191,6 +194,7 @@ fn a_text_goes_into_the_field_that_was_seen() {
     );
     browser.close().unwrap();
     browser.close().unwrap();
+    assert!(browser.live_picture().is_none());
 }
 
 /// An action never reaches another element than the one that was seen (ACT-02).

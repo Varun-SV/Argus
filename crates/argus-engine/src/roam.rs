@@ -21,8 +21,9 @@ use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
 use crate::clock::Clock;
+use crate::follow::{Begun, Ended, Follower};
 use crate::model::{Model, STOPPED};
-use crate::run::{REFUSED, reports_of};
+use crate::run::{REFUSED, folder_of, reports_of};
 use crate::step::{Actor, Done, Limit, REACTS, Trouble, Watch, why};
 use crate::{Environment, prompt, reply};
 
@@ -68,6 +69,8 @@ pub struct Roam<'a> {
     pub clock: &'a dyn Clock,
     /// What earlier roams did, so that this one does something else. See [`explored`].
     pub explored: Vec<String>,
+    /// Follows the roam from elsewhere.
+    pub follower: Option<&'a mut dyn Follower>,
     /// Is told everything that happens, line by line.
     pub on_event: &'a mut dyn FnMut(&str),
 }
@@ -237,6 +240,19 @@ impl Roam<'_> {
             }
         };
         found.run = Some(recorder.run().clone());
+        let mut follower = self.follower.take();
+        if let Some(follower) = &mut follower {
+            let run = recorder.run();
+            follower.begins(&Begun {
+                run,
+                folder: &folder_of(self.project_dir, run),
+                kind: "roam",
+                name: "Free roam",
+                adapter: self.adapter.name(),
+                target: self.target,
+                steps: Vec::new(),
+            });
+        }
         // Evidence and result find each other by this time too.
         found.started_at = self.clock.date();
         let mut watch = Watch {
@@ -247,6 +263,7 @@ impl Roam<'_> {
             is_uncertain: false,
             is_out_of_scope: false,
             has_refused: false,
+            follower,
             newer: None,
         };
         let (began, used) = (self.clock.now(), self.model.usage());
@@ -263,7 +280,16 @@ impl Roam<'_> {
             found.usage.total_tokens()
         );
         self.say(&mut found, began, line);
+        let follower = watch.follower.take();
         self.seal(&mut found, watch);
+        if let Some(follower) = follower {
+            let is_error = found.ending == Ending::Error;
+            follower.ends(&Ended {
+                status: found.ending.name(),
+                error: is_error.then_some(&found.stopped_because),
+                steps: &[],
+            });
+        }
         found
     }
 
@@ -707,6 +733,9 @@ impl Roam<'_> {
         let line = format!("FINDING [{}] {}", finding.severity, finding.title);
         self.say(found, began, line);
         let id = watch.recorder.finding(finding.source, &finding.severity)?;
+        if let Some(follower) = &mut watch.follower {
+            follower.finds(&id, &finding);
+        }
         found.findings.push(finding);
         // The model may see no pictures, but a person does.
         let more = match picture {

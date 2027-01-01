@@ -471,11 +471,11 @@ impl Recorder {
         Ok(attempt.id)
     }
 
-    /// Somebody looked at the application.
+    /// Somebody looked at the application. The answer is the name of this observation.
     ///
     /// # Errors
     /// As above.
-    pub fn seen(&mut self, seen: &Seen) -> Result<(), EvidenceError> {
+    pub fn seen(&mut self, seen: &Seen) -> Result<String, EvidenceError> {
         let attempt = self.attempt.as_mut().ok_or_else(no_attempt)?;
         let id = ids::random("OBS")?;
         attempt.seen = Some(id.clone());
@@ -504,10 +504,9 @@ impl Recorder {
                 "url": shown(seen.address),
             },
         });
-        self.write(
-            EventKind::ObservationCaptured,
-            json!({"observation": observation}),
-        )
+        let observation = json!({"observation": observation});
+        self.write(EventKind::ObservationCaptured, observation)?;
+        Ok(id)
     }
 
     /// The model wants to do something. What it says can be anything.

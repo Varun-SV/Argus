@@ -11,7 +11,7 @@ use argus_core::verdicts::Policy;
 use argus_engine::Run;
 use serde_json::{Map, Value, json};
 
-use common::{Case, TimeLimit, WithoutChance, difference, evidence, here, scope, stage};
+use common::{Case, Heard, TimeLimit, WithoutChance, difference, evidence, here, scope, stage};
 
 fn outcome(case: &Case) -> Value {
     let folder = tempfile::tempdir().unwrap();
@@ -22,6 +22,7 @@ fn outcome(case: &Case) -> Value {
     let test = TestSpec::parse(&case.test, Some(&path)).unwrap();
     let scope = scope(case, &test.launch);
     let (mut told, mut warned) = (Vec::new(), Vec::new());
+    let mut heard = Heard::default();
     let result = Run {
         test: &test,
         project_dir: project,
@@ -37,6 +38,7 @@ fn outcome(case: &Case) -> Value {
         stop: &Stop::default(),
         limit: &TimeLimit(case.limit_s, clock.clone()),
         clock: &clock,
+        follower: Some(&mut heard),
         on_step: &mut |step| told.push(format!("{}: {}", step.index, step.status.name())),
         on_warning: &mut |text| warned.push(text.to_owned()),
     }
@@ -54,6 +56,8 @@ fn outcome(case: &Case) -> Value {
         "report": names.of(report.into()),
     });
     if let Some(events) = events {
+        let end = heard.0.last().unwrap();
+        assert!(end.starts_with(result.status.name()), "{end}");
         found["evidence"] = events;
     }
     found

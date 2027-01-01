@@ -12,7 +12,7 @@ use argus_engine::{Ending, Exploration, Roam, explored};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use common::{Case, TimeLimit, WithoutChance, difference, evidence, here, scope, stage};
+use common::{Case, Heard, TimeLimit, WithoutChance, difference, evidence, here, scope, stage};
 
 fn explore(case: &Case, project: &Path, stop: &Stop) -> (Exploration, Value) {
     let (clock, mut adapter, model) = stage(case, project);
@@ -22,7 +22,7 @@ fn explore(case: &Case, project: &Path, stop: &Stop) -> (Exploration, Value) {
         let text = json!({"explored": remembered}).to_string();
         fs::write(memory.join("http-127-0-0-1-8000.memory.json"), text).unwrap();
     }
-    let mut told = Vec::new();
+    let (mut told, mut heard) = (Vec::new(), Heard::default());
     let found = Roam {
         target: &case.target,
         project_dir: project,
@@ -34,10 +34,11 @@ fn explore(case: &Case, project: &Path, stop: &Stop) -> (Exploration, Value) {
         limit: &TimeLimit(case.limit_s, clock.clone()),
         clock: &clock,
         explored: explored(project, &case.target),
+        follower: Some(&mut heard),
         on_event: &mut |line| told.push(line.to_owned()),
     }
     .start();
-    let asked = json!({"told": told, "questions": model.questions});
+    let asked = json!({"told": told, "questions": model.questions, "heard": heard.0});
     (found, asked)
 }
 
@@ -213,6 +214,10 @@ fn a_bug_is_reported_once_and_gets_a_draft() {
     let told = (finding.title.as_str(), finding.severity.as_str());
     assert_eq!(told, ("New does nothing", "medium"));
     assert_eq!(finding.at_action, 1);
+    let heard: Vec<String> = serde_json::from_value(asked["heard"].clone()).unwrap();
+    let begins = "roam Free roam of http://127.0.0.1:8000/: ";
+    assert_eq!(heard[..3], [begins, "a picture", "found: New does nothing"]);
+    assert_eq!(heard.last().unwrap(), "pass (-) ");
     let last = asked["questions"][4]["text"].as_str().unwrap();
     assert!(
         last.contains("(already reported: New does nothing)"),

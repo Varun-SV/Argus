@@ -16,6 +16,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::error::{FleetError, Trouble};
+use crate::feed::{self, Told};
 use crate::files::Lease;
 use crate::identity::random;
 use crate::local::{End, LocalRun, LocalRuns};
@@ -229,7 +230,22 @@ impl Reporter {
                 run.committed = None;
             }
         }
+        let no = feed::taken_back(&self.member.folder);
         let profile = self.member.profile(self.system.clone());
+        if let Some(no) = no {
+            let silent = Profile {
+                shares_details: false,
+                ..profile.clone()
+            };
+            let _: Value = self.link.client.post("profile", &silent).await?;
+            feed::was_heard(&self.member.folder, &no);
+            self.profile = Some(silent);
+            // With a new yes, later runs may have said something already. That is gone too.
+            for run in self.runs.runs.values_mut() {
+                run.sent_details = None;
+                run.sent_picture.clear();
+            }
+        }
         if self.profile.as_ref() != Some(&profile) {
             let _: Value = self.link.client.post("profile", &profile).await?;
             self.profile = Some(profile);
@@ -364,10 +380,13 @@ impl Reporter {
             run.failures += 1;
             run.committed = None;
         }
-        let gives_up = run.failures >= TRIES;
+        // One that goes on may get better.
+        let goes_on = run.told.as_ref().is_some_and(Told::is_alive);
+        let gives_up = run.failures >= TRIES && !goes_on;
         if gives_up && !run.is_closed {
             // So that it doesn't seem to go on for good.
-            let _ = self.announce(id, "", true).await;
+            let name = run.told.as_ref().map_or("", |told| &told.name);
+            let _ = self.announce(id, name, None, Some(None)).await;
         }
         self.runs.runs.insert(id.clone(), run);
         if is_done || gives_up {
@@ -382,9 +401,17 @@ impl Reporter {
     /// Returns whether everything about the run was said.
     async fn send(&mut self, run: &mut LocalRun) -> Result<bool, FleetError> {
         let unreadable = |error| FleetError::here(format!("{error}"));
-        if run.committed.is_none() {
-            let committed = self.announce(&run.id, "", false).await?;
-            run.go_on_after(committed).map_err(unreadable)?;
+        // This comes before its files are read.
+        let is_alive = run.told.as_ref().is_some_and(Told::is_alive);
+        let told = run.told.as_ref().filter(|_| self.member.shares_details());
+        let details = told.and_then(Told::details);
+        if run.committed.is_none() || details != run.sent_details {
+            let name = run.told.as_ref().map_or("", |told| &told.name);
+            let committed = self.announce(&run.id, name, details.clone(), None).await?;
+            run.sent_details.clone_from(&details);
+            if run.committed.is_none() {
+                run.go_on_after(committed).map_err(unreadable)?;
+            }
         }
         loop {
             run.read().map_err(unreadable)?;
@@ -417,16 +444,31 @@ impl Reporter {
             run.go_on_after(committed).map_err(unreadable)?;
             self.heartbeat().await?;
         }
+        if let Some(told) = &run.told {
+            if is_alive {
+                let call = format!("runs/{}/frame", run.id);
+                if self.member.shares_details()
+                    && let Some((jpeg, taken)) = told.picture(&run.sent_picture)
+                {
+                    self.link.client.post_picture(&call, &jpeg, &taken).await?;
+                    run.sent_picture = taken.sha256;
+                }
+                return Ok(false);
+            }
+            let ended = Some(told.outcome());
+            self.announce(&run.id, &told.name, details, ended).await?;
+            return Ok(true);
+        }
         match run.end() {
             Some(End::Certain) => {
                 let Some(name) = run.name() else {
                     return Ok(false);
                 };
-                self.announce(&run.id, &name, true).await?;
+                self.announce(&run.id, &name, None, Some(None)).await?;
                 Ok(true)
             }
             Some(End::Likely) if !run.is_closed => {
-                self.announce(&run.id, "", true).await?;
+                self.announce(&run.id, "", None, Some(None)).await?;
                 run.is_closed = true;
                 Ok(false)
             }
@@ -434,13 +476,20 @@ impl Reporter {
         }
     }
 
-    /// Tell the other PC about a run. Returns the last event that it has.
-    async fn announce(&mut self, id: &RunId, name: &str, ended: bool) -> Result<u64, FleetError> {
+    /// Tell the other PC about a run. `ended` says that it is over, and how it ended if
+    /// somebody knows. Returns the last event that the other PC has.
+    async fn announce(
+        &mut self,
+        id: &RunId,
+        name: &str,
+        details: Option<Value>,
+        ended: Option<Option<String>>,
+    ) -> Result<u64, FleetError> {
         let told = Announcement {
             name: name.to_owned(),
-            details: None,
-            ended,
-            outcome: None,
+            details,
+            ended: ended.is_some(),
+            outcome: ended.flatten(),
         };
         let call = format!("runs/{id}");
         let answer: Committed = self.link.client.post(&call, &told).await?;

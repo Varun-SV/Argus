@@ -16,6 +16,7 @@ use argus_engine::{
     BudgetLimit, Environment, LiveModel, RealClock, Run, RunResult, Status, StepResult,
 };
 
+use crate::follow::Followed;
 use crate::output::{
     ERROR, FAILED, OK, PATH, QUIET, STRONG, WARNING, failed, project_config, styled,
 };
@@ -214,6 +215,7 @@ impl Runner<'_> {
                 tracker: Arc::clone(&self.tracker),
             },
             clock: &RealClock::default(),
+            follower: Some(&mut Followed::new()),
             on_step: &mut print_step,
             on_warning: &mut warn,
         }

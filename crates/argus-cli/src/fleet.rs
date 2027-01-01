@@ -14,7 +14,7 @@ use argus_fleet::{
     Agent, ControlCenter, Membership, Observer, Overview, Page, Pc, Presence, Projects, State,
     Watching,
 };
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 
 use crate::output::{FAILED, OK, PATH, QUIET, STRONG, WARNING, failed, styled};
 use crate::secrets::agrees;
@@ -58,13 +58,20 @@ pub(crate) enum Command {
     Join(Join),
     /// Report the tests on this PC to the one that watches. Runs until you press Ctrl+C.
     Connect,
-    /// Choose the project folders whose tests this PC reports. Without a folder, list them.
+    /// Choose the project folders where this PC also reports the tests of the Python version.
+    /// Those of this version are reported from everywhere. Without a folder, list them.
     Projects {
         /// A project folder.
         folder: Option<PathBuf>,
-        /// Don't report its tests any more.
+        /// Don't report the tests of the Python version there any more.
         #[arg(long, requires = "folder")]
         remove: bool,
+    },
+    /// Choose what the other PC sees of the tests here. Without a level, say what it is now.
+    Share {
+        /// progress: names of tests, how many steps are done, and results. details: also what
+        /// the steps and errors say, and live pictures of websites under test.
+        level: Option<Level>,
     },
     /// Stop letting the other PC watch this one.
     Leave {
@@ -72,6 +79,31 @@ pub(crate) enum Command {
         #[arg(long)]
         yes: bool,
     },
+}
+
+/// How much of a test another PC sees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Level {
+    Progress,
+    Details,
+}
+
+impl Level {
+    fn of(member: &Membership) -> Self {
+        if member.shares_details() {
+            Self::Details
+        } else {
+            Self::Progress
+        }
+    }
+
+    /// What the other PC sees.
+    fn describe(self) -> &'static str {
+        match self {
+            Self::Progress => "how far tests are, but no texts or pictures of them",
+            Self::Details => "what the steps and errors say too, and live pictures of websites",
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -85,7 +117,11 @@ pub(crate) struct Join {
     /// What to call this PC. Without it, its computer name.
     #[arg(long, default_value = "")]
     name: String,
-    /// A project folder whose tests are reported. Can be given more than once.
+    /// What the other PC sees: progress, or details too. See `fleet share`.
+    #[arg(long, value_name = "LEVEL")]
+    share: Option<Level>,
+    /// A project folder. The tests that the Python version runs there are reported too. Can be
+    /// given more than once.
     #[arg(long = "project", value_name = "FOLDER")]
     projects: Vec<PathBuf>,
     /// Join only, and report later with `fleet connect`.
@@ -115,6 +151,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::Join(options) => runtime.block_on(join(&root, options)),
         Command::Connect => runtime.block_on(report(&root)),
         Command::Projects { folder, remove } => projects(&root, folder.as_deref(), remove),
+        Command::Share { level } => share(&root, level),
         Command::Leave { yes } => runtime.block_on(leave(&root, yes)),
     };
     // A browser may still hold a connection.
@@ -126,7 +163,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
 }
 
 /// The folder where this user's Fleet is. The Python version would have it in the same place.
-fn root() -> Option<PathBuf> {
+pub(crate) fn root() -> Option<PathBuf> {
     let named = process_environment("ARGUS_FLEET_DIR").filter(|folder| !folder.is_empty());
     if let Some(folder) = named {
         return paths::expand_home(&folder, &process_environment);
@@ -268,6 +305,7 @@ fn status(root: &Path) -> Done {
         if !detail.is_empty() {
             hint(detail);
         }
+        hint(format!("It sees {}.", Level::of(member).describe()));
     }
     if !ControlCenter::exists(root) {
         if member.is_none() {
@@ -377,7 +415,12 @@ fn runs_table(overview: &Overview) -> String {
                 Cell::new(run.name.as_str()),
                 Cell::new(run.pc_name.as_str()),
                 Cell::styled(state, style),
-                Cell::new(format!("{}/{}", run.steps_done, run.steps_total)),
+                // A roam has no steps.
+                Cell::new(if run.kind == "roam" {
+                    "-".to_owned()
+                } else {
+                    format!("{}/{}", run.steps_done, run.steps_total)
+                }),
                 Cell::new(run.findings.to_string()),
                 Cell::new(duration(run.elapsed)),
             ]
@@ -448,10 +491,15 @@ async fn join(root: &Path, options: Join) -> Done {
     let member = argus_fleet::join(root, &code, &options.name)
         .await
         .map_err(said)?;
+    if let Some(level) = options.share {
+        let shares = level == Level::Details;
+        member.share_details(shares).map_err(said)?;
+    }
     done(format!(
-        "{} now reports to {}. It shares how far tests are, but no texts or pictures of them.",
+        "{} now reports to {}. That PC sees {}.",
         styled(STRONG, member.name()),
-        styled(STRONG, member.center_name())
+        styled(STRONG, member.center_name()),
+        Level::of(&member).describe()
     ));
     for folder in &options.projects {
         choose(&member.projects(), folder)?;
@@ -467,7 +515,10 @@ fn choose(projects: &Projects, folder: &Path) -> Done {
     projects
         .add(folder)
         .map_err(|error| format!("{} can't be used: {error}", folder.display()))?;
-    done(format!("Tests in {} are reported.", folder.display()));
+    done(format!(
+        "Tests of the Python version in {} are reported too.",
+        folder.display()
+    ));
     Ok(())
 }
 
@@ -480,11 +531,8 @@ async fn report(root: &Path) -> Done {
         return Err("This PC doesn't report to another Argus yet.".to_owned());
     };
     if member.projects().list().map_err(said)?.is_empty() {
-        anstream::println!(
-            "{} No project folder is chosen yet, so nothing is reported. Run `argus-next fleet \
-             projects FOLDER` in another terminal.",
-            styled(WARNING, "!")
-        );
+        hint("Tests that `argus-next` runs are reported. For those of the Python version, choose");
+        hint("their project with `argus-next fleet projects FOLDER`.");
     }
     hint("This PC reports as long as this stays open. Ctrl+C stops reporting.");
     let mut shown = None;
@@ -544,6 +592,32 @@ fn projects(root: &Path, folder: Option<&Path>, remove: bool) -> Done {
     } else {
         Err(format!("{} wasn't chosen.", folder.display()))
     }
+}
+
+fn share(root: &Path, level: Option<Level>) -> Done {
+    let Some(member) = Membership::load(root) else {
+        return Err("This PC doesn't report to another Argus yet.".to_owned());
+    };
+    let Some(level) = level else {
+        let level = Level::of(&member);
+        anstream::println!("{} sees {}.", member.center_name(), level.describe());
+        return Ok(());
+    };
+    member
+        .share_details(level == Level::Details)
+        .map_err(said)?;
+    done(format!(
+        "{} sees {}.",
+        member.center_name(),
+        level.describe()
+    ));
+    hint(match level {
+        Level::Progress => {
+            "It deletes the texts and pictures that it had, as soon as this PC reports."
+        }
+        Level::Details => "This begins with the next test. Anybody at that PC can read it.",
+    });
+    Ok(())
 }
 
 async fn leave(root: &Path, yes: bool) -> Done {
