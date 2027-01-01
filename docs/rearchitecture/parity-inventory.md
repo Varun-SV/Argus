@@ -41,7 +41,7 @@ Exit codes, the `rich` console summaries (✓/✗ lines, step durations, summary
 |---|---|
 | `.argus/config.yaml`: `provider`, per-provider blocks (`ollama`, `anthropic`, `openai`), budgets (`time_minutes`, `max_tokens`), `knowledge`, `execution` (`environment`, `capsule.*`) | Keep. The same files load unchanged; compatibility rules from CFG-07 apply. `knowledge` settings map as in [specification §7.1](specification.md#71-migration-of-existing-knowledge-configuration) |
 | `*.test.yaml`: `name`, `target` (`adapter`, `launch`), `steps` (natural language + `assert`), `setup`, `teardown`, `retries`, `staging`, `collect` | Keep, including the strict validation of programmatic step metadata |
-| Assertions: `text_visible`, `window_title_contains`, `element_exists`, `process_running`, `dialog_open`, `stdout_contains`, `stderr_contains`, `exit_code_is`, `url_contains`, `page_title_contains` | Keep, all ten |
+| Assertions: `text_visible`, `window_title_contains`, `element_exists`, `process_running`, `dialog_open`, `stdout_contains`, `stderr_contains`, `exit_code_is`, `url_contains`, `page_title_contains` | Keep, all ten. In a browser, `text_visible` searches all text that the page shows, as on `main` since [PR #58](https://github.com/Varun-SV/Argus/pull/58) (ARG-32); Fix for the names of hidden elements (ARG-33) |
 | Run history `.argus/runs/` (result JSON, flat history, `report.md`, allocation-ordered names, project order counter) | Keep. Existing history must load and sort identically |
 | Token usage persistence | Keep |
 | Desktop conversation store (per-user state root, keyed by project identity, busy-chat retention) | Keep. Existing saved chats must load |
