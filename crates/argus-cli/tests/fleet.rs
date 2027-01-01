@@ -101,6 +101,9 @@ fn a_pc_joins_and_leaves() {
 
     let status = done(&mut fleet(&lab, &["status"]), 0);
     assert!(status.contains("not reporting right now"), "{status}");
+    // It is there before it reports for the first time.
+    let status = done(&mut fleet(&desk, &["status"]), 0);
+    assert!(status.contains("lab-1"), "{status}");
     let wrong = done(&mut fleet(&desk, &["remove", "lab-2", "--yes"]), 2);
     assert!(wrong.contains("no PC called lab-2"), "{wrong}");
     let left = done(&mut fleet(&lab, &["leave", "--yes"]), 0);

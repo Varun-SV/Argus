@@ -245,7 +245,8 @@ struct Found {
 const RUN: &str = "SELECT run_id, node_id, name, state, first_seen_at, last_event_at, ended_at, \
                    projection_json, details_json, frame_json FROM fleet_observed_runs";
 const PC: &str = "SELECT n.node_id, n.acknowledged_at, p.profile_json FROM nodes n \
-                  JOIN fleet_node_profiles p ON p.node_id = n.node_id WHERE n.state = 'active'";
+                  LEFT JOIN fleet_node_profiles p ON p.node_id = n.node_id \
+                  WHERE n.state = 'active'";
 
 impl Found {
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -336,8 +337,13 @@ impl Observer {
     }
 
     fn pc(&self, database: &Connection, row: &Row<'_>, now: f64) -> Result<Pc, Refusal> {
-        let (id, profile): (String, String) = (row.get(0)?, row.get(2)?);
-        let profile: Profile = serde_json::from_str(&profile).unwrap_or_default();
+        let (id, profile): (String, Option<String>) = (row.get(0)?, row.get(2)?);
+        let profile = profile.and_then(|text| serde_json::from_str(&text).ok());
+        // It has joined, and then it was gone before it could say what it is.
+        let profile = profile.unwrap_or_else(|| Profile {
+            name: "New PC".to_owned(),
+            ..Profile::default()
+        });
         let heartbeat = database
             .query_row(
                 "SELECT h.received_at, h.payload_json FROM fleet_node_latest_heartbeat l \
@@ -614,5 +620,26 @@ fn picture(run: &Found, pc: &Pc) -> PictureView {
         captured_at: None,
         observation_id: String::new(),
         reason,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Observer, Presence, folder_of};
+    use crate::registry::tests::{CENTER, node};
+    use crate::store::Store;
+
+    /// The owner can take it out again, even if it never reports.
+    #[test]
+    fn a_pc_is_there_as_soon_as_it_has_joined() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(&folder_of(root.path()), CENTER).unwrap();
+        let (_, id) = node(&store, CENTER);
+        let pcs = Observer::new(root.path()).overview().unwrap().pcs;
+        let [pc] = &pcs[..] else {
+            panic!("{pcs:?}");
+        };
+        assert_eq!((pc.id.as_str(), pc.name.as_str()), (&*id, "New PC"));
+        assert_eq!(pc.state, Presence::Offline);
     }
 }

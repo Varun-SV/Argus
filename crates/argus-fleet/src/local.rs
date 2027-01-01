@@ -248,8 +248,13 @@ impl LocalRuns {
         let Ok(projects) = self.projects.list() else {
             return;
         };
-        self.runs
-            .retain(|_, run| projects.iter().any(|project| project.path == run.project));
+        let is_chosen = |folder: &Path| {
+            let mut projects = projects.iter();
+            projects.any(|project| folder.starts_with(&project.path))
+        };
+        self.runs.retain(|_, run| is_chosen(&run.project));
+        // If somebody chooses the folder again, a test that still runs there is found again.
+        self.seen.retain(|folder| is_chosen(folder));
         for Project { path, since } in projects {
             // A project without runs has no such folder. One with a link there isn't read.
             let own = path.join(".argus");
@@ -346,5 +351,15 @@ mod tests {
         assert!(is_open("RUN-2") && !is_open("RUN-3") && !is_open("RUN-4"));
         touch("RUN-2", 0.0);
         assert_eq!(shown(&mut runs), ["RUN-1", "RUN-2"]);
+
+        // Somebody takes the folder out, and chooses it again while a test still runs there.
+        let projects = Projects::in_folder(node.path());
+        assert!(projects.remove(project.path()).unwrap());
+        assert!(shown(&mut runs).is_empty());
+        projects.add(project.path()).unwrap();
+        fs::write(project.path().join(".argus/runs/RUN-1/run.json"), "").unwrap();
+        touch("RUN-1", 60.0);
+        touch("RUN-2", 0.0);
+        assert_eq!(shown(&mut runs), ["RUN-2"]);
     }
 }

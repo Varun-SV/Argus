@@ -265,7 +265,7 @@ const FleetView = (() => {
       } finally {
         busy = false;
         if (!state.stopped) {
-          timer = setTimeout(refresh, again || state.logTotal === Infinity ? 0 : document.hidden ? POLL_MS * 5 : POLL_MS);
+          timer = setTimeout(refresh, again || (state.logOpen && state.logTotal === Infinity) ? 0 : document.hidden ? POLL_MS * 5 : POLL_MS);
           again = false;
         }
       }
