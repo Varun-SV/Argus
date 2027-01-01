@@ -266,7 +266,7 @@ impl Taken {
         let mut secrets = Vec::new();
         let writes = match action.kind() {
             Kind::Type { text, .. } => !text.is_empty(),
-            Kind::Key(key) => key.key().chars().count() == 1 && !key.ctrl() && !key.alt(),
+            Kind::Key(key) => key.writes(),
             _ => false,
         };
         if writes && self.keyboard == Keyboard::Unknown && on.is_none() {
@@ -533,17 +533,24 @@ mod tests {
         let tab = json!({"action": "key", "keys": "tab"});
         let typed = json!({"action": "type", "text": "abc"});
         let letter = json!({"action": "key", "keys": "a"});
+        let sign = json!({"action": "key", "keys": "shift+minus"});
         assert_eq!(done(&[click(0), typed.clone()]), Ok(Vec::new()));
         assert_eq!(done(&[click(1), typed.clone()]), Ok(vec!["abc".to_owned()]));
         assert!(done(&[user.clone(), tab.clone()]).is_ok());
         let away = json!({"action": "navigate", "url": "https://a.test/"});
         let sent = json!({"action": "type", "element_id": 0, "text": "maria\n"});
-        for last in [&typed, &letter] {
+        for last in [&typed, &letter, &sign] {
             assert!(done(&[user.clone(), tab.clone(), last.clone()]).is_err());
             assert!(done(&[user.clone(), away.clone(), last.clone()]).is_err());
             assert!(done(&[sent.clone(), last.clone()]).is_err());
             assert!(done(std::slice::from_ref(last)).is_err());
         }
+        // Nobody knows which of its keys are those of the secret.
+        for key in [&letter, &sign] {
+            assert!(done(&[click(1), key.clone()]).is_err());
+            assert!(done(&[click(0), key.clone()]).is_ok());
+        }
+        assert!(done(&[click(1), json!({"action": "key", "keys": "ctrl+a"})]).is_ok());
         // The page has led somewhere else by itself.
         let mut elsewhere = seen.clone();
         elsewhere.address = Some("https://a.test/password".to_owned());
