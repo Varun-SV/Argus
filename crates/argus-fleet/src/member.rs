@@ -17,7 +17,9 @@ use crate::gateway::{AskChallenge, Bootstrap, Enroll, Hello, OpenSession, sessio
 use crate::identity::{NodeKey, signed_message};
 use crate::local::Projects;
 use crate::messages::{EnrollmentAcknowledgement, EnrollmentRequest, new_id};
+use crate::pc;
 use crate::registry::Enrollment;
+use crate::runs::Profile;
 use crate::store::now;
 
 const MEMBERSHIP: &str = "membership.json";
@@ -26,7 +28,7 @@ const STATUS: &str = "status.json";
 const RUNNING: &str = "agent.lock";
 
 /// What this PC knows about the Fleet that it joined.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Record {
     /// `pending` until the other PC knows that this one has its answer, then `active`.
     pub(crate) state: String,
@@ -110,6 +112,16 @@ impl Membership {
             "another Argus"
         } else {
             name
+        }
+    }
+
+    /// What this PC says about itself.
+    pub(crate) fn profile(&self, system: String) -> Profile {
+        Profile {
+            name: self.name().to_owned(),
+            os: system,
+            argus_version: env!("CARGO_PKG_VERSION").to_owned(),
+            shares_details: false,
         }
     }
 
@@ -264,6 +276,9 @@ pub async fn join(root: &Path, code: &str, name: &str) -> Result<Membership, Fle
             member.record.state = "active".to_owned();
             member.record.joined_at = Some(now());
             member.save()?;
+            // So that the other PC has a name for this one before it reports anything. If that
+            // doesn't work now, reporting begins with it.
+            let _ = introduce(&member).await;
             Ok(member)
         }
         Err(error) => {
@@ -337,6 +352,13 @@ async fn reconnect(member: &Membership, code: &JoinCode) -> Result<Option<Member
         Err(error) if error.code() == "removed" => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+async fn introduce(member: &Membership) -> Result<Value, FleetError> {
+    let mut link = Link::new(member)?;
+    link.open(member).await?;
+    let profile = member.profile(pc::system());
+    link.client.post("profile", &profile).await
 }
 
 /// Stop reporting and forget this PC's identity. Returns whether the other PC knows.
