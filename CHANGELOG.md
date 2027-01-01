@@ -33,8 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Capsules start again. On Windows, Argus never found the PC's own address on the virtual switch; on Linux, the network filter dropped all traffic and the startup disk could not be removed from a running guest. Tested on real Hyper-V and KVM with Linux guests, not yet with a Windows guest (ARG-19, ARG-20, ARG-24)
 - Windows: the Capsule readiness page no longer calls a correct Hyper-V switch unusable, so **Install Windows in Hyper-V** is no longer refused for that reason (ARG-28)
 - Windows: Capsules also work when Argus was started from PowerShell 7, and with an outbound allowlist (ARG-25)
-- Desktop app: the first image build in a new image library no longer stops at once, because its evidence folder is created
-- Linux: building an Ubuntu image no longer refuses an active network. The check looked for a spelling the libvirt command line never prints
+- Desktop app on Linux: **Build from ISO** makes an Ubuntu image that Capsules can use. Five mistakes stopped every build: a missing evidence folder, an active network taken for an inactive one, a machine that could not power off after the installation, a check on another machine size than the chosen one, and network settings that fit only the build machine. When the check of the finished image fails, the message says why
 - Linux: Capsules and image builds also work where the desktop language is not English
 - Linux: the guest program for Capsules can be built again. Since the December 25 app it took in a picture library with links, which the build refuses
 - Ctrl+C while a Capsule starts removes its virtual machine, network and disk, or names what it could not remove (ARG-22), and a failed start says why (ARG-23)
