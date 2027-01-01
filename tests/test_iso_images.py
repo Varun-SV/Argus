@@ -1,12 +1,16 @@
 """The desktop app's own image build, from an image library that was just created."""
 
 from hashlib import sha256
+import sys
 import time
+
+import pytest
 
 from argus.gui import iso_images
 from argus.provisioning.evidence import AtesProvisioningRecorder
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu images are built on Linux")
 def test_the_first_build_in_a_new_image_library_can_record_its_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(iso_images, "host_blocker", lambda _profile: "")
     library = tmp_path / "library"

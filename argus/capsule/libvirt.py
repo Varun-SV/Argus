@@ -537,8 +537,7 @@ class LibvirtProvider(CapsuleProvider):
 
         libvirt only logs a warning in that case, and the packet layer of the filter then
         has no effect: a guest could reach every service on the host. Loading the filter
-        for a running domain is what brings the setting into existence, so check after
-        the start, long before a guest finishes booting.
+        for a started domain is what brings the setting into existence.
         """
         if self._runner is not None:
             return
@@ -551,6 +550,12 @@ class LibvirtProvider(CapsuleProvider):
                 "this host does not filter Capsule traffic, so a guest would not be isolated; "
                 "set net.bridge.bridge-nf-call-iptables=1 with sysctl and try again"
             )
+
+    def _start_filtered(self, uri: str, vm_name: str) -> None:
+        """Start the domain, but let the guest run only once its traffic is filtered."""
+        self._virsh_cmd(uri, "start", vm_name, "--paused", timeout=60)
+        self._require_packet_filtering()
+        self._virsh_cmd(uri, "resume", vm_name, timeout=30)
 
     @staticmethod
     def _domain_xml(
@@ -1089,8 +1094,7 @@ class LibvirtProvider(CapsuleProvider):
                 domain_xml,
                 timeout=30,
             )
-            self._virsh_cmd(uri, "start", vm_name, timeout=60)
-            self._require_packet_filtering()
+            self._start_filtered(uri, vm_name)
 
             address = self._wait_for_guest_address(
                 uri,
@@ -1568,8 +1572,7 @@ class LibvirtProvider(CapsuleProvider):
         if network_name not in active_networks:
             self._virsh_cmd(uri, "net-start", network_name, timeout=30)
         guest_ip = self._guest_ip_from_network_xml(Path(handle.root_dir))
-        self._virsh_cmd(uri, "start", handle.vm_name, timeout=60)
-        self._require_packet_filtering()
+        self._start_filtered(uri, handle.vm_name)
         address = self._wait_for_guest_address(
             uri,
             handle.vm_name,

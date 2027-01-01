@@ -44,7 +44,7 @@ class _Libvirt(_Host):
     def __init__(self, *args, **options):
         super().__init__(*args, **options)
         self.objects = {"domain": {}, "network": {}, "filter": {}}
-        self.running = set()
+        self.running, self.paused = set(), set()
 
     def left(self):
         return [name for kind in self.objects.values() for name in kind]
@@ -77,8 +77,13 @@ class _Libvirt(_Host):
             return "\n".join(f" {uuid.UUID(int=1)} {name}" if verb == "nwfilter-list" else name for name in names)
         elif verb in ("start", "net-start"):
             self.running.add(args[0])
+            if "--paused" in args:
+                self.paused.add(args[0])
+        elif verb == "resume":
+            self.paused.remove(args[0])
         elif verb == "destroy":
             self.running.discard(args[0])
+            self.paused.discard(args[0])
         elif verb == "net-destroy":
             self.running.discard(args[0])
             del self.objects["network"][args[0]]
@@ -87,8 +92,8 @@ class _Libvirt(_Host):
         elif verb == "domuuid":
             return str(uuid.UUID(int=2))
         elif verb == "domstate":
-            return "running" if args[0] in self.running else "shut off"
-        elif verb == "domifaddr":
+            return "paused" if args[0] in self.paused else "running" if args[0] in self.running else "shut off"
+        elif verb == "domifaddr" and not self.paused:
             network = next(iter(self.objects["network"].values()))
             return f" vnet0 52:54:00:aa:bb:cc ipv4 {network.find('./ip/dhcp/host').get('ip')}/24"
         return ""
@@ -196,7 +201,9 @@ def test_a_linux_capsule_is_removed_when_the_host_does_not_filter(tmp_path, monk
     provider = _provider(host)
 
     def refuse():
-        assert host.running, "the setting exists only once a filtered machine runs"
+        machine, = host.objects["domain"]
+        assert machine in host.running, "the setting exists only once a filtered machine started"
+        assert machine in host.paused, "the guest must not run before its traffic is filtered"
         raise CapsuleError("a guest would not be isolated")
 
     monkeypatch.setattr(provider, "_require_packet_filtering", refuse)
