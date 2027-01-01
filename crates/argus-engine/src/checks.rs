@@ -206,10 +206,10 @@ fn evaluate(check: &Check, seen: &Observation, adapter: &str) -> (bool, String) 
         let place = place.as_deref().unwrap_or_default();
         place.to_lowercase().contains(&text)
     };
-    let printed = |name: &str, output: &Option<String>| {
+    let printed = |name: &str, output: &Option<String>, dropped: u64| {
         let output = strip(output.as_deref().unwrap_or_default());
         let begin: String = output.chars().take(120).collect();
-        let missing = match seen.dropped {
+        let missing = match dropped {
             0 => String::new(),
             bytes => format!(" (the program printed {bytes} bytes more than Argus keeps)"),
         };
@@ -290,8 +290,14 @@ fn evaluate(check: &Check, seen: &Observation, adapter: &str) -> (bool, String) 
                 format!("open dialogs: {titles}"),
             )
         }
-        Assertion::StdoutContains => (has(&seen.stdout), printed("stdout", &seen.stdout)),
-        Assertion::StderrContains => (has(&seen.stderr), printed("stderr", &seen.stderr)),
+        Assertion::StdoutContains => {
+            let printed = printed("stdout", &seen.stdout, seen.dropped[0]);
+            (has(&seen.stdout), printed)
+        }
+        Assertion::StderrContains => {
+            let printed = printed("stderr", &seen.stderr, seen.dropped[1]);
+            (has(&seen.stderr), printed)
+        }
         Assertion::ExitCodeIs => {
             let wanted = check.expected.to_i64();
             let code = seen

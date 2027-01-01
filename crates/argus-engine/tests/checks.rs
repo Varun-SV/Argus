@@ -6,7 +6,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use argus_adapters::{Abilities, Adapter, AdapterError, Element, Observation};
+use argus_adapters::{Abilities, Adapter, AdapterError, Element, End, Observation};
 use argus_core::actions::{Action, Scope};
 use argus_core::spec::TestSpec;
 use argus_core::stop::Stop;
@@ -227,10 +227,47 @@ fn nothing_at_all_proves_no_absence() {
     let why = "text not found, but the application shows more than Argus reads";
     expect(found, "error", why);
     let mut long = printed("fine");
-    long.dropped = 9;
+    long.dropped = [9, 0];
     let found = answer("cli", check, vec![(0.0, long)]);
     let why = "text not found, but the program printed 9 bytes more than Argus keeps";
     expect(found, "error", why);
+
+    let mut crashed = printed("All is well");
+    (crashed.exit_code, crashed.end) = (Some(-11), Some(End::Crashed(-11)));
+    let found = answer("cli", check, vec![(0.0, crashed)]);
+    expect(found, "fail", "the command crashed (exit code -11)");
+}
+
+/// Where a text was cut, nobody knows whether it begins or ends there.
+#[test]
+fn a_cut_text_has_no_edge() {
+    let output = || {
+        let mut long = printed("apple pie\nbread\n");
+        long.dropped = [9, 0];
+        long
+    };
+    let shown = || {
+        let mut long = page("apple pie\nbrea");
+        long.is_cut = true;
+        long
+    };
+    for (name, seen, pattern, status) in [
+        ("cli", output(), "stdout_matches: '^apple'", "error"),
+        ("cli", output(), r"stdout_matches: '\bapple'", "error"),
+        ("cli", output(), "stdout_matches: '(?m)^bread$'", "pass"),
+        ("cli", output(), "stdout_matches: 'pie'", "pass"),
+        ("cli", output(), "stdout_matches: 'cake'", "fail"),
+        ("cli", output(), "stderr_matches: '^$'", "pass"),
+        ("browser", shown(), "text_matches: 'brea$'", "error"),
+        ("browser", shown(), r"text_matches: 'brea\b'", "error"),
+        ("browser", shown(), "text_matches: '^apple pie'", "pass"),
+        ("browser", shown(), "text_matches: '^Shop$'", "pass"),
+        ("browser", shown(), "text_matches: 'x'", "fail"),
+    ] {
+        let check = format!("{{{pattern}, within: 0}}");
+        let found = answer(name, &check, vec![(0.0, seen)]);
+        assert_eq!(found.0, status, "{pattern}: {}", found.1);
+    }
 }
 
 /// The title of a command is the command. What a page says in a dialog counts.

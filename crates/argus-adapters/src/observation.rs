@@ -96,8 +96,9 @@ pub struct Observation {
     pub stdout: Option<String>,
     /// What it printed as errors.
     pub stderr: Option<String>,
-    /// How much of both is missing at the beginning, in bytes, because it printed too much.
-    pub dropped: u64,
+    /// How much is missing at the beginning of each of the two, in bytes, because it printed
+    /// too much.
+    pub dropped: [u64; 2],
     /// The code that it ended with.
     pub exit_code: Option<i64>,
     /// How it ended.
@@ -123,7 +124,7 @@ impl Observation {
             error: None,
             stdout: None,
             stderr: None,
-            dropped: 0,
+            dropped: [0, 0],
             exit_code: None,
             end: None,
             address: None,

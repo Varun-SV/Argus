@@ -6,11 +6,13 @@
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read as _};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use argus_adapters::{Element, Observation};
+use argus_adapters::{Element, End, Observation};
 use argus_core::python::{repr_str, strip};
 use argus_core::spec::{Assertion, Condition, GuestPath, Wanted, Which};
+use regex::Regex;
 
 use super::Answer;
 
@@ -33,20 +35,35 @@ pub(super) fn evaluate(condition: &Condition, place: &Place<'_>) -> (Answer, Str
         (_, Some(problem)) => (Answer::Fails, problem),
         (Condition::NoText(text), None) => place.no_text(text),
         (Condition::Elements(which, wanted), None) => elements(which, wanted, place.seen),
-        (Condition::Pattern(pattern), None) => {
-            let texts = place.texts();
-            match texts.iter().find_map(|text| pattern.find(text)) {
-                Some(found) => {
-                    let found = begin(found.as_str());
-                    (Answer::Holds, format!("text found: {found}"))
-                }
-                None => {
-                    let missing = place.missing().map(|what| format!(" ({what})"));
-                    let missing = missing.unwrap_or_default();
-                    (Answer::Fails, format!("no text fits the pattern{missing}"))
-                }
-            }
+        (Condition::Pattern(pattern), None) => place.pattern(pattern),
+    }
+}
+
+/// A text that the application shows.
+struct Text<'a> {
+    text: &'a str,
+    /// Something is missing before it.
+    is_cut_before: bool,
+    /// Something may be missing after it.
+    is_cut_after: bool,
+}
+
+impl Text<'_> {
+    /// Where the pattern is found. What is missing could change where a text or a word begins
+    /// or ends, so the pattern has to be found whatever is there.
+    fn find(&self, pattern: &Regex) -> Option<Range<usize>> {
+        // A pattern sees the character before the place where it starts.
+        let first = self.text.chars().next().map_or(0, char::len_utf8);
+        let start = if self.is_cut_before { first } else { 0 };
+        if !self.is_cut_after {
+            return Some(pattern.find_at(self.text, start)?.range());
         }
+        let mut found = ["x", " "].iter().map(|next| {
+            let longer = format!("{}{next}", self.text);
+            let found = pattern.find_at(&longer, start)?.range();
+            (found.end <= self.text.len()).then_some(found)
+        });
+        found.try_fold(0..0, |_, found| found)
     }
 }
 
@@ -67,6 +84,12 @@ impl<'a> Place<'a> {
             };
             return Some(format!("{what}: {problem}"));
         }
+        // What it printed until then still counts, but not what it didn't print.
+        if let Some(End::Crashed(code)) = seen.end
+            && self.assertion == Assertion::TextAbsent
+        {
+            return Some(format!("the command crashed (exit code {code})"));
+        }
         // The browser shows a page of its own about a page that it can't get.
         let address = seen.address.as_deref().unwrap_or_default();
         let is_problem = address.starts_with("chrome-error:");
@@ -74,24 +97,55 @@ impl<'a> Place<'a> {
     }
 
     /// Every text in which a pattern can be found.
-    fn texts(&self) -> Vec<&'a str> {
+    fn texts(&self) -> Vec<Text<'a>> {
         let seen = self.seen;
+        let printed = |text: &'a Option<String>, dropped: u64| Text {
+            text: text.as_deref().unwrap_or_default(),
+            is_cut_before: dropped > 0,
+            is_cut_after: false,
+        };
         // A program that printed nothing has an empty text. Anything else empty is no text.
-        let stdout = seen.stdout.as_deref().unwrap_or_default();
-        let stderr = seen.stderr.as_deref().unwrap_or_default();
+        let stdout = printed(&seen.stdout, seen.dropped[0]);
+        let stderr = printed(&seen.stderr, seen.dropped[1]);
         let mut texts = match self.assertion {
             Assertion::StdoutMatches => return vec![stdout],
             Assertion::StderrMatches => return vec![stderr],
             _ => vec![stdout, stderr],
         };
+        let shown = |text: &'a str, is_cut_after: bool| Text {
+            text,
+            is_cut_before: false,
+            is_cut_after,
+        };
         // On the command line the title repeats the command, so the program didn't say it.
         if !self.is_cli {
-            texts.push(&seen.title);
-            texts.extend(seen.page_text.as_deref());
-            texts.extend(seen.elements.iter().map(|element| element.name.as_str()));
+            texts.push(shown(&seen.title, false));
+            let names = seen.elements.iter().map(|element| element.name.as_str());
+            let parts = seen.page_text.as_deref().into_iter().chain(names);
+            texts.extend(parts.map(|text| shown(text, seen.is_cut)));
         }
-        texts.retain(|text| !text.is_empty());
+        texts.retain(|text| !text.text.is_empty());
         texts
+    }
+
+    fn pattern(&self, pattern: &Regex) -> (Answer, String) {
+        let texts = self.texts();
+        let mut found = texts.iter().filter_map(|text| {
+            let found = text.find(pattern)?;
+            text.text.get(found)
+        });
+        if let Some(found) = found.next() {
+            return (Answer::Holds, format!("text found: {}", begin(found)));
+        }
+        let missing = self.missing();
+        if let Some(what) = &missing
+            && texts.iter().any(|text| pattern.is_match(text.text))
+        {
+            let why = format!("whether a text fits the pattern depends on more: {what}");
+            return (Answer::CannotTell, why);
+        }
+        let missing = missing.map(|what| format!(" ({what})")).unwrap_or_default();
+        (Answer::Fails, format!("no text fits the pattern{missing}"))
     }
 
     /// The opposite of `text_visible`. A dialog counts too, because the browser closes it at
@@ -103,7 +157,7 @@ impl<'a> Place<'a> {
             if self
                 .texts()
                 .iter()
-                .any(|output| output.to_lowercase().contains(&text))
+                .any(|output| output.text.to_lowercase().contains(&text))
             {
                 return (Answer::Fails, "text found in the program output".to_owned());
             }
@@ -122,7 +176,12 @@ impl<'a> Place<'a> {
 
     /// What Argus doesn't see, in words.
     fn missing(&self) -> Option<String> {
-        let dropped = self.seen.dropped;
+        let [stdout, stderr] = self.seen.dropped;
+        let dropped = match self.assertion {
+            Assertion::StdoutMatches => stdout,
+            Assertion::StderrMatches => stderr,
+            _ => stdout + stderr,
+        };
         if dropped > 0 {
             let what = format!("the program printed {dropped} bytes more than Argus keeps");
             return Some(what);
