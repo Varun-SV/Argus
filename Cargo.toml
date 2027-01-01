@@ -12,6 +12,7 @@ resolver = "3"
 members = [
     "crates/argus-ates",
     "crates/argus-core",
+    "crates/argus-fleet",
     "crates/argus-platform",
     "crates/argus-providers",
     "crates/argus-protocol",
@@ -99,6 +100,7 @@ windows-sys = "=0.61.2"
 # Internal crates.
 argus-ates = { path = "crates/argus-ates", version = "0.0.0" }
 argus-core = { path = "crates/argus-core", version = "0.0.0" }
+argus-fleet = { path = "crates/argus-fleet", version = "0.0.0" }
 argus-platform = { path = "crates/argus-platform", version = "0.0.0" }
 argus-providers = { path = "crates/argus-providers", version = "0.0.0" }
 argus-protocol = { path = "crates/argus-protocol", version = "0.0.0" }
