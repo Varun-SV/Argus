@@ -40,7 +40,7 @@ enum Command {
     /// Create .argus/ with a starter config and example test.
     Init,
     /// Run one test file, or every .argus/*.test.yaml when TEST is omitted. So far only tests
-    /// of the command line (adapter: cli).
+    /// of websites (adapter: browser) and of the command line (adapter: cli).
     Run(run::Options),
     /// Manage per-user Argus secrets without putting values in command arguments.
     #[command(subcommand)]
