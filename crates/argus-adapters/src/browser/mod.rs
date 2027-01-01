@@ -264,9 +264,7 @@ impl Browser {
             }
             return Err(failed(format!("{label} doesn't take the keyboard")));
         }
-        if let Some(chosen) = filled["chosen"].as_str() {
-            return Ok(format!("chose {} in {label}", repr_str(chosen.trim())));
-        }
+        let chosen = filled["chosen"].as_str();
         if filled["done"] != true {
             if text.is_empty() {
                 let delete = argus_core::actions::KeyChord::parse("delete");
@@ -281,6 +279,18 @@ impl Browser {
         let Ok(Value::String(holds)) = holds else {
             return Err(failed(format!("nobody can tell what {label} holds now")));
         };
+        let start = |text: &str| repr_str(&text.chars().take(80).collect::<String>());
+        if let Some(chosen) = chosen {
+            // The page may not like it, and go back to what was chosen before.
+            return if holds == chosen {
+                Ok(format!("chose {} in {label}", repr_str(chosen.trim())))
+            } else {
+                let (wanted, holds) = (start(chosen.trim()), start(holds.trim()));
+                Err(failed(format!(
+                    "{label} did not keep {wanted}: {holds} is chosen now"
+                )))
+            };
+        }
         if same(&holds, &about) == same(text, &about) {
             return Ok(if secret {
                 format!("filled {label} with {} characters", text.chars().count())
@@ -288,7 +298,6 @@ impl Browser {
                 format!("filled {label} with {}", repr_str(text))
             });
         }
-        let start = |text: &str| repr_str(&text.chars().take(80).collect::<String>());
         Err(failed(if secret {
             format!("{label} did not take the text as it was typed (it isn't shown)")
         } else {
