@@ -246,8 +246,21 @@ async fn a_test_tells_about_itself() {
     };
     until("empty folder", left).await;
 
+    // A no counts, also if nobody reports then, and if there is a new yes before it is heard.
+    agent.stop().await;
     member.share_details(false).unwrap();
-    let hidden = || look().filter(|view| !view.details && view.target.is_empty());
+    member.share_details(true).unwrap();
+    assert_eq!(look().unwrap().target, "https://example.com");
+    let agent = lab.report().await;
+    until("no texts", || look().filter(|view| view.target.is_empty())).await;
+    let (third, _feed) = begin(elsewhere.path(), 3);
+    let later = || observer.run(&third.id).unwrap();
+    let told = || later().filter(|view| view.target == "https://example.com");
+    until("texts of a later run", told).await;
+    assert!(look().unwrap().target.is_empty());
+
+    member.share_details(false).unwrap();
+    let hidden = || later().filter(|view| !view.details && view.target.is_empty());
     until("no texts", hidden).await;
     agent.stop().await;
     watching.stop().await;
