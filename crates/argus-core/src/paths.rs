@@ -1,13 +1,17 @@
 //! Paths as the Python version writes and compares them.
 
+use std::fs::{self, Metadata};
+use std::io;
 use std::path::{Component, Path, PathBuf};
+
+use crate::config::Environment;
 
 /// `Path.resolve()`: absolute, without `..`, and with links followed as far as the path
 /// exists.
 ///
 /// # Errors
 /// The current directory of a relative path is not available.
-pub fn resolve(path: &Path) -> std::io::Result<PathBuf> {
+pub fn resolve(path: &Path) -> io::Result<PathBuf> {
     let absolute = std::path::absolute(path)?;
     // The longest part that exists can be followed. The rest is taken as written.
     let mut rest = Vec::new();
@@ -36,7 +40,7 @@ pub fn resolve(path: &Path) -> std::io::Result<PathBuf> {
 
 /// Whether the entry itself is a link, or on Windows a junction or another reparse point.
 #[must_use]
-pub fn is_link(entry: &std::fs::Metadata) -> bool {
+pub fn is_link(entry: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt as _;
@@ -48,23 +52,140 @@ pub fn is_link(entry: &std::fs::Metadata) -> bool {
     entry.file_type().is_symlink()
 }
 
+/// A link on the way to a place where Argus keeps something of the user's, or the place
+/// itself. It could send the files somewhere else.
+///
+/// Links that belong to the system don't count: `/tmp`, `/var` and `/etc`, and those that
+/// lead to the user's own folders, such as a home folder on another disk or an application
+/// folder that the company keeps elsewhere (specification, PTH-02). Every link below those
+/// folders counts.
+///
+/// # Errors
+/// A part of the path can't be looked at.
+pub fn link_on_the_way(path: &Path, env: Environment<'_>) -> io::Result<Option<PathBuf>> {
+    let folders = user_folders(env);
+    for part in path.ancestors() {
+        let of_the_system = cfg!(unix)
+            && ["/tmp", "/var", "/etc"]
+                .iter()
+                .any(|link| part == Path::new(link));
+        if of_the_system {
+            continue;
+        }
+        let Some(found) = look_at(part)? else {
+            continue;
+        };
+        if is_link(&found) && !(is_trusted(&found) && leads_to(part, &folders)) {
+            return Ok(Some(part.to_owned()));
+        }
+    }
+    Ok(None)
+}
+
+/// The entry itself, without following it. `None` if there is none, or if what stands there
+/// can't be reached by this path.
+pub(crate) fn look_at(path: &Path) -> io::Result<Option<Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if is_missing(&error) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn is_missing(error: &io::Error) -> bool {
+    if matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    ) {
+        return true;
+    }
+    #[cfg(unix)]
+    let codes = [rustix::io::Errno::LOOP.raw_os_error()];
+    // The drive is not ready, the name can't exist, or the link leads nowhere.
+    #[cfg(windows)]
+    let codes = [21, 123, 1921];
+    error
+        .raw_os_error()
+        .is_some_and(|code| codes.contains(&code))
+}
+
+/// The folders that the system gives this user.
+fn user_folders(env: Environment<'_>) -> Vec<PathBuf> {
+    let named = |name: &str| {
+        env(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    let home = home_folder(env);
+    let in_home = |path: &str| home.as_ref().map(|home| home.join(path));
+    let mut folders = if cfg!(windows) {
+        vec![
+            named("APPDATA"),
+            named("LOCALAPPDATA"),
+            in_home("AppData\\Local"),
+        ]
+    } else if cfg!(target_os = "macos") {
+        vec![in_home("Library/Application Support")]
+    } else {
+        vec![
+            named("XDG_DATA_HOME").or_else(|| in_home(".local/share")),
+            named("XDG_STATE_HOME").or_else(|| in_home(".local/state")),
+        ]
+    };
+    // This one names Argus's own folder, so only the folders above it are given.
+    let state = env("ARGUS_GUI_STATE_DIR").and_then(|path| expand_home(&path, env));
+    folders.push(state.and_then(|path| path.parent().map(Path::to_owned)));
+    folders.push(home);
+    let folders = folders.into_iter().flatten();
+    folders.filter(|folder| folder.is_absolute()).collect()
+}
+
+/// On Linux and macOS a link must belong to the administrator or to this user, so that
+/// nobody else can place one in a shared folder.
+#[cfg(unix)]
+fn is_trusted(link: &Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    link.uid() == 0 || link.uid() == rustix::process::getuid().as_raw()
+}
+
+#[cfg(windows)]
+fn is_trusted(_: &Metadata) -> bool {
+    true
+}
+
+fn leads_to(link: &Path, folders: &[PathBuf]) -> bool {
+    let link = PathBuf::from(compared(link));
+    folders
+        .iter()
+        .any(|folder| Path::new(&compared(folder)).starts_with(&link))
+}
+
+/// `os.path.normcase()`: a path as the system compares it.
+pub(crate) fn compared(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('/', "\\").to_lowercase()
+    } else {
+        text.into_owned()
+    }
+}
+
 /// A folder in a project, created where it is missing. A link in place of one of the `names`
 /// would send files out of the project.
-pub(crate) fn own_folder(project_dir: &Path, names: &[&str]) -> std::io::Result<PathBuf> {
-    use std::io::{Error, ErrorKind};
-    let mut folder = std::fs::canonicalize(project_dir).and_then(|_| resolve(project_dir))?;
+pub(crate) fn own_folder(project_dir: &Path, names: &[&str]) -> io::Result<PathBuf> {
+    let mut folder = fs::canonicalize(project_dir).and_then(|_| resolve(project_dir))?;
     for name in names {
         folder.push(name);
         refuse_link(&folder)?;
-        match std::fs::create_dir(&folder) {
+        match fs::create_dir(&folder) {
             Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
         refuse_link(&folder)?;
         if !folder.is_dir() {
-            return Err(Error::new(
-                ErrorKind::NotADirectory,
+            return Err(io::Error::new(
+                io::ErrorKind::NotADirectory,
                 format!("{} is not a folder", folder.display()),
             ));
         }
@@ -74,15 +195,14 @@ pub(crate) fn own_folder(project_dir: &Path, names: &[&str]) -> std::io::Result<
 
 /// # Errors
 /// There is a link, or it can't be looked at.
-pub(crate) fn refuse_link(path: &Path) -> std::io::Result<()> {
-    use std::io::{Error, ErrorKind};
-    match std::fs::symlink_metadata(path) {
-        Ok(found) if is_link(&found) => Err(Error::new(
-            ErrorKind::InvalidInput,
+pub(crate) fn refuse_link(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(found) if is_link(&found) => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
             format!("{} cannot be a link to somewhere else", path.display()),
         )),
         Ok(_) => Ok(()),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
 }
@@ -108,7 +228,7 @@ fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
 /// `Path.expanduser()`: a leading `~` is the user's home folder. `None` if the path names
 /// another user's home or if there is no home folder.
 #[must_use]
-pub fn expand_home(path: &str, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+pub fn expand_home(path: &str, env: Environment<'_>) -> Option<PathBuf> {
     let Some(rest) = path.strip_prefix('~') else {
         return Some(PathBuf::from(path));
     };
@@ -116,14 +236,20 @@ pub fn expand_home(path: &str, env: &dyn Fn(&str) -> Option<String>) -> Option<P
     if !rest.is_empty() && !rest.starts_with(separator) {
         return None;
     }
-    let home =
-        env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|home| !home.is_empty())?;
+    let home = home_folder(env)?;
     let rest = rest.trim_start_matches(separator);
     Some(if rest.is_empty() {
-        PathBuf::from(home)
+        home
     } else {
-        Path::new(&home).join(rest)
+        home.join(rest)
     })
+}
+
+/// The user's home folder.
+pub(crate) fn home_folder(env: Environment<'_>) -> Option<PathBuf> {
+    env(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
 }
 
 #[cfg(test)]

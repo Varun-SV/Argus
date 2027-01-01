@@ -14,7 +14,8 @@ pub use capsule::{CapsuleConfig, GUEST_TOKEN_ENV};
 use read::Section;
 
 use crate::paths;
-use crate::secret::Secret;
+use crate::python::universal_newlines;
+use crate::secret::{self, Secret, SecretRef, SecretStore};
 use crate::verdicts::Policy;
 use crate::yaml::{self, Mapping, Value, YamlError};
 
@@ -73,8 +74,7 @@ pub struct ProviderConfig {
     pub model: String,
     /// Address, where it is not the service's usual one.
     pub base_url: Option<String>,
-    /// Key from the settings or the environment. A key that the desktop app saved
-    /// (`api_key_ref`) is not looked up yet.
+    /// Key from the environment, the secret store or the settings.
     pub api_key: Secret,
     /// For `chatgpt`: the connection that the desktop app made for this project.
     pub binding: Option<String>,
@@ -176,8 +176,8 @@ impl Config {
             Ok(bytes) => {
                 let text = String::from_utf8(bytes)
                     .map_err(|_| unreadable(&file, &"it is not saved as UTF-8 text"))?;
-                // As Python reads text. It matters only for the columns in messages.
-                let text = text.replace("\r\n", "\n").replace('\r', "\n");
+                // It matters only for the columns in messages.
+                let text = universal_newlines(&text);
                 match yaml::from_str(&text).map_err(ConfigError::Yaml)? {
                     Value::Null => Mapping::default(),
                     Value::Map(settings) => settings.as_ref().clone(),
@@ -205,7 +205,7 @@ impl Config {
         env: Environment<'_>,
     ) -> Result<Self, ConfigError> {
         let root = Section::root(&raw);
-        let provider = provider(&root, session_provider, env)?;
+        let provider = provider(&root, &project_dir, session_provider, env)?;
         let budgets = root.section("budgets")?;
         let verdict_policy = verdict_policy(&root)?;
         let knowledge = knowledge(&root.section("knowledge")?);
@@ -278,6 +278,7 @@ impl Config {
 /// file.
 fn provider(
     root: &Section<'_>,
+    project_dir: &Path,
     session: Option<&str>,
     env: Environment<'_>,
 ) -> Result<ProviderConfig, ConfigError> {
@@ -325,20 +326,37 @@ fn provider(
             binding: entry.optional_text("binding"),
         });
     }
-    let api_key = match override_from("ARGUS_API_KEY").or_else(|| entry.optional_text("api_key")) {
-        Some(key) => key,
-        None => entry
-            .optional_text("api_key_env")
-            .and_then(|name| env(&name))
-            .unwrap_or_default(),
-    };
+    let api_key = override_from("ARGUS_API_KEY")
+        .map(Secret::from)
+        .or_else(|| saved_key(entry.get("api_key_ref")?.as_str()?, project_dir, &name, env))
+        .or_else(|| entry.optional_text("api_key").map(Secret::from))
+        .or_else(|| env(&entry.optional_text("api_key_env")?).map(Secret::from))
+        .unwrap_or_default();
     Ok(ProviderConfig {
         name,
         model,
         base_url: override_from("ARGUS_BASE_URL").or_else(|| entry.optional_text("base_url")),
-        api_key: api_key.into(),
+        api_key,
         binding: None,
     })
+}
+
+/// The key that the desktop app saved on this computer for this project.
+///
+/// Settings files are shared, so a reference made in another folder or on another computer
+/// is normal. It leads to nothing here, and the project's usual key applies.
+fn saved_key(
+    reference: &str,
+    project_dir: &Path,
+    provider: &str,
+    env: Environment<'_>,
+) -> Option<Secret> {
+    let scope = format!("{}model/{provider}/", secret::desktop_scope(project_dir));
+    if !reference.starts_with(&scope) {
+        return None;
+    }
+    let name = SecretRef::parse(reference).ok()?;
+    SecretStore::of_user(env).ok()?.get(&name).ok()?
 }
 
 fn default_model(provider: &str) -> &'static str {
