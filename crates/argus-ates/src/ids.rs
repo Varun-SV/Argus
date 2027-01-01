@@ -71,7 +71,7 @@ id!(
     "FINAL"
 );
 
-fn is_id(text: &str, prefix: &str) -> bool {
+pub(crate) fn is_id(text: &str, prefix: &str) -> bool {
     let rest = text
         .strip_prefix(prefix)
         .and_then(|rest| rest.strip_prefix('-'));

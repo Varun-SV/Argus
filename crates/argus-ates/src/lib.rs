@@ -12,13 +12,17 @@
 
 mod error;
 mod event;
+mod history;
 mod ids;
+mod image_build;
 pub mod json;
 mod reader;
+mod records;
 mod sealed;
 
 pub use error::EvidenceError;
 pub use event::{Event, EventKind};
+pub use history::status_from;
 pub use ids::{EventId, FinalizationId, IdError, RunId};
 pub use reader::EvidenceReader;
 pub use sealed::{Outcome, RunStatus, Sealed, verify};

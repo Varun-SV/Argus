@@ -217,11 +217,15 @@ impl From<&serde_json::Value> for Value {
         match value {
             serde_json::Value::Null => Self::Null,
             serde_json::Value::Bool(value) => Self::Bool(*value),
-            serde_json::Value::Number(number) => match (number.as_i64(), number.as_f64()) {
-                (Some(whole), _) => Self::Int(whole.into()),
-                (None, Some(value)) => Self::Float(value),
-                (None, None) => Self::Null,
-            },
+            serde_json::Value::Number(number) => {
+                if let Some(whole) = number.as_i64() {
+                    Self::Int(whole.into())
+                } else if let Some(whole) = number.as_u64() {
+                    Self::Int(whole.into())
+                } else {
+                    number.as_f64().map_or(Self::Null, Self::Float)
+                }
+            }
             serde_json::Value::String(text) => Self::from(text.as_str()),
             serde_json::Value::Array(items) => Self::Seq(items.iter().map(Self::from).collect()),
             serde_json::Value::Object(fields) => {

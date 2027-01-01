@@ -161,14 +161,22 @@ fn low_limb(value: u64) -> u32 {
 
 impl From<i64> for Integer {
     fn from(value: i64) -> Self {
-        let mut rest = value.unsigned_abs();
+        Self {
+            negative: value < 0,
+            ..value.unsigned_abs().into()
+        }
+    }
+}
+
+impl From<u64> for Integer {
+    fn from(mut rest: u64) -> Self {
         let mut limbs = Vec::new();
         while rest > 0 {
             limbs.push(low_limb(rest));
             rest /= LIMB;
         }
         Self {
-            negative: value < 0,
+            negative: false,
             limbs,
         }
     }
@@ -321,7 +329,7 @@ mod tests {
             Integer::from_digits("ff", 16).unwrap(),
             Integer::from(255_i64)
         );
-        assert_eq!(Integer::from(0).negated(), Integer::from(0));
+        assert_eq!(Integer::from(0_i64).negated(), Integer::from(0_i64));
     }
 
     #[test]
@@ -335,7 +343,7 @@ mod tests {
         ] {
             assert_eq!(
                 Integer::from_python_str(text).unwrap(),
-                Integer::from(expected)
+                Integer::from(i64::from(expected))
             );
         }
         for text in [
