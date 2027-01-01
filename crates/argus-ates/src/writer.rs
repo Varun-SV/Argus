@@ -317,6 +317,7 @@ fn open_private(path: &Path) -> io::Result<File> {
 fn create_private_folder(path: &Path) -> io::Result<()> {
     paths::refuse_link(path)?;
     let mut builder = fs::DirBuilder::new();
+    builder.recursive(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt as _;
