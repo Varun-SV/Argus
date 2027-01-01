@@ -1,6 +1,8 @@
 //! Where the browsers of this computer are.
 
 use std::ffi::OsString;
+use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 /// The browsers that Argus can use, the preferred one first: Chrome, then other Chromiums,
@@ -54,7 +56,7 @@ pub(super) fn installed(variable: impl Fn(&str) -> Option<OsString>) -> Vec<Path
 /// Ubuntu's own Chromium is, because it comes as a Snap.
 pub(super) fn is_confined(program: &Path) -> bool {
     /// The start of a program that only leads to the real one is enough.
-    const START: usize = 4096;
+    const START: u64 = 4096;
     let real = program.canonicalize();
     let real = real.as_deref().unwrap_or(program);
     let leads_to_snap = |text: &str| text.contains("/snap/") || text.contains("flatpak run");
@@ -64,7 +66,8 @@ pub(super) fn is_confined(program: &Path) -> bool {
     {
         return true;
     }
-    let text = std::fs::read(real).unwrap_or_default();
-    let start = &text[..text.len().min(START)];
-    start.starts_with(b"#!") && leads_to_snap(&String::from_utf8_lossy(start))
+    let mut start = Vec::new();
+    // A program that can't be read is none that leads to another one.
+    let _ = File::open(real).and_then(|file| file.take(START).read_to_end(&mut start));
+    start.starts_with(b"#!") && leads_to_snap(&String::from_utf8_lossy(&start))
 }
