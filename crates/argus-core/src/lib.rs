@@ -3,15 +3,17 @@
 //! Phase P1 of the Rust re-architecture (docs/rearchitecture/specification.md §12, gate
 //! G-CORE). This crate will hold configuration, test-spec parsing, actions and policy,
 //! secrets, budgets, tokens and run history. They arrive one by one; so far it has the
-//! project settings and the YAML reader for them and for test files.
+//! project settings, the YAML reader for them and for test files, earlier runs and tokens.
 
 #![forbid(unsafe_code)]
 
 pub mod config;
+pub mod history;
 pub mod paths;
 pub mod project;
 pub mod python;
 pub mod secret;
+pub mod tokens;
 pub mod verdicts;
 pub mod yaml;
 

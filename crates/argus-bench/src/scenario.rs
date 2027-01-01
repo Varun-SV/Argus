@@ -217,12 +217,12 @@ pub fn placeholders_in(template: &str) -> Vec<&str> {
     let bytes = template.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'{' {
-            if let Some(len) = placeholder_len(&bytes[i + 1..]) {
-                found.push(&template[i + 1..i + 1 + len]);
-                i += len + 2;
-                continue;
-            }
+        if bytes[i] == b'{'
+            && let Some(len) = placeholder_len(&bytes[i + 1..])
+        {
+            found.push(&template[i + 1..i + 1 + len]);
+            i += len + 2;
+            continue;
         }
         i += 1;
     }
@@ -249,21 +249,21 @@ pub fn expand(template: &str, values: &BTreeMap<String, String>) -> Result<Strin
     let mut i = 0;
     let mut copied = 0;
     while i < bytes.len() {
-        if bytes[i] == b'{' {
-            if let Some(len) = placeholder_len(&bytes[i + 1..]) {
-                let name = &template[i + 1..i + 1 + len];
-                let value = values.get(name).ok_or_else(|| {
-                    field_err(
-                        "placeholder",
-                        format!("unknown or unset placeholder {{{name}}}"),
-                    )
-                })?;
-                out.push_str(&template[copied..i]);
-                out.push_str(value);
-                i += len + 2;
-                copied = i;
-                continue;
-            }
+        if bytes[i] == b'{'
+            && let Some(len) = placeholder_len(&bytes[i + 1..])
+        {
+            let name = &template[i + 1..i + 1 + len];
+            let value = values.get(name).ok_or_else(|| {
+                field_err(
+                    "placeholder",
+                    format!("unknown or unset placeholder {{{name}}}"),
+                )
+            })?;
+            out.push_str(&template[copied..i]);
+            out.push_str(value);
+            i += len + 2;
+            copied = i;
+            continue;
         }
         i += 1;
     }
@@ -333,10 +333,10 @@ impl Scenario {
     }
 
     fn validate(raw: RawScenario) -> Result<Self, ScenarioError> {
-        if let Some(schema) = &raw.schema {
-            if schema != SCENARIO_SCHEMA {
-                return Err(field_err("schema", format!("expected `{SCENARIO_SCHEMA}`")));
-            }
+        if let Some(schema) = &raw.schema
+            && schema != SCENARIO_SCHEMA
+        {
+            return Err(field_err("schema", format!("expected `{SCENARIO_SCHEMA}`")));
         }
         let name_ok = !raw.name.is_empty()
             && raw.name.len() <= 64
@@ -384,13 +384,13 @@ impl Scenario {
             Some(value) => parse_duration("measure_after", value)?,
             None => Duration::ZERO,
         };
-        if let Some(duration) = duration {
-            if measure_after >= duration {
-                return Err(field_err(
-                    "measure_after",
-                    "must be shorter than `duration`",
-                ));
-            }
+        if let Some(duration) = duration
+            && measure_after >= duration
+        {
+            return Err(field_err(
+                "measure_after",
+                "must be shorter than `duration`",
+            ));
         }
         let timeout = match raw.timeout.as_deref() {
             Some(value) => parse_duration("timeout", value)?,

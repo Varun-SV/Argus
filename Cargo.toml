@@ -21,9 +21,10 @@ members = [
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-# Edition 2024 needs Rust 1.85. Every dependency pinned below must stay compatible with this
-# value; the MSRV job in .github/workflows/rust-ci.yml checks it.
-rust-version = "1.85"
+# 1.89 brought file locks to the standard library, which the run history shares with Python.
+# Every dependency pinned below must stay compatible with this value; the MSRV job in
+# .github/workflows/rust-ci.yml checks it.
+rust-version = "1.89"
 license = "MIT"
 repository = "https://github.com/Varun-SV/Argus"
 publish = false
@@ -38,6 +39,8 @@ anyhow = "=1.0.104"
 clap = { version = "=4.6.7", features = ["derive"] }
 # Only UTC timestamps; no timezone database or local-time discovery.
 jiff = { version = "=1.0.3", default-features = false, features = ["std"] }
+# Only for the flag that keeps a file from being opened through a link.
+libc = "=0.2.190"
 # `extension-module` stops the cdylib from linking libpython; `abi3-py310` builds one wheel
 # for CPython 3.10+ (the Python line's minimum, pyproject.toml).
 pyo3 = { version = "=0.29.3", features = ["abi3-py310", "extension-module"] }
@@ -46,13 +49,20 @@ pyo3 = { version = "=0.29.3", features = ["abi3-py310", "extension-module"] }
 pyo3-build-config = "=0.29.3"
 regex = "=1.13.1"
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
-# sysinfo 0.37 and later require Rust 1.88+ (0.39 requires 1.95), above the workspace
-# rust-version. 0.36.1 is the newest release compatible with Rust 1.85.
+# With the order of the file kept, so that what Argus does not know stays where it was.
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+# sysinfo 0.39 requires Rust 1.95, above the workspace rust-version. 0.36.1 was the newest
+# release for Rust 1.85, the earlier minimum.
 sysinfo = "=0.36.1"
 tempfile = "=3.27.0"
+# Width of the terminal, for tables.
+terminal_size = "=0.4.4"
 thiserror = "=2.0.21"
 toml = "=1.1.6"
+# Width of text in a terminal, for tables.
+unicode-width = "=0.2.3"
+# Identity and number of names of an open file on Windows.
+winapi-util = "=0.1.11"
 
 # Internal crates.
 argus-core = { path = "crates/argus-core", version = "0.0.0" }

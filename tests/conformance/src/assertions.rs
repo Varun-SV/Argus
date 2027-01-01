@@ -86,11 +86,11 @@ pub fn check_text(label: &str, text: &str, t: &TextAssert, failures: &mut Vec<St
             Err(e) => failures.push(format!("{label}: invalid regex /{pattern}/: {e}")),
         }
     }
-    if let Some(want_empty) = t.empty {
-        if want_empty != text.trim().is_empty() {
-            let what = if want_empty { "empty" } else { "non-empty" };
-            failures.push(format!("{label} expected {what}; got: {}", excerpt(text)));
-        }
+    if let Some(want_empty) = t.empty
+        && want_empty != text.trim().is_empty()
+    {
+        let what = if want_empty { "empty" } else { "non-empty" };
+        failures.push(format!("{label} expected {what}; got: {}", excerpt(text)));
     }
 }
 
@@ -205,16 +205,16 @@ pub fn check_json(sb: &Sandbox, j: &JsonAssert, failures: &mut Vec<String>) {
         }
     };
     let found = jsonpath::resolve(&doc, &path);
-    if let Some(want) = j.exists {
-        if want != found.is_some() {
-            let what = if want {
-                "missing"
-            } else {
-                "present but must not be"
-            };
-            failures.push(format!("{label}: value {what}"));
-            return;
-        }
+    if let Some(want) = j.exists
+        && want != found.is_some()
+    {
+        let what = if want {
+            "missing"
+        } else {
+            "present but must not be"
+        };
+        failures.push(format!("{label}: value {what}"));
+        return;
     }
     let needs_value =
         j.equals.is_some() || j.value_type.is_some() || j.contains.is_some() || j.min_len.is_some();
@@ -224,13 +224,13 @@ pub fn check_json(sb: &Sandbox, j: &JsonAssert, failures: &mut Vec<String>) {
         }
         return;
     };
-    if let Some(want) = &j.equals {
-        if v != want {
-            failures.push(format!(
-                "{label}: expected {want}, got {}",
-                excerpt(&v.to_string())
-            ));
-        }
+    if let Some(want) = &j.equals
+        && v != want
+    {
+        failures.push(format!(
+            "{label}: expected {want}, got {}",
+            excerpt(&v.to_string())
+        ));
     }
     if let Some(ty) = &j.value_type {
         let actual = jsonpath::type_name(v);
@@ -275,13 +275,13 @@ pub fn check_step(sb: &Sandbox, expect: &Expect, obs: &Observed) -> Vec<String> 
         }
     } else if obs.timed_out {
         failures.push("timed out (process group killed)".to_owned());
-    } else if let Some(exit) = &expect.exit {
-        if !exit.matches(obs.exit_code) {
-            let got = obs
-                .exit_code
-                .map_or_else(|| "a signal".to_owned(), |c| c.to_string());
-            failures.push(format!("exit code: expected {exit}, got {got}"));
-        }
+    } else if let Some(exit) = &expect.exit
+        && !exit.matches(obs.exit_code)
+    {
+        let got = obs
+            .exit_code
+            .map_or_else(|| "a signal".to_owned(), |c| c.to_string());
+        failures.push(format!("exit code: expected {exit}, got {got}"));
     }
     if let Some(t) = &expect.stdout {
         check_text("stdout", &obs.stdout, t, &mut failures);

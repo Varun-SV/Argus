@@ -77,10 +77,10 @@ impl TreeTracker {
         let by_pid: HashMap<u32, &ProcInfo> = snapshot.iter().map(|p| (p.pid, p)).collect();
         let mut children: HashMap<u32, Vec<&ProcInfo>> = HashMap::new();
         for process in snapshot {
-            if let Some(parent) = process.parent {
-                if parent != process.pid {
-                    children.entry(parent).or_default().push(process);
-                }
+            if let Some(parent) = process.parent
+                && parent != process.pid
+            {
+                children.entry(parent).or_default().push(process);
             }
         }
         for list in children.values_mut() {
@@ -101,10 +101,10 @@ impl TreeTracker {
         }
         // Sticky members: still alive (same PID and start time) even if re-parented.
         for member in &self.members {
-            if let Some(process) = by_pid.get(&member.pid) {
-                if process.start_time == member.start_time {
-                    queue.push(process);
-                }
+            if let Some(process) = by_pid.get(&member.pid)
+                && process.start_time == member.start_time
+            {
+                queue.push(process);
             }
         }
 
