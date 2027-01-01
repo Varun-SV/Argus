@@ -118,6 +118,7 @@ fn open(address: &str) -> Option<Browser> {
 fn act(browser: &mut Browser, action: &Value) -> Result<String, String> {
     let action = Action::from_model(action).unwrap();
     let done = browser.check(&action);
+    let done = done.and_then(|()| browser.reach(&action));
     let done = done.and_then(|()| browser.act(&action, &Stop::default()));
     done.map_err(|error| error.to_string())
 }
@@ -248,7 +249,7 @@ fn what_cannot_take_a_text_is_left_alone() {
     ] {
         let action = json!({"action": "type", "element_id": id(&seen, element), "text": "zz"});
         let action = Action::from_model(&action).unwrap();
-        let Err(AdapterError::Refused(problem)) = browser.check(&action) else {
+        let Err(AdapterError::Refused(problem)) = browser.reach(&action) else {
             panic!("{element}");
         };
         assert!(problem.contains(answer), "{problem}");

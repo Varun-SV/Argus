@@ -406,25 +406,15 @@ impl Adapter for Browser {
 
     fn check(&mut self, action: &Action) -> Result<(), AdapterError> {
         self.abilities().allow(self.name(), action)?;
-        match action.kind() {
-            Kind::Click(_, place) => {
-                if let Some(element) = place.element {
-                    self.ready(element, false)?;
-                } else if let Some((x, y)) = place.point
-                    && !((0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y))
-                {
-                    return Err(refused(format!(
-                        "({x},{y}) is outside of the page, which is {WIDTH} wide and {HEIGHT} high"
-                    )));
-                }
-            }
-            Kind::Type {
-                element: Some(element),
-                ..
-            } => {
-                self.ready(*element, true)?;
-            }
-            _ => {}
+        // Whether it reaches its element is another question.
+        if let Kind::Click(_, place) = action.kind()
+            && place.element.is_none()
+            && let Some((x, y)) = place.point
+            && !((0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y))
+        {
+            return Err(refused(format!(
+                "({x},{y}) is outside of the page, which is {WIDTH} wide and {HEIGHT} high"
+            )));
         }
         Ok(())
     }
