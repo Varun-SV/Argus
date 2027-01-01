@@ -490,7 +490,13 @@ impl Session {
             let kind = target["type"].as_str().unwrap_or_default();
             !matches!(kind, "page" | "tab" | "browser") && !kind.contains("work")
         });
-        addresses.extend(targets.filter_map(|target| target["url"].as_str().map(str::to_owned)));
+        let targets = targets.filter_map(|target| target["url"].as_str());
+        // The browser shows parts of itself in the same way. No page can have them inside.
+        let is_own = |url: &str| {
+            let schemes = ["chrome:", "edge:", "devtools:"];
+            schemes.iter().any(|scheme| url.starts_with(scheme))
+        };
+        addresses.extend(targets.filter(|url| !is_own(url)).map(str::to_owned));
         Ok(addresses)
     }
 
