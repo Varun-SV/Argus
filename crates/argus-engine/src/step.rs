@@ -206,11 +206,14 @@ pub(crate) fn sentence(
     let mut number = 1_u32;
     loop {
         let mut result = StepResult::new(index, kind, text.to_owned());
-        actor.carry_out(text, &mut result, adapter, watch)?;
+        // What cleans up may go on when the time or the tokens are used up, as it may begin then.
+        let has_limit = kind != "teardown";
+        actor.carry_out(text, has_limit, &mut result, adapter, watch)?;
         let attempt = watch.recorder.end(result.status.as_end())?;
         // It worked at last, or never.
         result.flaky = number > 1;
-        let is_last = i64::from(number) > retries || watch.stop.is_stopped();
+        let is_over = watch.stop.is_stopped() || (has_limit && watch.is_over().is_some());
+        let is_last = i64::from(number) > retries || is_over;
         if result.status == Status::Pass || is_last {
             return Ok(result);
         }
@@ -231,11 +234,22 @@ impl Actor<'_> {
     fn carry_out(
         &self,
         goal: &str,
+        has_limit: bool,
         result: &mut StepResult,
         adapter: &mut dyn Adapter,
         watch: &mut Watch<'_>,
     ) -> Result<(), Trouble> {
-        for _ in 0..ACTIONS {
+        for number in 0..ACTIONS {
+            // Whoever started this step has just looked.
+            if has_limit
+                && number > 0
+                && !watch.stop.is_stopped()
+                && let Some(reason) = watch.limit.reason()
+            {
+                result.status = Status::Error;
+                result.note = Some(format!("step not finished: {reason}"));
+                return watch.look_after_failure(adapter);
+            }
             match self.turn(goal, &result.actions, adapter, watch)? {
                 Turn::Over(status, note) => {
                     result.status = status;
