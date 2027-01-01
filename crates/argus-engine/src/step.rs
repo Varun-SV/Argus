@@ -164,6 +164,13 @@ impl Watch<'_> {
         Ok(seen)
     }
 
+    /// Whether somebody still has to look what the checks of the step say before it.
+    pub(crate) fn awaits(&self) -> bool {
+        self.awaited
+            .as_ref()
+            .is_some_and(|checks| !checks.is_empty())
+    }
+
     /// Evaluate the checks of the step on its first look.
     pub(crate) fn look_ahead(&mut self, seen: &Observation, adapter: &str) {
         if let Some(checks) = self.awaited.take() {

@@ -284,7 +284,9 @@
             for (const i of group) {
                 let around = nodes[i];
                 while (inside.get(parent(around)) === 1) around = parent(around);
-                elements[i].near = words(said(around)).slice(0, 2000);
+                const near = words(said(around));
+                // A part of it could be around another one too.
+                if (near.length <= 2000) elements[i].near = near;
             }
         }
         return {

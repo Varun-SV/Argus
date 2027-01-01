@@ -11,8 +11,9 @@ use serde_json::{Map, Value};
 
 use super::{Recorded, State, secret};
 
-/// The first characters of a text tell enough.
-const LONGEST: usize = 200;
+/// Most characters of what an element is called, or of what is around it. A part of it could
+/// be right for another one too.
+const LONGEST: usize = 2000;
 
 /// What a model may say about an action that the adapters know. The rest is talk.
 const KNOWN: [&str; 12] = [
@@ -49,12 +50,8 @@ pub(crate) struct Target {
     checked: Option<bool>,
 }
 
-fn begin(text: &str) -> String {
-    text.trim().chars().take(LONGEST).collect()
-}
-
-fn near(element: &Element) -> Option<String> {
-    let near = element.near.as_deref().map(begin);
+fn near(element: &Element) -> Option<&str> {
+    let near = element.near.as_deref().map(str::trim);
     near.filter(|near| !near.is_empty())
 }
 
@@ -62,8 +59,8 @@ impl Target {
     fn new(element: &Element) -> Self {
         Self {
             kind: element.kind.clone(),
-            name: begin(&element.name),
-            label: begin(&element.hint),
+            name: element.name.trim().to_owned(),
+            label: element.hint.trim().to_owned(),
             near: None,
             checked: element.checked,
         }
@@ -73,8 +70,8 @@ impl Target {
     fn namesakes<'a>(&self, seen: &'a Observation) -> Vec<&'a Element> {
         let elements = seen.elements.iter().filter(|element| {
             element.kind == self.kind
-                && begin(&element.name) == self.name
-                && begin(&element.hint) == self.label
+                && element.name.trim() == self.name
+                && element.hint.trim() == self.label
         });
         elements.collect()
     }
@@ -89,11 +86,16 @@ impl Target {
         }
         let namesakes = target.namesakes(seen);
         if namesakes.len() > 1 {
-            target.near = near(element);
-            let same = namesakes.iter().filter(|other| near(other) == target.near);
+            target.near = near(element).map(str::to_owned);
+            let same = namesakes
+                .iter()
+                .filter(|other| near(other) == target.near.as_deref());
             if target.near.is_none() || same.count() > 1 {
                 return Err(format!("nothing tells {target} apart from others like it"));
             }
+        }
+        if target.texts().any(|text| text.chars().count() > LONGEST) {
+            return Err(format!("what {target} is called is too long"));
         }
         Ok(target)
     }
@@ -105,7 +107,7 @@ impl Target {
     pub(crate) fn find<'a>(&self, seen: &'a Observation) -> Result<&'a Element, String> {
         let mut found = self.namesakes(seen);
         if self.near.is_some() {
-            found.retain(|element| near(element) == self.near);
+            found.retain(|element| near(element) == self.near.as_deref());
         }
         let element = match found.as_slice() {
             [] => return Err(format!("there is no {self}")),
@@ -233,7 +235,7 @@ impl Taken {
                 }
             }
             Kind::Type { text, .. } | Kind::Run(text) | Kind::Navigate(text) => {
-                secrets = secret::given_in(text);
+                secrets = secret::given_in(text)?;
                 let is_choice = on.as_ref().is_some_and(|on| on.kind == "select");
                 if !is_choice && let Some(word) = copied(text, seen, &self.given) {
                     return Err(format!(
@@ -373,6 +375,17 @@ mod tests {
         assert!(agree.find(&ticked(false, true)).is_ok());
         assert!(agree.find(&ticked(true, true)).is_err());
         assert!(agree.find(&ticked(false, false)).is_err());
+    }
+
+    #[test]
+    fn a_long_name_counts_to_its_end() {
+        let long = |end: &str| element(0, &format!("{}{end}", "word ".repeat(100)), None);
+        let target = Target::of(0, &page(vec![long("one")])).unwrap();
+        assert!(target.find(&page(vec![long("one")])).is_ok());
+        assert!(target.find(&page(vec![long("two")])).is_err());
+        let too_long = page(vec![element(0, &"word ".repeat(1000), None)]);
+        let why = Target::of(0, &too_long).unwrap_err();
+        assert!(why.ends_with("is called is too long"), "{why}");
     }
 
     #[test]

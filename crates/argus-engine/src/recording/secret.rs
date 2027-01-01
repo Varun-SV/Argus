@@ -24,16 +24,23 @@ static NAMES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!("(?i){names}")).unwrap()
 });
 
-/// A secret in a command or in an address, such as `--token=abc` or `https://me:abc@a.test`.
+/// What stands before a secret in a command or in an address, as in `--token=abc`.
 #[allow(clippy::unwrap_used)]
-static GIVEN: LazyLock<Regex> = LazyLock::new(|| {
+static BEFORE: LazyLock<Regex> = LazyLock::new(|| {
     let names = "password|passwd|passphrase|pwd|secret|token|credentials?|bearer|basic\
                  |(?:api|access|private)[-_]?key";
-    let named = format!(r#"(?:{names})(?:[-_]\w+)*["']?[=:\s]+["']?([^\s"'&]+)"#);
-    let in_address = r#"://[^\s/:@"']*:([^\s/"']+)@"#;
-    let of_user = r#"(?:^|\s)(?:-u|--user)[=\s]+["']?[^\s:"']*:([^\s"']+)"#;
-    Regex::new(&format!("(?i){named}|{in_address}|{of_user}")).unwrap()
+    Regex::new(&format!(r#"(?i)(?:{names})(?:[-_]\w+)*["']?[=:\s]+"#)).unwrap()
 });
+
+/// What stands before a name and a secret, as in `-u me:abc`.
+#[allow(clippy::unwrap_used)]
+static BEFORE_BOTH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:^|\s)(?:-u|--user)[=\s]+").unwrap());
+
+/// A secret in an address, as in `https://me:abc@a.test`.
+#[allow(clippy::unwrap_used)]
+static IN_ADDRESS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"://[^\s/:@"']*:([^\s/"']+)@"#).unwrap());
 
 /// Whether what goes in here is a secret, as far as its name tells.
 pub(super) fn is_asked_for(name: &str) -> bool {
@@ -41,10 +48,46 @@ pub(super) fn is_asked_for(name: &str) -> bool {
 }
 
 /// The secrets that a command or an address holds.
-pub(super) fn given_in(text: &str) -> Vec<String> {
-    let found = GIVEN.captures_iter(text);
-    let found = found.filter_map(|found| found.iter().skip(1).flatten().next());
-    found.map(|secret| secret.as_str().to_owned()).collect()
+///
+/// # Errors
+/// Nobody can tell where one of them ends.
+pub(super) fn given_in(text: &str) -> Result<Vec<String>, String> {
+    let word = |at: usize| {
+        let unclear = "it uses a secret, and nobody can tell where that ends";
+        word_at(&text[at..]).ok_or_else(|| unclear.to_owned())
+    };
+    let mut secrets = Vec::new();
+    for before in BEFORE.find_iter(text) {
+        secrets.push(word(before.end())?);
+    }
+    for before in BEFORE_BOTH.find_iter(text) {
+        secrets.extend(
+            word(before.end())?
+                .split_once(':')
+                .map(|(_, secret)| secret),
+        );
+    }
+    for found in IN_ADDRESS.captures_iter(text) {
+        secrets.extend(found.get(1).map(|secret| secret.as_str()));
+    }
+    secrets.retain(|secret| !secret.is_empty());
+    Ok(secrets.into_iter().map(str::to_owned).collect())
+}
+
+/// What a text begins with, up to the end of the word or of the quotes around it. `None` if it
+/// goes on after that in a way that only a shell knows, as in `a\ b` or `a'b c'`.
+fn word_at(text: &str) -> Option<&str> {
+    let quote = text.chars().next().filter(|ch| "\"'".contains(*ch));
+    let (word, rest) = if let Some(quote) = quote {
+        text[1..].split_once(quote)?
+    } else {
+        let ends = |ch: char| ch.is_whitespace() || "\"'&".contains(ch);
+        let (word, rest) = text.split_at(text.find(ends).unwrap_or(text.len()));
+        // Quotes that were open before it end with it.
+        (word, rest.strip_prefix(['"', '\'']).unwrap_or(rest))
+    };
+    let goes_on = |ch: char| ch.is_alphanumeric() || "\"'\\$`".contains(ch);
+    (!word.contains('\\') && !rest.starts_with(goes_on)).then_some(word)
 }
 
 /// The recording of a step, with a name in place of each secret.
@@ -242,7 +285,7 @@ mod tests {
         let what = json!({"action": "run", "command": command});
         let action = Recorded {
             what: what.as_object().unwrap().clone(),
-            secrets: given_in(command),
+            secrets: given_in(command).unwrap(),
             ..typed("", false)
         };
         let recorded = hide(&step(sentence), vec![action.clone()]).unwrap();
@@ -292,16 +335,30 @@ mod tests {
         for (text, secrets) in [
             ("tool login --token abc", &["abc"][..]),
             ("tool --password=alpha --token=bravo", &["alpha", "bravo"]),
-            ("tool --password='x y' -v", &["x"]),
+            ("tool --password='x y' -v", &["x y"]),
+            ("tool --password=\"x y\"", &["x y"]),
+            ("tool --password= -v", &["-v"]),
+            (r#"curl -d '{"password":"abc","b":1}'"#, &["abc"]),
             ("https://a.test/?api_key=k1&b=2&token=t2", &["k1", "t2"]),
             ("https://me:pw@a.test/", &["pw"]),
             ("https://a.test:8080/", &[]),
             ("AWS_SECRET_ACCESS_KEY=abc tool", &["abc"]),
             ("curl -u me:pw https://a.test", &["pw"]),
+            ("curl --user 'me:p w' https://a.test", &["p w"]),
             ("curl -H 'Authorization: Bearer abc'", &["abc"]),
             ("tool tokens", &[]),
         ] {
-            assert_eq!(given_in(text), secrets, "{text}");
+            assert_eq!(given_in(text).unwrap(), secrets, "{text}");
+        }
+        for text in [
+            "tool --password=alpha\\ bravo",
+            "tool --password=al'pha bravo'",
+            "tool --password='al'pha",
+            "tool --password='alpha bravo",
+            r#"tool --password="al\"pha bravo""#,
+            "tool --password=al$(echo pha)",
+        ] {
+            assert!(given_in(text).is_err(), "{text}");
         }
     }
 }

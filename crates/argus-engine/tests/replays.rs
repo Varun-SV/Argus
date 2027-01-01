@@ -561,10 +561,14 @@ fn a_step_without_actions_needs_no_model_either() {
     let (mut shop, mut project) = (Shop::new(), Project::new());
     let model = Script::of(&[signs_in(), vec![done()]].concat());
     let result = project.run(&test, &mut shop, &model, Replay::Auto);
+    assert!(result.steps[2].was_true);
     assert_eq!(result.recordings.unwrap().recorded, 2);
-    let result = project.run(&test, &mut shop, &Script::away(), Replay::Only);
-    assert_eq!(result.status.name(), "pass", "{:?}", result.steps);
-    assert_eq!(result.recordings.unwrap().replayed, 2);
+    for replay in [Replay::Only, Replay::Auto] {
+        let result = project.run(&test, &mut shop, &Script::away(), replay);
+        assert_eq!(result.status.name(), "pass", "{:?}", result.steps);
+        assert!(result.steps[2].was_true);
+        assert_eq!(result.recordings.unwrap().replayed, 2);
+    }
 }
 
 /// The first check is for a message that is gone before the second one holds.

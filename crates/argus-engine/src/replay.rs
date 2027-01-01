@@ -39,6 +39,10 @@ pub(crate) fn replay(
     adapter: &mut dyn Adapter,
     watch: &mut Watch<'_>,
 ) -> Result<Replayed, Trouble> {
+    if actions.is_empty() && watch.awaits() {
+        let seen = watch.look(adapter, false)?;
+        watch.look_ahead(&seen, adapter.name());
+    }
     for (number, action) in actions.iter().enumerate() {
         if number > 0 {
             watch.pause(REACTS);
