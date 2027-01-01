@@ -96,6 +96,8 @@ C-03. **ATES:** evidence written by the Python implementation MUST verify under 
 
 Fields introduced by Rust-only or post-switch features are **additive, opt-in and version-gated**: they appear only when the feature is used, and the last Python release rejecting such evidence is expected and acceptable. Today this covers the runtime kind field of the runtime bundle manifest (C-05), the `browser.sandbox: false` opt-out record ([Linux platform §4](linux-platform.md#4-cli-and-browser-on-linux)) and the Hyper-V/Ubuntu provisioning pairing (§17.5). The exact encoding of each new field is decided and tested in an ATES additive-fields amendment ([ates-additive-fields.md](ates-additive-fields.md); its part on verdicts was drafted on 2026-12-31, the rest is written during P2), part of gate G-ATES (P2, §12). No code may emit these fields before that amendment is accepted.
 
+One exception for derived reports, accepted by the operator on 2027-01-01: report bundles of version `ates-report-v2` ([RPT-01 to RPT-06](ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)). Python releases up to 0.1.12 reject them, although they accept the evidence. The Rust version writes version 2, and verifies version 1 and version 2.
+
 C-04. **Fleet:** all `argus-fleet-*-v1` identifiers and message formats stay identical, so a fleet can mix Python and Rust nodes during migration.
 
 C-05. **Capsule guest protocol:** the host must keep working with images whose guest runtime is the Python PyInstaller bundle, until the operator republishes images with the native `argus-guest`. The runtime bundle manifest gains a runtime kind (`python-pyinstaller` | `native`) under the same approval and digest rules. The field is additive (C-03): `python-pyinstaller` manifests stay byte-identical and omit it, and a manifest without it is read as `python-pyinstaller`. Only `native` manifests carry it, so the last Python release rejecting them is expected. No approval is inferred from the kind. Argus never republishes an image by itself, and there is no end date for `python-pyinstaller` images; §16.3 says when republishing happens.
@@ -300,6 +302,7 @@ The Environment Matrix ([environment-matrix.md](../environment-matrix.md)) is im
 | ARG-18 untrusted content, action scope | P1 (scope), P4 (marking) | argus-core policy, argus-engine |
 | ARG-19 to ARG-28 Capsule defects | P6 | argus-capsule, argus-execution, argus-provisioning |
 | ARG-29 default model, ARG-30 picture support unknown, ARG-31 linked home folder | P1 | argus-providers, argus-core |
+| ARG-32 page text in browser checks | P3 | argus-adapters::browser |
 
 ## 13. Testing strategy
 
@@ -422,7 +425,7 @@ Date: 2026-10-07. The operator (the repository owner) approved all seven recomme
 
 ## 19. Amendment C — Rust first
 
-Date: 2026-12-31. **Status: decided by the operator on 2026-12-31: Rust first (option C-2).** New features are built in the Rust version, and the Python line keeps to critical fixes. **Only that choice is decided.** The rules in §19.3, the placement of features in §19.4, the split of P7 and the early start of P7a in §19.5, and the recommendation in §19.6 are **proposed** in line with it, and wait for the operator.
+Date: 2026-12-31. **Status: decided by the operator on 2026-12-31: Rust first (option C-2).** New features are built in the Rust version, and the Python line keeps to critical fixes. **Besides that choice, only the start of P1 is decided** (on 2027-01-01, §19.6). The rules in §19.3, the placement of features in §19.4, and the split of P7 and the early start of P7a in §19.5 are **proposed** in line with it, and wait for the operator.
 
 ### 19.1 Why a decision was needed
 
@@ -457,12 +460,15 @@ R-9. The pull requests that were open on 2026-12-31 are treated like this. The o
 | #38 with #41 | Stay an exception. The operator asked for interactive commands on the Python line earlier. Merged on 2026-12-31 (version 0.1.12) |
 | #35 | Settled by the operator's merges: its reviewed copy #51 is contained in #53, which is on `main` since 2027-01-01 (§20). ARG-13 is fixed there. The recommendation had been to keep it as a reference for P5 |
 | #45 | A working model of the view of several PCs, and the reference for P7a. Not merged |
-| #47 | The Capsule repairs (ARG-19, ARG-20 and ARG-22 to ARG-26, without the command of CAP-10) with checks on real Hyper-V and KVM, and the reference for P6. Not merged, unless the operator decides to ship the repairs in the Python version |
+| #34 | Argus 2, a separate small app. The operator decided on 2027-01-01 to close it without merging |
+| #47 | The Capsule repairs (ARG-19, ARG-20 and ARG-22 to ARG-26, without the command of CAP-10) with checks on real Hyper-V and KVM, and the reference for P6. Not merged itself. The operator decided on 2027-01-01 to ship the repairs in the Python version as well (#57) |
 | #43 | A design for P5, merged as a document on 2026-12-31 (copy #50). It differs from E-1, so building it needs an operator decision before P5 |
 
 R-10. ARG-18 appears to meet the security rule in R-7, but R-7 leaves every register item it does not name to the Rust line until the operator reclassifies it. Proposed: the operator reclassifies the limit on what the model may do (UNT-02 and UNT-04 of [trusted verdicts](../trusted-verdicts.md#6-untrusted-application-content)) as a critical fix for the Python line. Its other parts wait for P4.
 
-R-11. The Python branches for several PCs (#45) and for Capsules (#47) are references. They are not merged. The one exception is #46. What they found is a requirement for the Rust phases: ARG-19 to ARG-28 for P6, and [observed runs](../fleet.md#observed-runs) with the [monitoring contract](../fleet-monitoring.md) for P7a. No Capsule can start in the Python version until those repairs are shipped, on Linux or on Windows (checked on 0.1.8; the code is the same on `main` on 2027-01-01). Shipping the repairs in the Python version before P6 is an exception under R-8 and an operator decision.
+R-11. The Python branches for several PCs (#45) and for Capsules (#47) are references. They are not merged. The one exception is #46. What they found is a requirement for the Rust phases: ARG-19 to ARG-28 for P6, and [observed runs](../fleet.md#observed-runs) with the [monitoring contract](../fleet-monitoring.md) for P7a. No Capsule can start in any Python release up to 0.1.12, on Linux or on Windows. **Decided by the operator on 2027-01-01:** the repairs are shipped in the Python version before P6, as an exception under R-8 (#57). P6 is still measured by the same [native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml).
+
+**Two more critical fixes for the Python line,** decided the same day: `text_visible` in a browser test reads all text that the page shows (ARG-32, #58), and the evidence reports mark the steps that no check confirmed (Part 1 of the [additive-fields amendment](ates-additive-fields.md)).
 
 R-12. Existing contracts do not change: C-01 to C-07, all `argus-fleet-*-v1` messages, and the additive-field rule R-1. A new evidence field needs the [ATES additive-fields amendment](ates-additive-fields.md) to be accepted first.
 
@@ -514,9 +520,9 @@ Limits while the watched PC runs the Python release:
 
 ### 19.6 What has to happen first
 
-P1 is blocked by gate G-FOUND: the three Windows measurements in the [P0 gate report](p0-gate-report.md) are missing. That report allows P1 to start without them only if the operator accepts it explicitly. The choice of C-2 does not say so.
+**Decided by the operator on 2027-01-01: P1 starts now, with the Windows measurements open.** The three measurements in the [P0 gate report](p0-gate-report.md) are missing, so gate G-FOUND is not passed. That report allows P1 to start without them if the operator accepts it explicitly, and the operator did.
 
-Recommendation: accept it. The measurements are only compared at G-PERF, and the Python release stays installable, so they can be taken at any time before the switch.
+The measurements stay due. They are compared at G-PERF and have to be taken before the switch to the Rust version. The Python release stays installable, so that is possible at any time before then.
 
 ## 20. Amendment D — the December 25 desktop app
 
@@ -568,4 +574,4 @@ They are additions under C-01, C-02 and C-06. Files without them keep their mean
 | Secret store | A second store in the folder `ChatGPT`, with the same format | C-06 |
 | Per-user app data | `windows-guest.json`, `legacy-roams.json` | Beside the saved chats |
 
-The Windows measurements that gate G-FOUND still lacks (§19.6) SHOULD be taken with the app on `main`, because it is the one the Rust version is compared with under D-1a.
+The Windows measurements that are still due (§19.6) SHOULD be taken with the app on `main`, because it is the one the Rust version is compared with under D-1a.
