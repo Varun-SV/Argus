@@ -18,6 +18,7 @@ mod secrets;
 mod table;
 mod tokens;
 mod verify;
+mod watch;
 
 use std::process::ExitCode;
 
@@ -46,6 +47,9 @@ enum Command {
     /// Run one test file, or every .argus/*.test.yaml when TEST is omitted. So far only tests
     /// of websites (adapter: browser) and of the command line (adapter: cli).
     Run(run::Options),
+    /// Run tests again whenever somebody has changed them. At first all of them are run, or only
+    /// TEST, and then each one that was changed.
+    Watch(watch::Options),
     /// Explore TARGET without a test, look for bugs and write a report. TARGET is the address
     /// of a website, or a command (with --adapter cli).
     Roam(roam::Options),
@@ -80,6 +84,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Init => init::run(),
         Command::Run(options) => run::run(&options),
+        Command::Watch(options) => watch::run(&options),
         Command::Roam(options) => roam::run(&options),
         Command::Secrets(command) => secrets::run(command),
         Command::Keys(command) => keys::run(command),
@@ -103,7 +108,7 @@ mod tests {
 
     #[test]
     fn a_command_that_is_not_there_yet_is_refused() {
-        let err = Cli::try_parse_from(["argus-next", "watch"]).unwrap_err();
+        let err = Cli::try_parse_from(["argus-next", "serve"]).unwrap_err();
         assert_eq!(err.kind(), clap::error::ErrorKind::InvalidSubcommand);
     }
 }

@@ -710,6 +710,86 @@ fn a_website_is_explored() {
     );
 }
 
+/// Only a test that somebody has changed runs again, also if nobody can read it at first.
+#[test]
+fn changed_tests_run_again() {
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let test = |command: &str| {
+        json!({
+            "target": {"adapter": "cli", "launch": program(command)},
+            "steps": [{"assert": {"exit_code_is": 0}}],
+        })
+    };
+    let here = project(NOBODY, &test("--version"));
+    let write = |text: &str| fs::write(here.path().join(".argus/two.test.yaml"), text).unwrap();
+    let mut argus = argus_next(here.path());
+    let argus = argus
+        .arg("watch")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut argus = argus.spawn().unwrap();
+    let (told, lines) = channel();
+    let read = |stream: Box<dyn std::io::Read + Send>, told: std::sync::mpsc::Sender<String>| {
+        std::thread::spawn(move || {
+            let lines = BufReader::new(stream).lines();
+            lines
+                .map_while(Result::ok)
+                .all(|line| told.send(line).is_ok())
+        })
+    };
+    read(Box::new(argus.stdout.take().unwrap()), told.clone());
+    read(Box::new(argus.stderr.take().unwrap()), told);
+    // All that it says until it waits again.
+    let round = || {
+        let mut text = String::new();
+        loop {
+            let line = lines.recv_timeout(Duration::from_secs(30));
+            text += &(line.unwrap_or_else(|_| panic!("{text}")) + "\n");
+            if text.contains("Waiting for changed tests") {
+                return text;
+            }
+        }
+    };
+    let text = round();
+    assert!(
+        text.contains("Running one.test.yaml") && text.contains("1 passed"),
+        "{text}"
+    );
+    write("steps: [");
+    let text = round();
+    assert!(
+        text.contains("two.test.yaml was changed") && !text.contains("Running"),
+        "{text}"
+    );
+    write(&test("no-such-command").to_string());
+    let text = round();
+    assert!(
+        text.contains("Running two.test.yaml") && text.contains("1 failed"),
+        "{text}"
+    );
+    assert!(!text.contains("one.test.yaml"), "{text}");
+    assert_eq!(results(here.path()).len(), 2);
+
+    #[cfg(unix)]
+    {
+        let mut kill = Command::new("kill");
+        assert!(
+            kill.args(["-INT", &argus.id().to_string()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(argus.wait().unwrap().success());
+    }
+    #[cfg(not(unix))]
+    {
+        argus.kill().unwrap();
+        argus.wait().unwrap();
+    }
+}
+
 /// Ctrl+C ends the test, and what it found until then is kept.
 #[cfg(unix)]
 #[test]
