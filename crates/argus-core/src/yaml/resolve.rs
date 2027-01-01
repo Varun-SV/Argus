@@ -220,6 +220,8 @@ impl<'a> Timestamp<'a> {
     /// Accept what PyYAML's constructor accepts, which is a little more than the plain
     /// form: `2026-1-2` needs a tag to be a date.
     pub(crate) fn parse(text: &'a str) -> Option<Self> {
+        // A block scalar ends in a line break, which `$` in PyYAML's pattern allows.
+        let text = text.strip_suffix('\n').unwrap_or(text);
         let (year, rest) = digits(text, 4, 4)?;
         let (month, rest) = digits(rest.strip_prefix('-')?, 1, 2)?;
         let (day, rest) = digits(rest.strip_prefix('-')?, 1, 2)?;

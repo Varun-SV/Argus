@@ -240,22 +240,32 @@ pub fn repr_float(value: f64) -> String {
     if value.is_infinite() {
         return if value > 0.0 { "inf" } else { "-inf" }.to_owned();
     }
-    let scientific = format!("{value:e}");
-    let exponent: i32 = scientific
-        .split_once('e')
-        .and_then(|(_, exponent)| exponent.parse().ok())
-        .unwrap_or(0);
-    if (-4..16).contains(&exponent) {
-        let plain = format!("{value}");
-        if plain.contains('.') {
-            plain
-        } else {
-            plain + ".0"
-        }
-    } else {
-        let mantissa = scientific.split('e').next().unwrap_or_default();
+    let mut scientific = format!("{:e}", value.abs());
+    // Rust and Python both look for the fewest digits. Where two texts of that length are
+    // equally near, Python takes the one with the even last digit, as rounding does.
+    let places = scientific.bytes().take_while(|byte| *byte != b'e').count();
+    let rounded = format!("{:.*e}", places.saturating_sub(2), value.abs());
+    if rounded.parse() == Ok(value.abs()) {
+        scientific = rounded;
+    }
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let minus = if value.is_sign_negative() { "-" } else { "" };
+    if !(-4..16).contains(&exponent) {
         let sign = if exponent < 0 { '-' } else { '+' };
-        format!("{mantissa}e{sign}{:02}", exponent.abs())
+        return format!("{minus}{mantissa}e{sign}{:02}", exponent.abs());
+    }
+    let digits = mantissa.replace('.', "");
+    match usize::try_from(exponent) {
+        Ok(exponent) => {
+            let digits = format!("{digits:0<width$}", width = exponent + 2);
+            let (whole, fraction) = digits.split_at(exponent + 1);
+            format!("{minus}{whole}.{fraction}")
+        }
+        Err(_) => {
+            let zeros = "0".repeat(usize::try_from(-1 - exponent).unwrap_or(0));
+            format!("{minus}0.{zeros}{digits}")
+        }
     }
 }
 
@@ -344,6 +354,14 @@ mod tests {
         for text in ["", ".", "ten", "1_", "_1", "1_.5", "1e", "0x10", "1 2"] {
             assert!(float_from_str(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn floats_between_two_shortest_texts_end_in_an_even_digit() {
+        assert_eq!(repr_float(1_000_000_000_000_000.25), "1000000000000000.2");
+        assert_eq!(repr_float(1_000_000_000_000_000.75), "1000000000000000.8");
+        assert_eq!(repr_float(-1_000_000_000_000_000.25), "-1000000000000000.2");
+        assert_eq!(repr_float(5e-324), "5e-324");
     }
 
     #[test]
