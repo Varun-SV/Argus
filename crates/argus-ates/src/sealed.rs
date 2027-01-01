@@ -24,10 +24,10 @@ use crate::{ATES_VERSION, Event, EventId, EventKind, EvidenceError, Finalization
 pub(crate) const BINDING: &str = "run.json";
 pub(crate) const MANIFEST: &str = "manifests/manifest-0001.json";
 pub(crate) const PACKAGE: &str = "manifests/package-manifest-0001.json";
-const STATUS_RULES: &str = "ates-status-v1";
+pub(crate) const STATUS_RULES: &str = "ates-status-v1";
 /// More than any run has ever needed.
 const LARGEST_EVIDENCE: u64 = 1024 * 1024 * 1024;
-const LARGEST_DOCUMENT: u64 = 64 * 1024 * 1024;
+pub(crate) const LARGEST_DOCUMENT: u64 = 64 * 1024 * 1024;
 
 /// A picture or a file of the run, in messages.
 pub(crate) const KEPT_FILE: &str = "a kept file";
@@ -240,7 +240,7 @@ pub(crate) fn read_file(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 fn document(bytes: &[u8], label: &str) -> Result<Value, EvidenceError> {
     let wrong = |what: &str| EvidenceError::NotGenuine(format!("{label} {what}"));
     let value = json::read(bytes).ok_or_else(|| wrong("is not strict JSON"))?;
-    if !value.is_object() {
+    if json::object(&value).is_none() {
         return Err(wrong("must contain an object"));
     }
     if canonical_line(&value) != bytes {
@@ -270,7 +270,7 @@ fn expect_digest(meta: &Value, bytes: &[u8], label: &str) -> Result<(), Evidence
     }
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("sha256:{}", hex(digest(&SHA256, bytes).as_ref()))
 }
 

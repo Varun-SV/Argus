@@ -136,6 +136,8 @@ pub struct RunResult {
     pub run: Option<RunId>,
     /// Its sealed result.
     pub finalization: Option<FinalizationId>,
+    /// The folder of its reports.
+    pub reports: Option<PathBuf>,
     /// Its place in the history.
     pub(crate) number: Option<u128>,
 }

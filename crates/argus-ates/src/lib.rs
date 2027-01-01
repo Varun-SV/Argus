@@ -3,8 +3,9 @@
 //!
 //! Each run has a folder in `.argus/runs`. `evidence.jsonl` gets one line for everything that
 //! happens ([`Recorder`], [`EvidenceWriter`]), and can be followed while the run goes on
-//! ([`EvidenceReader`]). At the end, `run.json` and two manifests seal it ([`verify`]). Both
-//! versions of Argus write and accept the same bytes (specification C-03).
+//! ([`EvidenceReader`]). At the end, `run.json` and two manifests seal it ([`verify`]), and the
+//! reports are made from it ([`complete`]). Both versions of Argus write and accept the same
+//! bytes (specification C-03).
 
 #![forbid(unsafe_code)]
 
@@ -15,9 +16,11 @@ mod identity;
 mod ids;
 mod image_build;
 pub mod json;
+mod ledger;
 mod reader;
 mod recorder;
 mod records;
+mod report;
 mod sealed;
 mod writer;
 
@@ -27,6 +30,7 @@ pub use history::status_from;
 pub use ids::{EventId, FinalizationId, IdError, RunId};
 pub use reader::EvidenceReader;
 pub use recorder::{About, AttemptEnd, CheckResult, NoPicture, Proposed, Recorder, Seen};
+pub use report::{Format, complete, verify_reports};
 pub use sealed::{Outcome, RunStatus, Sealed, verify};
 pub use writer::EvidenceWriter;
 

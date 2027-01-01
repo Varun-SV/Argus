@@ -62,7 +62,7 @@ impl<'a> Fields<'a> {
     }
 
     pub(crate) fn object(&self, name: &str) -> Checked<&'a Map<String, Value>> {
-        let object = self.get(name).and_then(Value::as_object);
+        let object = self.get(name).and_then(json::object);
         object.ok_or_else(|| self.wrong(name))
     }
 
@@ -134,7 +134,7 @@ impl<'a> Fields<'a> {
     fn evidences(&self, name: &str) -> Checked<Vec<(&'a str, Evidence<'a>)>> {
         let values = self.object(name)?.iter();
         let values = values.map(|(name, value)| {
-            let value = value.as_object().and_then(Evidence::read);
+            let value = json::object(value).and_then(Evidence::read);
             Some((name.as_str(), value?))
         });
         values
@@ -193,15 +193,16 @@ impl PartialEq for Evidence<'_> {
 }
 
 impl<'a> Evidence<'a> {
-    fn read(record: &'a Map<String, Value>) -> Option<Self> {
-        let known = [
-            "disposition",
-            "value",
-            "reason",
-            "secret_refs",
-            "protected_ref",
-        ];
-        let fields = Fields::of(record, "evidence", &known).ok()?;
+    pub(crate) const FIELDS: [&'static str; 5] = [
+        "disposition",
+        "value",
+        "reason",
+        "secret_refs",
+        "protected_ref",
+    ];
+
+    pub(crate) fn read(record: &'a Map<String, Value>) -> Option<Self> {
+        let fields = Fields::of(record, "evidence", &Self::FIELDS).ok()?;
         let disposition = fields.word("disposition", &DISPOSITIONS).ok()?;
         let value = record.get("value").unwrap_or(&Value::Null);
         let reason = fields.maybe("reason", Fields::text).ok()?;
@@ -243,7 +244,7 @@ fn is_reason(text: &str) -> bool {
         && text.bytes().all(rest)
 }
 
-fn is_code(text: &str) -> bool {
+pub(crate) fn is_code(text: &str) -> bool {
     let rest = |byte: u8| byte.is_ascii_alphanumeric() || b"._@:/+#~-".contains(&byte);
     text.len() <= 128
         && text.starts_with(|ch: char| ch.is_ascii_alphanumeric())
@@ -474,7 +475,7 @@ pub(crate) struct Step<'a> {
 
 impl<'a> Step<'a> {
     pub(crate) fn read(value: &'a Value) -> Checked<Self> {
-        let record = value.as_object();
+        let record = json::object(value);
         let record = record.ok_or_else(|| EvidenceError::not_genuine("a step is no object"))?;
         let fields = Fields::of(record, "step", &["step_id", "instruction", "kind"])?;
         Ok(Self {

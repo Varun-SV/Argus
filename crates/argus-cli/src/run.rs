@@ -305,6 +305,13 @@ fn print_summary(result: &RunResult) {
         let name = styled(QUIET, "plain-language steps:");
         anstream::println!("{name} {verdicts}");
     }
+    if let Some(reports) = &result.reports {
+        let report = reports.join("report.html");
+        let here = std::env::current_dir().unwrap_or_default();
+        let report = report.strip_prefix(&here).unwrap_or(&report);
+        let name = styled(QUIET, "report:");
+        anstream::println!("{name} {}", shown(&report.display().to_string()));
+    }
     if let Some(warning) = result.pass_warning() {
         warn(&format!("passed, but {warning}"));
     }

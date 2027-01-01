@@ -156,8 +156,39 @@ fn checks_alone_need_no_model() {
     assert_eq!(statuses, ["pass", "fail"]);
     assert_eq!(results[0]["location"], "host");
 
+    for (result, failures) in results.iter().zip(["0", "1"]) {
+        let run = result["ates_run_id"].as_str().unwrap();
+        let named = |line: &&str| line.starts_with("report: ") && line.contains(&run[4..]);
+        let report = text.lines().find(named).expect("no report of this run");
+        let report = here.path().join(report.trim_start_matches("report: "));
+        let report = fs::read_to_string(report.with_file_name("junit.xml")).unwrap();
+        assert!(
+            report.contains(&format!("failures=\"{failures}\"")),
+            "{report}"
+        );
+    }
+
     let (code, text) = run(here.path(), &["report"]);
     assert!(code == 0 && text.contains("two.test.yaml"), "{text}");
+}
+
+/// A build server that waits for the reports has to learn that there are none.
+#[cfg(unix)]
+#[test]
+fn a_run_without_its_reports_is_an_error() {
+    let in_the_way = "sh -c 'for run in .argus/runs/*/; do echo > $run/reports; done'";
+    let test = json!({
+        "target": {"adapter": "cli", "launch": in_the_way},
+        "steps": [{"assert": {"exit_code_is": 0}}],
+    });
+    let here = project(NOBODY, &test);
+    let (code, text) = run(here.path(), &["run"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("✗ the reports can't be written: "), "{text}");
+    assert!(!text.contains("report: "), "{text}");
+    let result = &results(here.path())[0];
+    assert_eq!(result["status"], "error");
+    assert_eq!(result["steps"][0]["status"], "pass");
 }
 
 /// What the model wants counts only within the limits of the test (UNT-02, UNT-04).

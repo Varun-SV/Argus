@@ -1,0 +1,5 @@
+# The evidence and the lists of these runs are compared byte for byte (sha256 and --check):
+# never convert line endings or re-encode them on checkout.
+*/** -text
+audits.json -text
+expected.json -text
