@@ -30,10 +30,11 @@ jobs:
           path: got
           run-id: "53111291137"
           github-token: ${{ github.token }}
-      - run: python -m pip install playwright
+      - run: python -m pip install playwright pillow
       - shell: pwsh
         run: |
           Get-ChildItem got | Format-Table Name, Length
           Expand-Archive (Get-ChildItem got -Filter *portable.zip).FullName app
           Get-ChildItem app | Format-Table Name, Length
-          python packaging/check_desktop_app.py app/Argus/Argus.exe
+          python packaging/try_diag.py app/Argus/Argus.exe plain
+          python packaging/try_diag.py app/Argus/Argus.exe own-profile
