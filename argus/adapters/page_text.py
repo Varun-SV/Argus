@@ -5,8 +5,10 @@ transparent or cut off completely, such as a message in a panel that is still cl
 This reads the page in the order of its layout instead, and sets text apart the way it
 stands on the page: side by side with a space, above each other with a new line.
 
-What needs scrolling counts as shown. What another element covers counts too, and text
-inside frames is not read.
+What a person can scroll to counts as shown. So does text that another element covers,
+or that has the color of its background. Not read, on purpose: text inside frames, text
+that only the stylesheet adds (the page does not tell where it stands, so it could be
+out of sight), text in pictures, and what is typed into a field.
 """
 
 MAX_PAGE_TEXT = 1_000_000
@@ -16,7 +18,6 @@ PAGE_TEXT_JS = r"""limit => {
     let last = null;    // where the text so far ends
     let apart = false;  // whether a box ended or began since then
 
-    const everywhere = {left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity};
     const cut = (a, b) => ({
         left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
         right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom),
@@ -27,23 +28,31 @@ PAGE_TEXT_JS = r"""limit => {
     const isWhole = (r, area) => r.left > area.left - 1 && r.right < area.right + 1
         && r.top > area.top - 1 && r.bottom < area.bottom + 1;
 
-    // The area in which an element's content can be seen, given the area for the element.
+    // The area in which an element's content can be seen, given the area for the element:
+    // its box, and as far beyond it as its content can be scrolled.
     const inside = (node, style, area) => {
         if (/^(inline|contents)$/.test(style.display)) return area;
-        const axes = [style.overflowX, style.overflowY];
-        if (axes.every(way => way === 'visible')) return area;
+        const [cutsX, cutsY] = [style.overflowX, style.overflowY].map(way => way !== 'visible');
+        if (!cutsX && !cutsY) return area;
         const box = cut(node.getBoundingClientRect(), area);
-        const [x, y] = axes.map(way =>
-            way === 'visible' ? area : /^(auto|scroll)$/.test(way) && hasSize(box) ? everywhere : box);
-        return {left: x.left, right: x.right, top: y.top, bottom: y.bottom};
+        const scrolls = way => hasSize(box) && /^(auto|scroll)$/.test(way);
+        const moreX = scrolls(style.overflowX) ? node.scrollWidth - node.clientWidth : 0;
+        const moreY = scrolls(style.overflowY) ? node.scrollHeight - node.clientHeight : 0;
+        const before = moreX && (style.direction === 'rtl' ? moreX + node.scrollLeft : node.scrollLeft);
+        const above = moreY && node.scrollTop;
+        return {
+            left: cutsX ? box.left - before : area.left, right: cutsX ? box.right + moreX - before : area.right,
+            top: cutsY ? box.top - above : area.top, bottom: cutsY ? box.bottom + moreY - above : area.bottom,
+        };
     };
 
     const separator = next => {
-        if (!last || !apart) return '';
+        if (!last) return '';
         const shared = Math.min(last.bottom, next.bottom) - Math.max(last.top, next.top);
-        if (shared < Math.min(last.bottom - last.top, next.bottom - next.top) / 2) return '\n';
-        const touching = [next.left - last.right, last.left - next.right].some(gap => Math.abs(gap) <= 1);
-        return touching ? '' : ' ';
+        const sideBySide = shared >= Math.min(last.bottom - last.top, next.bottom - next.top) / 2;
+        if (!sideBySide) return apart ? '\n' : '';
+        const gap = Math.max(next.left - last.right, last.left - next.right);
+        return gap > 1 || (apart && gap < -1) ? ' ' : '';
     };
 
     const range = document.createRange();
@@ -100,8 +109,14 @@ PAGE_TEXT_JS = r"""limit => {
         const ownBox = node.localName === 'br' || !/^(inline|contents)$/.test(style.display);
         const closed = node.localName === 'details' && !node.open;
         const slotted = node.localName === 'slot' ? node.assignedNodes() : [];
+        const children = slotted.length ? slotted : [...(node.shadowRoot || node).childNodes];
+        if (/(flex|grid)$/.test(style.display)) {
+            const order = child => child.nodeType === Node.ELEMENT_NODE ? Number(getComputedStyle(child).order) : 0;
+            children.sort((a, b) => order(a) - order(b));
+            if (/flex$/.test(style.display) && style.flexDirection.endsWith('reverse')) children.reverse();
+        }
         apart = apart || ownBox;
-        for (const child of slotted.length ? slotted : (node.shadowRoot || node).childNodes) {
+        for (const child of children) {
             if (child.nodeType === Node.TEXT_NODE && !closed) readText(child, style, area);
             if (child.nodeType === Node.ELEMENT_NODE && (!closed || child.localName === 'summary')) {
                 read(child, area, positioned);
@@ -113,7 +128,8 @@ PAGE_TEXT_JS = r"""limit => {
     if (document.body) {
         // Nothing can be scrolled to above the page, or left of it unless it is written that way.
         const leftwards = getComputedStyle(document.documentElement).direction === 'rtl';
-        const page = {...everywhere, top: -scrollY, left: leftwards ? -Infinity : -scrollX};
+        const left = leftwards ? -Infinity : -scrollX;
+        const page = {left, top: -scrollY, right: Infinity, bottom: Infinity};
         read(document.body, page, page);
     }
     return text.slice(0, limit);
