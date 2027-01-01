@@ -226,6 +226,87 @@ fn a_bug_is_reported_once_and_gets_a_draft() {
     assert!(draft.contains(before), "{draft}");
 }
 
+/// A command that crashed doesn't end the roam, and each kind of crash is one finding.
+#[test]
+fn a_crash_of_a_command_is_found() {
+    let run = json!({"action": "run", "command": "my-tool --all"}).to_string();
+    let case = json!({
+        "name": "a tool", "adapter": "cli", "target": "my-tool", "limit_s": 9,
+        "answers": vec![run; 20], "acts": vec!["exit 139"; 20],
+        "commands": ["my-tool *"],
+        "sights": [
+            {"window_title": "cli: my-tool", "exit_code": 0},
+            {"window_title": "cli: my-tool", "crashed": 139, "after": 1},
+            {"window_title": "cli: my-tool", "crashed": 134, "after": 3},
+        ],
+    });
+    let case: Case = serde_json::from_value(case).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let (found, _) = explore(&case, folder.path(), &Stop::default());
+    assert_eq!(found.ending, Ending::Passed, "{}", found.stopped_because);
+    let findings = found.findings.iter();
+    let findings: Vec<_> = findings
+        .map(|f| (&*f.title, &*f.severity, f.at_action))
+        .collect();
+    assert_eq!(
+        findings,
+        [
+            ("Program crashed with exit code 139", "high", 1),
+            ("Program crashed with exit code 134", "high", 3)
+        ]
+    );
+}
+
+/// To keep a picture of a finding, the application is looked at again. A number that the model
+/// answers with has to be one of that look.
+#[test]
+fn the_model_hears_of_the_newest_look() {
+    let case = json!({
+        "name": "a page", "adapter": "browser", "target": "http://127.0.0.1:8000/", "limit_s": 1,
+        "answers": ["?"], "acts": [],
+        "sights": [
+            {"window_title": "Notes", "dialogs": ["alert: Error 7"], "elements": [[0, "button", "New"]]},
+            {"window_title": "Notes", "looks": 1,
+             "elements": [[0, "button", "Delete"], [1, "button", "New"]]},
+        ],
+    });
+    let case: Case = serde_json::from_value(case).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let (found, asked) = explore(&case, folder.path(), &Stop::default());
+    assert_eq!(found.findings.len(), 1);
+    let question = asked["questions"][0]["text"].as_str().unwrap();
+    assert!(question.contains("[1] button \"New\""), "{question}");
+}
+
+#[test]
+fn targets_with_names_that_look_alike_are_kept_apart() {
+    let folder = tempfile::tempdir().unwrap();
+    let long = format!("http://localhost:3000/{}", "a".repeat(80));
+    let targets = [
+        "http://localhost:3000/a/b",
+        "http://localhost:3000/a-b",
+        &long,
+        &format!("{long}/more"),
+    ];
+    for target in targets {
+        let click = json!({"action": "click", "element_id": 0});
+        let note = format!("clicked on {target}");
+        let mut case = page(&vec![click; 40], &[note.as_str(); 40]);
+        target.clone_into(&mut case.target);
+        let (found, _) = explore(&case, folder.path(), &Stop::default());
+        found.remember(folder.path()).unwrap();
+        // Twice, so that a file that is there is found again.
+        found.remember(folder.path()).unwrap();
+    }
+    for target in targets {
+        let known = explored(folder.path(), target);
+        assert_eq!(known.len(), 1, "{known:?}");
+        assert!(known[0].ends_with(target), "{known:?}");
+    }
+    let memory = folder.path().join(".argus/roam/memory");
+    assert_eq!(fs::read_dir(memory).unwrap().count(), 4);
+}
+
 #[test]
 fn a_roam_can_be_stopped() {
     let cases = include_str!("../../../tests/golden/roams/cases.json");

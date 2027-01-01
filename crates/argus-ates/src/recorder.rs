@@ -8,6 +8,7 @@ use std::path::Path;
 
 use argus_core::actions::{Action, KeyChord, Kind};
 use argus_core::spec::{Check, TestSpec};
+use argus_core::verdicts::Policy;
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
@@ -36,6 +37,10 @@ pub struct About<'a> {
     pub environment: &'a str,
     /// Whether nothing outside of it can be touched.
     pub isolated: bool,
+    /// Somebody let the model run every command, whatever the test says.
+    pub any_command: bool,
+    /// What a step means that no check confirmed, if the project has chosen that.
+    pub policy: Option<Policy>,
 }
 
 /// What an application looked like, without what it said.
@@ -313,6 +318,13 @@ impl Recorder {
             "privacy_policy": PRIVACY,
         }));
         configuration.extend(payload(settings));
+        // Both versions give the same number to a run that has neither.
+        if about.any_command {
+            configuration.insert("any_command".to_owned(), true.into());
+        }
+        if let Some(policy) = about.policy {
+            configuration.insert("verdict_policy".to_owned(), policy.name().into());
+        }
         let configuration = configuration.into();
         let (mut ids, mut records) = (Vec::new(), Vec::new());
         for (kind, text) in steps {

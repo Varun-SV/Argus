@@ -10,9 +10,9 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use argus_adapters::{Ability, Adapter, AdapterError, Observation};
+use argus_adapters::{Ability, Adapter, AdapterError, End, Observation};
 use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus, Shows};
-use argus_core::actions::Scope;
+use argus_core::actions::{Commands, Scope};
 use argus_core::stop::Stop;
 use argus_core::tokens::Usage;
 use argus_core::{paths, yaml};
@@ -221,6 +221,8 @@ impl Roam<'_> {
             adapter: self.adapter.name(),
             environment: &self.environment.kind,
             isolated: self.environment.isolated,
+            any_command: self.scope.commands == Commands::Any,
+            policy: None,
         };
         let recorder = Recorder::of_roam(self.project_dir, self.target, &about);
         let recorder = recorder.and_then(|mut recorder| {
@@ -245,6 +247,7 @@ impl Roam<'_> {
             is_uncertain: false,
             is_out_of_scope: false,
             has_refused: false,
+            newer: None,
         };
         let (began, used) = (self.clock.now(), self.model.usage());
         found.ending = self.go(&mut found, &mut watch, began);
@@ -411,6 +414,7 @@ impl Roam<'_> {
                 "target crashed".clone_into(&mut found.stopped_because);
                 return Ok(Ending::Failed);
             }
+            self.look_for_crash(found, watch, began, &seen, &last)?;
             self.look_for_dialogs(found, watch, began, &seen, &last)?;
             let problem = seen.error.as_deref().filter(|error| !error.is_empty());
             match problem {
@@ -422,6 +426,14 @@ impl Roam<'_> {
                     }
                 }
             }
+
+            // A picture for a finding was taken just now, and the numbers of the elements are
+            // those of that look.
+            let seen = match watch.newer.take() {
+                Some(newer) if !newer.alive => continue,
+                Some(newer) => newer,
+                None => seen,
+            };
 
             let mut abilities = actor.abilities(self.adapter, seen.address.as_deref());
             abilities
@@ -569,6 +581,33 @@ impl Roam<'_> {
         goes_on
     }
 
+    /// A command that crashed. Others can still be tried after it.
+    fn look_for_crash(
+        &mut self,
+        found: &mut Exploration,
+        watch: &mut Watch<'_>,
+        began: Duration,
+        seen: &Observation,
+        last: &str,
+    ) -> Result<(), Trouble> {
+        let Some(End::Crashed(code)) = seen.end else {
+            return Ok(());
+        };
+        let title = format!("Program crashed with exit code {code}");
+        if found.knows(&title) {
+            return Ok(());
+        }
+        let finding = Finding {
+            title,
+            severity: "high".to_owned(),
+            expected: "the program ends by itself, also when something is wrong".to_owned(),
+            actual: format!("it ended with exit code {code}, as programs do that crash"),
+            detail: format!("after action #{}: {last}", found.actions.len()),
+            ..found.finding("crash")
+        };
+        self.add(found, watch, began, finding, seen.picture.as_deref())
+    }
+
     fn look_for_dialogs(
         &mut self,
         found: &mut Exploration,
@@ -640,11 +679,10 @@ impl Roam<'_> {
         // The model may see no pictures, but a person does.
         let more = match picture {
             Some(_) => None,
-            None => self
-                .adapter
-                .observe(true)
-                .ok()
-                .and_then(|seen| seen.picture),
+            None => {
+                watch.newer = self.adapter.observe(true).ok();
+                watch.newer.as_ref().and_then(|seen| seen.picture.clone())
+            }
         };
         watch.keep(picture.or(more.as_deref()), Shows::Finding(&id))
     }
@@ -920,7 +958,7 @@ impl Exploration {
         let folder = paths::own_folder(project_dir, &[".argus", "roam", "memory"])?;
         let mut file = tempfile::NamedTempFile::new_in(&folder)?;
         file.write_all(text.as_bytes())?;
-        file.persist(folder.join(memory_of(&self.target)))?;
+        file.persist(memory_of(&folder, &self.target))?;
         Ok(())
     }
 }
@@ -932,7 +970,7 @@ pub fn explored(project_dir: &Path, target: &str) -> Vec<String> {
         let folder = project_dir.join(".argus/roam/memory");
         paths::refuse_link(&folder).ok()?;
         let mut options = OpenOptions::new();
-        let path = folder.join(memory_of(target));
+        let path = memory_of(&folder, target);
         let file = paths::open_own_file(&path, options.read(true)).ok()?;
         let known: Value = serde_json::from_str(&io::read_to_string(file).ok()?).ok()?;
         let notes = known["explored"].as_array()?.iter();
@@ -942,9 +980,24 @@ pub fn explored(project_dir: &Path, target: &str) -> Vec<String> {
     read().unwrap_or_default()
 }
 
-fn memory_of(target: &str) -> String {
+/// The file for what is known about a target. The Python version gives `/a/b` and `/a-b` the
+/// same one. Whoever comes second gets another name here.
+fn memory_of(folder: &Path, target: &str) -> PathBuf {
     let name = slug(target, 60).unwrap_or_else(|| "target".to_owned());
-    format!("{name}.memory.json")
+    let usual = folder.join(format!("{name}.memory.json"));
+    let about = || {
+        let mut options = OpenOptions::new();
+        let file = paths::open_own_file(&usual, options.read(true)).ok()?;
+        let known: Value = serde_json::from_str(&io::read_to_string(file).ok()?).ok()?;
+        Some(known["target"].as_str()?.to_owned())
+    };
+    if about().is_none_or(|other| other == target) {
+        return usual;
+    }
+    folder.join(format!(
+        "{name}-{}.memory.json",
+        paths::short_digest(target)
+    ))
 }
 
 /// The letters and digits of a text, for the name of a file. `None` if it has none.

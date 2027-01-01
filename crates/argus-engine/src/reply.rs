@@ -33,8 +33,23 @@ pub(crate) fn action_in(answer: &str) -> Result<Value, String> {
     let start = start.ok_or_else(|| format!("no JSON in model reply: {}", begin()))?;
     let text = &text[start..];
     let mut depth = 0_usize;
+    // A text in the action can hold braces too, and they open and close nothing.
+    let (mut in_text, mut is_escaped) = (false, false);
     for (at, ch) in text.char_indices() {
+        if in_text {
+            match ch {
+                _ if is_escaped => is_escaped = false,
+                '\\' => is_escaped = true,
+                '"' => in_text = false,
+                _ => {}
+            }
+            continue;
+        }
         match ch {
+            '"' => {
+                in_text = true;
+                continue;
+            }
             '{' => depth += 1,
             '}' => depth = depth.saturating_sub(1),
             _ => continue,
@@ -77,6 +92,11 @@ mod tests {
             "```\n[{\"action\": \"click\", \"element_id\": 3}]\n```",
         ] {
             assert_eq!(action_in(answer), Ok(click.clone()), "{answer}");
+        }
+        for text in ["a }", "a {", "}{", r"\", r#"say "}""#, r#"\"}"#] {
+            let typed = json!({"action": "type", "text": text});
+            let answer = format!("So: {typed} and then {click}");
+            assert_eq!(action_in(&answer), Ok(typed), "{answer}");
         }
         for (answer, problem) in [
             (

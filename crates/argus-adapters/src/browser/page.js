@@ -286,7 +286,8 @@
         node.focus();
         if (node.localName === 'select') {
             const same = text => text.replace(/\s+/g, ' ').trim().toLowerCase();
-            const options = [...node.options].filter(option => !option.disabled);
+            // A whole group of them can be disabled too.
+            const options = [...node.options].filter(option => !option.matches(':disabled'));
             const option = options.find(o => same(o.text) === same(text)) || options.find(o => o.value === text);
             if (!option) return {problem: 'no such option', options: options.map(o => o.text).slice(0, 50)};
             node.value = option.value;

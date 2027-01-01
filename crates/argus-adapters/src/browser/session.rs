@@ -361,13 +361,28 @@ impl Session {
         Ok(tools)
     }
 
-    /// Wait until a page that has just loaded is there for the keyboard.
-    pub(super) fn be_drawn(&mut self) -> Result<(), Trouble> {
+    /// Wait until a page that has just loaded is there for the keyboard. The answer is a name
+    /// for it, or `None` if it goes away for another one, which the next look finds.
+    pub(super) fn be_drawn(&mut self) -> Result<Option<String>, Trouble> {
         match self.tools() {
-            // It went away for another one, which the next look finds.
-            Ok(_) | Err(Trouble::Refused(_)) => Ok(()),
+            Ok(page) => Ok(Some(page)),
+            Err(Trouble::Refused(_)) => Ok(None),
             Err(trouble) => Err(trouble),
         }
+    }
+
+    /// Whether the page is still there and stays, after it had the time to act on a key.
+    pub(super) fn stays(&mut self, page: &str) -> Result<bool, Trouble> {
+        // A form is sent a moment after the key. Until then nothing says so.
+        let waits = "async function () { await this.drawn(); }";
+        match self.of_object(page, waits, Vec::new(), false) {
+            Ok(_) | Err(Trouble::Refused(_)) => {}
+            Err(trouble) => return Err(trouble),
+        }
+        while let Some(event) = self.line.ready() {
+            self.hear(&event)?;
+        }
+        Ok(!self.loads && self.tools.as_deref() == Some(page))
     }
 
     /// Ask something of an object that stayed in the page.

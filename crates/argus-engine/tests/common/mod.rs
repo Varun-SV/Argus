@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use argus_adapters::{Abilities, Ability, Adapter, AdapterError, Element, Elements, Observation};
+use argus_adapters::{
+    Abilities, Ability, Adapter, AdapterError, Element, Elements, End, Observation,
+};
 use argus_core::actions::{Action, Click, CommandRule, Commands, Scope};
 use argus_core::stop::Stop;
 use argus_core::tokens::Usage;
@@ -77,6 +79,11 @@ pub(crate) struct Sight {
     after: usize,
     #[serde(default)]
     at: f64,
+    /// So many looks were there before.
+    #[serde(default)]
+    looks: usize,
+    /// A command crashed with this code.
+    crashed: Option<i64>,
     window_title: String,
     #[serde(default)]
     elements: Vec<(i64, String, String)>,
@@ -124,6 +131,7 @@ pub(crate) struct Application {
     clock: Time,
     began: Duration,
     done: usize,
+    looks: usize,
 }
 
 impl Adapter for Application {
@@ -144,7 +152,10 @@ impl Adapter for Application {
     fn observe(&mut self, with_picture: bool) -> Result<Observation, AdapterError> {
         let passed = (self.clock.now() - self.began).as_secs_f64();
         let mut sights = self.case.sights.iter();
-        let sight = sights.rfind(|sight| sight.after <= self.done && sight.at <= passed);
+        let sight = sights.rfind(|sight| {
+            sight.after <= self.done && sight.at <= passed && sight.looks <= self.looks
+        });
+        self.looks += 1;
         let sight = sight.unwrap().clone();
         let elements = sight.elements.into_iter();
         let mut seen = Observation::new(sight.window_title);
@@ -167,7 +178,8 @@ impl Adapter for Application {
         seen.error = sight.error;
         seen.stdout = sight.stdout;
         seen.stderr = sight.stderr;
-        seen.exit_code = sight.exit_code;
+        seen.exit_code = sight.crashed.or(sight.exit_code);
+        seen.end = sight.crashed.map(End::Crashed);
         seen.address = sight.url;
         seen.page_text = sight.visible_text;
         Ok(seen)
@@ -362,6 +374,7 @@ pub(crate) fn stage(case: &Case, project: &Path) -> (Time, Application, Answers)
         clock: clock.clone(),
         began: Duration::ZERO,
         done: 0,
+        looks: 0,
     };
     let model = Answers {
         case: case.clone(),
