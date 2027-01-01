@@ -136,7 +136,19 @@ impl Builder {
                 }
                 Value::Int(int(text).map_err(wrong)?)
             }
-            Tag::Float => Value::Float(float(text).map_err(wrong)?),
+            Tag::Float => {
+                let value = float(text).map_err(wrong)?;
+                // Python finds a NaN among the keys of a mapping only if it is the same
+                // object. PyYAML has one for `.nan`; `!!float nan` makes a new one. Here
+                // the bits that a NaN has to spare tell them apart.
+                let made_anew = value.is_nan() && !text.to_lowercase().ends_with(".nan");
+                let mark = u64::try_from(id + 1).unwrap_or(0);
+                Value::Float(if made_anew {
+                    f64::from_bits(f64::NAN.to_bits() | mark)
+                } else {
+                    value
+                })
+            }
             Tag::Binary => Value::Bytes(
                 binary(text)
                     .map_err(|problem| error(problem, *start))?
@@ -387,6 +399,7 @@ impl Builder {
             .map(|(node, value)| (*value, *node))
             .collect();
         let mut done: Vec<Option<Value>> = vec![None; self.drafts.len()];
+        let mut depth = vec![0; self.drafts.len()];
         let mut open = vec![false; self.drafts.len()];
         let mut stack = vec![root];
         while let Some(&id) = stack.last() {
@@ -401,6 +414,17 @@ impl Builder {
                     return Err(self.circular(starts[&id]));
                 };
                 done[id] = Some(value);
+                if !matches!(self.drafts[id], Draft::Done(_)) {
+                    // Aliases can nest values that lie side by side in the file.
+                    depth[id] = 1 + parts.iter().map(|part| depth[*part]).max().unwrap_or(0);
+                    if depth[id] > MAX_DEPTH {
+                        return Err(Problem::new(
+                            YamlErrorKind::Limit,
+                            format!("values are nested deeper than {MAX_DEPTH} levels"),
+                            self.nodes[starts[&id]].start,
+                        ));
+                    }
+                }
                 stack.pop();
                 continue;
             }
@@ -529,7 +553,8 @@ fn float(text: &str) -> Result<f64, String> {
 }
 
 fn timestamp(text: &str) -> Result<Value, String> {
-    let Some(parts) = Timestamp::parse(text) else {
+    // A block scalar ends in a line break, which `$` in PyYAML's pattern allows.
+    let Some(parts) = Timestamp::parse(text.strip_suffix('\n').unwrap_or(text)) else {
         return Err(format!("{} is not a date", repr_str(text)));
     };
     let number = |digits: &str| digits.parse::<u16>().unwrap_or(u16::MAX);

@@ -9,8 +9,9 @@
 //! What differs, on purpose:
 //!
 //! - a value that contains itself is refused instead of becoming an endless one;
-//! - values may be nested 200 levels deep, not about 490, and merge keys may follow each
+//! - values may be nested 200 levels deep, also by aliases, and not about 490; merge keys may follow each
 //!   other 200 times and copy a million keys;
+//! - a number of more than 4300 digits is refused in every base, not only in base ten;
 //! - half of a surrogate pair (`"\ud800"`) is refused: no file or program could take it;
 //! - where PyYAML fails with an internal error (`!!bool maybe`), the message says what is
 //!   wrong with the value.

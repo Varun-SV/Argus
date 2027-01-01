@@ -5,6 +5,7 @@ use super::text::{repr_str, strip};
 /// Longest decimal number Python converts (`sys.int_info.default_max_str_digits`).
 const MAX_DIGITS: usize = 4300;
 const LIMB: u64 = 1_000_000_000;
+const LIMB_DIGITS: usize = 9;
 
 /// Text that `int()` or `float()` refuses (`ValueError`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,12 +33,16 @@ pub struct Integer {
 impl Integer {
     /// Read digits of the given base, without sign, prefix or separators.
     fn from_digits(digits: &str, radix: u32) -> Option<Self> {
-        if digits.is_empty() || digits.len() > MAX_DIGITS {
+        if digits.is_empty() {
             return None;
         }
         let mut value = Self::default();
         for ch in digits.chars() {
             value.multiply_add(radix, ch.to_digit(radix)?);
+            // Longer numbers can't be shown in Python, and take ever longer to read.
+            if value.limbs.len() > MAX_DIGITS.div_ceil(LIMB_DIGITS) {
+                return None;
+            }
         }
         Some(value)
     }
@@ -78,7 +83,7 @@ impl Integer {
             digits = rest.strip_prefix('_').unwrap_or(rest);
         }
         let digits = join_digits(digits, radix).ok_or_else(refuse)?;
-        if digits.len() > MAX_DIGITS {
+        if radix == 10 && digits.len() > MAX_DIGITS {
             return Err(NumberError(format!(
                 "Exceeds the limit ({MAX_DIGITS} digits) for integer string conversion: value \
                  has {} digits",

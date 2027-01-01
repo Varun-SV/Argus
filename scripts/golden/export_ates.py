@@ -224,6 +224,10 @@ def worker(tmp_root: Path) -> int:
 
     from argus.cli import main as argus_main
 
+    # The evidence holds a keyed hash of the model's name. Naming it here keeps the stores
+    # the same when Argus gets another default model.
+    os.environ["ARGUS_MODEL"] = "gemma3:9b"
+
     out = tmp_root / "out"
     work = tmp_root / "work"
     for case, info in CASES.items():
