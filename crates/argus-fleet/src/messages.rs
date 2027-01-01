@@ -554,8 +554,14 @@ impl ClockAnswer {
     /// How far the Node's clock is ahead, and how exact that is.
     ///
     /// # Errors
-    /// The times can't be true.
+    /// The times can't be true, or it answers another question.
     pub fn assess(&self, probe: &ClockProbe, received_at: f64) -> Result<Clock, MessageError> {
+        let asked = (&probe.probe_id, &probe.node_id, &probe.control_center_id);
+        if asked != (&self.probe_id, &self.node_id, &self.control_center_id) {
+            return Err(MessageError::new("clock probe answer is for another probe"));
+        }
+        expect_time(probe.control_sent_at, "Control Center probe send time")?;
+        expect_time(received_at, "Control Center probe receive time")?;
         let observed = received_at - probe.control_sent_at;
         if observed < 0.0 {
             return Err(MessageError::new(
