@@ -1,7 +1,6 @@
 //! Reading typed settings, with the conversions of the Python version.
 
 use super::ConfigError;
-use crate::python::{Integer, float_from_str};
 use crate::yaml::{Mapping, Value};
 
 type Read<T> = Result<T, ConfigError>;
@@ -84,31 +83,16 @@ impl<'a> Section<'a> {
 
     /// `int(value)`.
     pub(super) fn whole(&self, key: &str, value: &Value) -> Read<i64> {
-        let wrong = || self.wrong(key, "a whole number", value);
-        match value {
-            Value::Bool(value) => Some(i64::from(*value)),
-            Value::Int(value) => value.as_i64(),
-            Value::Float(value) => Integer::from_float(*value)
-                .ok()
-                .and_then(|value| value.as_i64()),
-            Value::Str(text) => Integer::from_python_str(text)
-                .ok()
-                .and_then(|value| value.as_i64()),
-            _ => None,
-        }
-        .ok_or_else(wrong)
+        value
+            .to_i64()
+            .ok_or_else(|| self.wrong(key, "a whole number", value))
     }
 
     /// `float(value)`.
     pub(super) fn number(&self, key: &str, value: &Value) -> Read<f64> {
-        match value {
-            Value::Bool(value) => Some(f64::from(u8::from(*value))),
-            Value::Int(value) => Some(value.as_f64()).filter(|value| value.is_finite()),
-            Value::Float(value) => Some(*value),
-            Value::Str(text) => float_from_str(text).ok(),
-            _ => None,
-        }
-        .ok_or_else(|| self.wrong(key, "a number", value))
+        value
+            .to_f64()
+            .ok_or_else(|| self.wrong(key, "a number", value))
     }
 
     /// `int(section.get(key) or default)`.
