@@ -239,9 +239,14 @@ fn a_test_runs_again_without_a_model() {
     let test = json!({
         "target": {"adapter": "cli", "launch": program("--version")},
         "allow": {"commands": [program("--help")]},
-        "steps": ["Find the command tokens in the help", {"assert": {"stdout_contains": "tokens"}}],
+        "steps": [
+            "Find the command tokens in the help",
+            {"assert": {"stdout_contains": "tokens"}},
+            "Look at it once more",
+            {"assert": {"stdout_contains": "tokens"}},
+        ],
     });
-    let (address, questions) = ollama(vec![wants.clone(), done.clone()]);
+    let (address, questions) = ollama(vec![wants, done.clone(), done]);
     let here = project(&address, &test);
     let (code, text) = run(here.path(), &["run", "--replay", "only"]);
     assert_eq!(code, 2, "{text}");
@@ -251,19 +256,26 @@ fn a_test_runs_again_without_a_model() {
     );
     let (code, text) = run(here.path(), &["run"]);
     assert_eq!(code, 0, "{text}");
-    assert!(text.contains("recorded steps: 1 recorded"), "{text}");
+    assert!(text.contains("recorded steps: 2 recorded"), "{text}");
     let file = Path::new(".argus").join("recordings").join("one.test.json");
     assert!(
         text.contains(&format!("to review: {}", file.display())),
         "{text}"
     );
-    assert_eq!(questions.try_iter().count(), 2);
+    assert_eq!(questions.try_iter().count(), 3);
+    // The second sentence changed nothing, and its check says nothing about it (VER-10).
+    let mark = "already true before the step: ";
+    assert!(
+        text.contains(&format!("{mark}Look at it once more")),
+        "{text}"
+    );
+    assert!(!text.contains(&format!("{mark}Find")), "{text}");
 
     for arguments in [&["run"][..], &["run", "--replay", "only"]] {
         let (code, text) = run(here.path(), arguments);
         assert_eq!(code, 0, "{text}");
         assert!(
-            text.contains("recorded steps: 1 replayed") && text.contains(" 0 tokens "),
+            text.contains("recorded steps: 2 replayed") && text.contains(" 0 tokens "),
             "{text}"
         );
         assert!(!text.contains("to review"), "{text}");
