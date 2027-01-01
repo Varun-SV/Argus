@@ -13,6 +13,7 @@ members = [
     "crates/argus-adapters",
     "crates/argus-ates",
     "crates/argus-core",
+    "crates/argus-engine",
     "crates/argus-fleet",
     "crates/argus-platform",
     "crates/argus-providers",
@@ -109,6 +110,7 @@ windows-sys = "=0.61.2"
 argus-adapters = { path = "crates/argus-adapters", version = "0.0.0" }
 argus-ates = { path = "crates/argus-ates", version = "0.0.0" }
 argus-core = { path = "crates/argus-core", version = "0.0.0" }
+argus-engine = { path = "crates/argus-engine", version = "0.0.0" }
 argus-fleet = { path = "crates/argus-fleet", version = "0.0.0" }
 argus-platform = { path = "crates/argus-platform", version = "0.0.0" }
 argus-providers = { path = "crates/argus-providers", version = "0.0.0" }

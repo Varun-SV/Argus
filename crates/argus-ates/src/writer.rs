@@ -5,12 +5,14 @@ use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use argus_core::paths;
+use aws_lc_rs::{digest, hmac};
 use jiff::Timestamp;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::history::status_from;
+use crate::identity::key_at;
 use crate::reader::{EVIDENCE, Lines};
-use crate::sealed::{self, Outcome, Sealed};
+use crate::sealed::{self, Outcome, Sealed, hex};
 use crate::{Event, EventId, EventKind, EvidenceError, FinalizationId, RunId};
 
 const WRITER: &str = ".ates-writer.lock";
@@ -159,6 +161,34 @@ impl EvidenceWriter {
         Ok(())
     }
 
+    /// Keep a picture with the run. The answer is what an event says about it: where it is,
+    /// how large, and a number that only this picture has.
+    ///
+    /// # Errors
+    /// It can't be written.
+    pub(crate) fn keep_picture(&self, id: &str, picture: &[u8]) -> Result<Value, EvidenceError> {
+        let unwritable = |error| EvidenceError::unwritable(sealed::KEPT_FILE, error);
+        let mut folder = self.folder.clone();
+        for name in ["artifacts", "protected", "screenshot"] {
+            folder.push(name);
+            create_private_folder(&folder).map_err(unwritable)?;
+        }
+        let name = format!("{id}.png");
+        put(&folder, &name, picture).map_err(unwritable)?;
+        let key = key_at(&self.folder.join(sealed::KEPT_FILE_KEY)).map_err(unwritable)?;
+        let digest = digest::digest(&digest::SHA256, picture);
+        Ok(json!({
+            "path": format!("artifacts/protected/screenshot/{name}"),
+            "size_bytes": picture.len(),
+            "content_digest": {
+                "method": "hmac-sha256",
+                "value": format!("hmac:{}", hex(hmac::sign(&key, digest.as_ref()).as_ref())),
+                "canonicalization_profile": "ates-artifact-sha256-hmac-v1",
+                "verification_ref": "secret://ates/run-artifact-hmac-key",
+            },
+        }))
+    }
+
     /// End the run: work out its result, and seal everything that belongs to it.
     ///
     /// The last event has to be [`EventKind::RunMarkedIncomplete`], which says what the run
@@ -234,21 +264,13 @@ impl EvidenceWriter {
     /// Put a file in place that nobody sees half written. One that is there has to be the
     /// same.
     fn publish(&self, name: &'static str, bytes: &[u8]) -> Result<(), EvidenceError> {
-        let path = self.folder.join(name);
-        let folder = path.parent().unwrap_or(&self.folder);
-        let publish = || -> io::Result<()> {
-            let mut file = tempfile::Builder::new()
-                .prefix(".unfinished-")
-                .tempfile_in(folder)?;
-            file.write_all(bytes)?;
-            file.as_file().sync_all()?;
-            match file.persist_noclobber(&path) {
-                Ok(_) => sync_folder(folder),
-                Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-                Err(error) => Err(error.error),
+        match put(&self.folder, name, bytes) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                return Err(EvidenceError::unwritable(name, error));
             }
-        };
-        publish().map_err(|error| EvidenceError::unwritable(name, error))?;
+            _ => {}
+        }
+        let path = self.folder.join(name);
         let found = sealed::read_file(&path, bytes.len() as u64)
             .map_err(|error| EvidenceError::unreadable(name, error))?;
         if found == bytes {
@@ -258,6 +280,19 @@ impl EvidenceWriter {
             "{name} belongs to another result"
         )))
     }
+}
+
+/// Write a file that gets its name when it is complete.
+fn put(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    let path = folder.join(name);
+    let folder = path.parent().unwrap_or(folder);
+    let mut file = tempfile::Builder::new()
+        .prefix(".unfinished-")
+        .tempfile_in(folder)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(&path).map_err(|error| error.error)?;
+    sync_folder(folder)
 }
 
 fn is_completed(event: &Event) -> bool {

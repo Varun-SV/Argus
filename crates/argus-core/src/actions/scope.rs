@@ -13,7 +13,7 @@ use url::Url;
 
 use super::{Action, ActionError, Kind};
 use crate::python::{repr_str, strip};
-use crate::spec::Adapter;
+use crate::spec::{Adapter, TestSpec};
 
 /// A web site, or a folder with pages.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +139,40 @@ impl Scope {
             origins: origin.flatten().into_iter().collect(),
             commands: Commands::Listed(command.into_iter().collect()),
         }
+    }
+
+    /// The limits of a test: what it starts, and what its file allows beyond that.
+    #[must_use]
+    pub fn of_test(test: &TestSpec) -> Self {
+        let mut scope = Self::of_target(&test.adapter, &test.launch);
+        scope.origins.extend(test.allow.origins.iter().cloned());
+        if let Commands::Listed(commands) = &mut scope.commands {
+            commands.extend(test.allow.commands.iter().cloned());
+        }
+        scope
+    }
+
+    /// Where pages may be, in words for a model. It then need not find out by trying.
+    #[must_use]
+    pub fn about_pages(&self) -> String {
+        format!("This test may only open pages of: {}.", list(&self.origins))
+    }
+
+    /// What may be run, in words for a model. `None` without a limit.
+    #[must_use]
+    pub fn about_commands(&self) -> Option<String> {
+        let Commands::Listed(rules) = &self.commands else {
+            return None;
+        };
+        let more = if rules.iter().any(|rule| rule.with_more) {
+            " Where * stands, arguments can follow."
+        } else {
+            ""
+        };
+        let rules = list(rules);
+        Some(format!(
+            "This test may only run these commands: {rules}.{more}"
+        ))
     }
 
     /// Whether a page may be open. Following a link can lead anywhere, so this is asked

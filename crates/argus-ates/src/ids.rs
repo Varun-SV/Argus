@@ -85,7 +85,12 @@ id!(
     "FINAL"
 );
 
-fn random_digits() -> Result<String, EvidenceError> {
+/// A new name for a part of a run, such as `STEP-...`.
+pub(crate) fn random(prefix: &str) -> Result<String, EvidenceError> {
+    Ok(format!("{prefix}-{}", random_digits()?))
+}
+
+pub(crate) fn random_digits() -> Result<String, EvidenceError> {
     let mut bytes = [0; 16];
     rand::fill(&mut bytes).map_err(|_| {
         let error = io::Error::other("this computer gives no random numbers");

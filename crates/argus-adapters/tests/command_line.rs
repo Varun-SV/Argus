@@ -321,7 +321,9 @@ fn wrong_options_are_refused() {
             "cannot parse command: No closing quotation",
         ),
     ] {
-        let error = adapter.act(&action(&what), &Stop::default()).unwrap_err();
+        let what = action(&what);
+        let error = adapter.check(&what).unwrap_err();
+        assert_eq!(adapter.act(&what, &Stop::default()), Err(error.clone()));
         assert!(matches!(error, AdapterError::Refused(_)), "{error:?}");
         assert!(error.to_string().contains(answer), "{error}");
     }

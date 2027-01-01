@@ -1,0 +1,1226 @@
+[
+ {
+  "name": "checks that hold",
+  "test": "name: checks\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - assert: {exit_code_is: 0}\n  - assert: {stdout_contains: READY}\n  - assert: {stderr_contains: a, within: 0}\ncontinue_on_failure: true\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "a warning\n",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "a check that fails",
+  "test": "name: fails\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - assert: {stdout_contains: \"it's done\"}\n  - assert: {exit_code_is: 0}\nteardown:\n  - close\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "a check that waits",
+  "test": "name: waits\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - assert: {text_visible: done}\n  - assert: {text_visible: never, within: 1.5}\n  - assert: {process_running: true}\ncontinue_on_failure: true\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "work"
+   },
+   {
+    "window_title": "cli: tool",
+    "at": 1,
+    "stdout": "work\ndone"
+   },
+   {
+    "window_title": "cli: tool",
+    "at": 2,
+    "stdout": "work\ndone\nmore"
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "nothing can change any more",
+  "test": "name: settled\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - assert: {text_visible: done}\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "a check can't work",
+  "test": "name: unusable\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - assert: {url_contains: x}\n  - assert: {exit_code_is: soon}\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "the command did not finish",
+  "test": "name: unfinished\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - assert: {text_visible: timed}\n  - assert: {exit_code_is: -1}\ncontinue_on_failure: true\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stderr": "command timed out after 60s",
+    "exit_code": -1,
+    "process_alive": false
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "it can't be started",
+  "test": "name: launch\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - assert: {exit_code_is: 0}\nteardown:\n  - close\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [],
+  "launch_problem": "no such thing"
+ },
+ {
+  "name": "a proven step",
+  "test": "name: proven\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\n  - assert: {stdout_contains: added}\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"run\",\"command\":\"tool --add 2\",\"why\":\"it adds\"}",
+   "```json\n{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}\n```"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   },
+   {
+    "window_title": "cli: tool",
+    "after": 1,
+    "stdout": "added 2\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [
+   "exit 0 | 'added 2'"
+  ],
+  "commands": [
+   "tool --add 2"
+  ]
+ },
+ {
+  "name": "an unproven step",
+  "test": "name: unproven\ntarget:\n  adapter: cli\n  launch: tool --start\nsetup:\n  - Look at it\nsteps:\n  - Add two\n  - assert: {process_running: true}\nteardown:\n  - Clean up\n  - close\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}",
+   "{\"action\":\"done\",\"success\":\"True\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "an unproven step with the strict rule",
+  "test": "name: strict\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Look at it\nteardown:\n  - close\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [],
+  "policy": "strict"
+ },
+ {
+  "name": "an unproven step with the chosen report",
+  "test": "name: chosen\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Look at it\n  - Look again\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [],
+  "policy": "report"
+ },
+ {
+  "name": "the model gives up",
+  "test": "name: gives up\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\n  - assert: {exit_code_is: 0}\nteardown:\n  - Clean up\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":false,\"note\":\"there is no button\"}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "no usable answer",
+  "test": "name: prose\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\n  - Add three\n  - Add four\ncontinue_on_failure: true\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "I can't do that.",
+   "{\"act\":1}",
+   {
+    "problem": "The model said nothing."
+   }
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "refused actions",
+  "test": "name: refused\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"click\",\"element_id\":4}",
+   "{\"action\":\"fly\",\"to\":\"the moon\"}",
+   "{\"action\":\"Key\",\"keys\":\"alt+f4\"}",
+   "{\"action\":\"type\",\"text\":\"secret\"}",
+   "{\"action\":\"wait\",\"seconds\":\"2\"}",
+   "[{\"action\":\"execute\",\"command\":\"tool --add 2\",\"why\":\"\"}]",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [
+   "waited",
+   "exit 0 | 'added'"
+  ],
+  "commands": [
+   "tool --add 2"
+  ]
+ },
+ {
+  "name": "an action goes wrong",
+  "test": "name: wrong\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\n  - assert: {exit_code_is: 0}\nteardown:\n  - close\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"run\",\"command\":\"tool --add 2\",\"why\":\"it adds\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [
+   {
+    "problem": "the line broke"
+   }
+  ],
+  "commands": [
+   "tool --add 2"
+  ]
+ },
+ {
+  "name": "too many actions",
+  "test": "name: many\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Wait for it\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}",
+   "{\"action\":\"wait\",\"seconds\":1}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [
+   "waited",
+   "waited",
+   "waited",
+   "waited",
+   "waited",
+   "waited",
+   "waited",
+   "waited",
+   "waited",
+   "waited"
+  ]
+ },
+ {
+  "name": "it works when it is tried again",
+  "test": "name: again\ntarget:\n  adapter: cli\n  launch: tool --start\nretries: 2\nsteps:\n  - Add two\n  - assert: {exit_code_is: 0}\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":false}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "it never works",
+  "test": "name: never\ntarget:\n  adapter: cli\n  launch: tool --start\nretries: 1\nsteps:\n  - Add two\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":false,\"note\":\"no\"}",
+   "{\"action\":\"done\",\"success\":false,\"note\":\"still no\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "the time is up between steps",
+  "test": "name: time\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\n  - Add three\n  - assert: {exit_code_is: 0}\nteardown:\n  - close\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [],
+  "limit_s": 1
+ },
+ {
+  "name": "the time is up and everything still runs",
+  "test": "name: time 2\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\n  - assert: {exit_code_is: 0}\n  - Add three\nteardown:\n  - Clean up\n  - close\ncontinue_on_failure: true\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [],
+  "limit_s": 1
+ },
+ {
+  "name": "the time is up before the end",
+  "test": "name: time 3\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\nteardown:\n  - Clean up\n  - close\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": [],
+  "limit_s": 1
+ },
+ {
+  "name": "the time is up while a check waits",
+  "test": "name: time 4\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - assert: {stdout_contains: never, within: 30}\n  - assert: {exit_code_is: 0}\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "work"
+   }
+  ],
+  "acts": [],
+  "limit_s": 4
+ },
+ {
+  "name": "the model can't be asked",
+  "test": "name: offline\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\n",
+  "adapter": "cli",
+  "sees": {
+   "problem": "Could not reach Ollama."
+  },
+  "answers": [],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "ready\n",
+    "stderr": "",
+    "exit_code": 0
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "a program that has crashed",
+  "test": "name: crashed\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - Add two\nteardown:\n  - close\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "",
+    "error": "interactive session crashed with exit code -11",
+    "process_alive": false,
+    "exit_code": -11
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "much output",
+  "test": "name: much\ntarget:\n  adapter: cli\n  launch: tool --start\nsteps:\n  - \"Read \\u00e9 it\"\n",
+  "adapter": "cli",
+  "sees": false,
+  "answers": [
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "cli: tool",
+    "stdout": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nend\n",
+    "stderr": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "exit_code": 3
+   }
+  ],
+  "acts": []
+ },
+ {
+  "name": "a page",
+  "test": "name: shop\ntarget:\n  adapter: browser\n  launch: https://shop.test/cart\nsteps:\n  - Buy it\n  - assert: {url_contains: /thanks}\n  - assert: {page_title_contains: thanks}\n  - assert: {element_exists: {name: help, control_type: LINK}}\n  - assert: {element_exists: Buy}\n  - assert: {text_visible: \"Your order 7\"}\n  - assert: {window_title_contains: shop}\ncontinue_on_failure: true\n",
+  "adapter": "browser",
+  "sees": true,
+  "answers": [
+   "{\"action\":\"click\",\"element_id\":1,\"why\":\"to buy\"}",
+   "{\"action\":\"type\",\"text\":\"Ada\",\"element_id\":2}",
+   "{\"action\":\"key\",\"keys\":\"Enter\"}",
+   "{\"action\":\"key\",\"keys\":\"a\"}",
+   "{\"action\":\"scroll\"}",
+   "{\"action\":\"navigate\",\"url\":\"https://shop.test/other\"}",
+   "{\"action\":\"done\",\"success\":true,\"note\":\"all good\"}"
+  ],
+  "sights": [
+   {
+    "window_title": "My shop",
+    "url": "https://shop.test/cart",
+    "elements": [
+     [
+      1,
+      "button",
+      "Buy now"
+     ],
+     [
+      2,
+      "input",
+      ""
+     ],
+     [
+      3,
+      "link",
+      "Help"
+     ]
+    ],
+    "picture": true
+   },
+   {
+    "window_title": "Thanks - My shop",
+    "url": "https://shop.test/thanks",
+    "after": 1,
+    "elements": [
+     [
+      3,
+      "link",
+      "Help"
+     ]
+    ],
+    "picture": true,
+    "visible_text": "Your order 7 is on its way"
+   }
+  ],
+  "acts": [
+   "clicked 'Buy now'",
+   "typed 3 chars",
+   "pressed enter",
+   "pressed a",
+   "scrolled down",
+   "opened"
+  ]
+ },
+ {
+  "name": "a page with a dialog",
+  "test": "name: dialog\ntarget:\n  adapter: browser\n  launch: https://shop.test/cart\nsteps:\n  - Close it\n  - assert: {text_visible: \"Order  7\", within: 0.2}\n",
+  "adapter": "browser",
+  "sees": true,
+  "answers": [
+   "{\"action\":\"double_click\",\"x\":5,\"y\":6}",
+   "{\"action\":\"click\",\"x\":5,\"y\":6}",
+   "{\"action\":\"done\",\"success\":true}"
+  ],
+  "sights": [
+   {
+    "window_title": "My shop",
+    "url": "https://shop.test/cart",
+    "elements": [
+     [
+      1,
+      "button",
+      "Number 1"
+     ],
+     [
+      2,
+      "button",
+      "Number 2"
+     ],
+     [
+      3,
+      "button",
+      "Number 3"
+     ],
+     [
+      4,
+      "button",
+      "Number 4"
+     ],
+     [
+      5,
+      "button",
+      "Number 5"
+     ],
+     [
+      6,
+      "button",
+      "Number 6"
+     ],
+     [
+      7,
+      "button",
+      "Number 7"
+     ],
+     [
+      8,
+      "button",
+      "Number 8"
+     ],
+     [
+      9,
+      "button",
+      "Number 9"
+     ],
+     [
+      10,
+      "button",
+      "Number 10"
+     ],
+     [
+      11,
+      "button",
+      "Number 11"
+     ],
+     [
+      12,
+      "button",
+      "Number 12"
+     ],
+     [
+      13,
+      "button",
+      "Number 13"
+     ],
+     [
+      14,
+      "button",
+      "Number 14"
+     ],
+     [
+      15,
+      "button",
+      "Number 15"
+     ],
+     [
+      16,
+      "button",
+      "Number 16"
+     ],
+     [
+      17,
+      "button",
+      "Number 17"
+     ],
+     [
+      18,
+      "button",
+      "Number 18"
+     ],
+     [
+      19,
+      "button",
+      "Number 19"
+     ],
+     [
+      20,
+      "button",
+      "Number 20"
+     ],
+     [
+      21,
+      "button",
+      "Number 21"
+     ],
+     [
+      22,
+      "button",
+      "Number 22"
+     ],
+     [
+      23,
+      "button",
+      "Number 23"
+     ],
+     [
+      24,
+      "button",
+      "Number 24"
+     ],
+     [
+      25,
+      "button",
+      "Number 25"
+     ],
+     [
+      26,
+      "button",
+      "Number 26"
+     ],
+     [
+      27,
+      "button",
+      "Number 27"
+     ],
+     [
+      28,
+      "button",
+      "Number 28"
+     ],
+     [
+      29,
+      "button",
+      "Number 29"
+     ],
+     [
+      30,
+      "button",
+      "Number 30"
+     ],
+     [
+      31,
+      "button",
+      "Number 31"
+     ],
+     [
+      32,
+      "button",
+      "Number 32"
+     ],
+     [
+      33,
+      "button",
+      "Number 33"
+     ],
+     [
+      34,
+      "button",
+      "Number 34"
+     ],
+     [
+      35,
+      "button",
+      "Number 35"
+     ],
+     [
+      36,
+      "button",
+      "Number 36"
+     ],
+     [
+      37,
+      "button",
+      "Number 37"
+     ],
+     [
+      38,
+      "button",
+      "Number 38"
+     ],
+     [
+      39,
+      "button",
+      "Number 39"
+     ],
+     [
+      40,
+      "button",
+      "Number 40"
+     ],
+     [
+      41,
+      "button",
+      "Number 41"
+     ],
+     [
+      42,
+      "button",
+      "Number 42"
+     ],
+     [
+      43,
+      "button",
+      "Number 43"
+     ],
+     [
+      44,
+      "button",
+      "Number 44"
+     ],
+     [
+      45,
+      "button",
+      "Number 45"
+     ],
+     [
+      46,
+      "button",
+      "Number 46"
+     ],
+     [
+      47,
+      "button",
+      "Number 47"
+     ],
+     [
+      48,
+      "button",
+      "Number 48"
+     ],
+     [
+      49,
+      "button",
+      "Number 49"
+     ],
+     [
+      50,
+      "button",
+      "Number 50"
+     ],
+     [
+      51,
+      "button",
+      "Number 51"
+     ],
+     [
+      52,
+      "button",
+      "Number 52"
+     ],
+     [
+      53,
+      "button",
+      "Number 53"
+     ],
+     [
+      54,
+      "button",
+      "Number 54"
+     ],
+     [
+      55,
+      "button",
+      "Number 55"
+     ],
+     [
+      56,
+      "button",
+      "Number 56"
+     ],
+     [
+      57,
+      "button",
+      "Number 57"
+     ],
+     [
+      58,
+      "button",
+      "Number 58"
+     ],
+     [
+      59,
+      "button",
+      "Number 59"
+     ],
+     [
+      60,
+      "button",
+      "Number 60"
+     ],
+     [
+      61,
+      "button",
+      "Number 61"
+     ],
+     [
+      62,
+      "button",
+      "Number 62"
+     ],
+     [
+      63,
+      "button",
+      "Number 63"
+     ],
+     [
+      64,
+      "button",
+      "Number 64"
+     ],
+     [
+      65,
+      "button",
+      "Number 65"
+     ],
+     [
+      66,
+      "button",
+      "Number 66"
+     ],
+     [
+      67,
+      "button",
+      "Number 67"
+     ],
+     [
+      68,
+      "button",
+      "Number 68"
+     ],
+     [
+      69,
+      "button",
+      "Number 69"
+     ],
+     [
+      70,
+      "button",
+      "Number 70"
+     ],
+     [
+      71,
+      "button",
+      "Number 71"
+     ],
+     [
+      72,
+      "button",
+      "Number 72"
+     ],
+     [
+      73,
+      "button",
+      "Number 73"
+     ],
+     [
+      74,
+      "button",
+      "Number 74"
+     ],
+     [
+      75,
+      "button",
+      "Number 75"
+     ],
+     [
+      76,
+      "button",
+      "Number 76"
+     ],
+     [
+      77,
+      "button",
+      "Number 77"
+     ],
+     [
+      78,
+      "button",
+      "Number 78"
+     ],
+     [
+      79,
+      "button",
+      "Number 79"
+     ],
+     [
+      80,
+      "button",
+      "Number 80"
+     ],
+     [
+      81,
+      "button",
+      "Number 81"
+     ],
+     [
+      82,
+      "button",
+      "Number 82"
+     ],
+     [
+      83,
+      "button",
+      "Number 83"
+     ],
+     [
+      84,
+      "button",
+      "Number 84"
+     ],
+     [
+      85,
+      "button",
+      "Number 85"
+     ],
+     [
+      86,
+      "button",
+      "Number 86"
+     ],
+     [
+      87,
+      "button",
+      "Number 87"
+     ],
+     [
+      88,
+      "button",
+      "Number 88"
+     ],
+     [
+      89,
+      "button",
+      "Number 89"
+     ],
+     [
+      90,
+      "button",
+      "Number 90"
+     ],
+     [
+      91,
+      "button",
+      "Number 91"
+     ],
+     [
+      92,
+      "button",
+      "Number 92"
+     ],
+     [
+      93,
+      "button",
+      "Number 93"
+     ],
+     [
+      94,
+      "button",
+      "Number 94"
+     ],
+     [
+      95,
+      "button",
+      "Number 95"
+     ],
+     [
+      96,
+      "button",
+      "Number 96"
+     ],
+     [
+      97,
+      "button",
+      "Number 97"
+     ],
+     [
+      98,
+      "button",
+      "Number 98"
+     ],
+     [
+      99,
+      "button",
+      "Number 99"
+     ],
+     [
+      100,
+      "button",
+      "Number 100"
+     ],
+     [
+      101,
+      "button",
+      "Number 101"
+     ],
+     [
+      102,
+      "button",
+      "Number 102"
+     ],
+     [
+      103,
+      "button",
+      "Number 103"
+     ],
+     [
+      104,
+      "button",
+      "Number 104"
+     ],
+     [
+      105,
+      "button",
+      "Number 105"
+     ],
+     [
+      106,
+      "button",
+      "Number 106"
+     ],
+     [
+      107,
+      "button",
+      "Number 107"
+     ],
+     [
+      108,
+      "button",
+      "Number 108"
+     ],
+     [
+      109,
+      "button",
+      "Number 109"
+     ],
+     [
+      110,
+      "button",
+      "Number 110"
+     ],
+     [
+      111,
+      "button",
+      "Number 111"
+     ],
+     [
+      112,
+      "button",
+      "Number 112"
+     ],
+     [
+      113,
+      "button",
+      "Number 113"
+     ],
+     [
+      114,
+      "button",
+      "Number 114"
+     ],
+     [
+      115,
+      "button",
+      "Number 115"
+     ],
+     [
+      116,
+      "button",
+      "Number 116"
+     ],
+     [
+      117,
+      "button",
+      "Number 117"
+     ],
+     [
+      118,
+      "button",
+      "Number 118"
+     ],
+     [
+      119,
+      "button",
+      "Number 119"
+     ],
+     [
+      120,
+      "button",
+      "Number 120"
+     ],
+     [
+      121,
+      "button",
+      "Number 121"
+     ],
+     [
+      122,
+      "button",
+      "Number 122"
+     ],
+     [
+      123,
+      "button",
+      "Number 123"
+     ],
+     [
+      124,
+      "button",
+      "Number 124"
+     ]
+    ],
+    "dialogs": [
+     "Leave?",
+     "Sure?"
+    ],
+    "picture": true,
+    "error": "one frame is missing",
+    "visible_text": "Order 8"
+   }
+  ],
+  "acts": [
+   "clicked at (5,6)"
+  ]
+ }
+]

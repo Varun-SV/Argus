@@ -119,7 +119,9 @@ version = "0.0.0"
 dependencies = [
  "anstream",
  "anstyle",
+ "argus-adapters",
  "argus-core",
+ "argus-engine",
  "argus-fleet",
  "argus-providers",
  "clap",
@@ -156,6 +158,23 @@ dependencies = [
  "tempfile",
  "url",
  "winapi-util",
+]
+
+[[package]]
+name = "argus-engine"
+version = "0.0.0"
+dependencies = [
+ "argus-adapters",
+ "argus-ates",
+ "argus-core",
+ "argus-providers",
+ "aws-lc-rs",
+ "jiff",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

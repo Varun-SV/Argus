@@ -4,12 +4,14 @@
 //! itself. A check proves the sentence directly before it (see [`crate::verdicts`]). The
 //! same file means the same as in the Python version (specification C-01).
 
+mod allowed;
 mod checks;
 mod files;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub use allowed::Allowed;
 pub(crate) use checks::Adapter;
 pub use checks::unusable_checks;
 pub use files::{GuestPath, StageFile};
@@ -277,6 +279,9 @@ pub struct TestSpec {
     pub staging: Vec<StageFile>,
     /// Files that are brought back from a Capsule.
     pub collect: Vec<GuestPath>,
+    /// What the model may do beyond the target. The Python version doesn't know this part and
+    /// has no such limit.
+    pub allow: Allowed,
 }
 
 impl TestSpec {
@@ -342,6 +347,7 @@ impl TestSpec {
             retries,
             staging: files::staging(data.get("staging"))?,
             collect: files::collect(data.get("collect"))?,
+            allow: Allowed::read(data.get("allow"))?,
         })
     }
 

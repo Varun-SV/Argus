@@ -20,7 +20,6 @@ use serde_json::Value;
 
 use crate::{Abilities, Ability, Adapter, AdapterError, Elements, End, Observation};
 use program::{Place, Program};
-use split::SplitError;
 
 /// The keys that a session knows.
 const KEYS: [&str; 3] = ["enter", "ctrl+c", "ctrl+d"];
@@ -91,7 +90,7 @@ impl CommandLine {
     /// # Errors
     /// It can't be started.
     pub fn launch_file(&mut self, file: &str, stop: &Stop) -> Result<(), AdapterError> {
-        self.run(file, Ok(vec![file.to_owned()]), stop)?;
+        self.run(file, &[file.to_owned()], stop)?;
         Ok(())
     }
 
@@ -123,14 +122,10 @@ impl CommandLine {
     fn run(
         &mut self,
         command: &str,
-        words: Result<Vec<String>, SplitError>,
+        words: &[String],
         stop: &Stop,
     ) -> Result<String, AdapterError> {
-        let words = words.map_err(|error| refused(format!("cannot parse command: {error}")))?;
-        if words.is_empty() {
-            return Err(refused("there is no command"));
-        }
-        let Some(mut program) = self.start(&words, false)? else {
+        let Some(mut program) = self.start(words, false)? else {
             let first = command.split_whitespace().next().unwrap_or("(empty)");
             return Ok(self.not_found(command, first));
         };
@@ -271,7 +266,7 @@ impl Adapter for CommandLine {
     fn launch(&mut self, target: &str, stop: &Stop) -> Result<(), AdapterError> {
         match split::session(target, cfg!(windows)) {
             Ok(words) if words.len() == 1 => self.begin(target, &words, true, stop)?,
-            _ => self.run(target, split::command(target, cfg!(windows)), stop)?,
+            _ => self.run(target, &words(target, false)?, stop)?,
         };
         Ok(())
     }
@@ -342,6 +337,9 @@ impl Adapter for CommandLine {
         if options.until.is_some() && self.session.is_none() {
             return Err(refused("wait.until needs an interactive session"));
         }
+        if let Kind::Run(command) = action.kind() {
+            words(command, options.interactive)?;
+        }
         Ok(())
     }
 
@@ -350,15 +348,9 @@ impl Adapter for CommandLine {
         let options = Options::read(action)?;
         match action.kind() {
             Kind::Run(command) if options.interactive => {
-                let words = split::session(command, cfg!(windows));
-                let words =
-                    words.map_err(|error| refused(format!("cannot parse command: {error}")))?;
-                if words.is_empty() {
-                    return Err(refused("interactive command is empty"));
-                }
-                self.begin(command, &words, false, stop)
+                self.begin(command, &words(command, true)?, false, stop)
             }
-            Kind::Run(command) => self.run(command, split::command(command, cfg!(windows)), stop),
+            Kind::Run(command) => self.run(command, &words(command, false)?, stop),
             Kind::Type { text, .. } => {
                 let mut text = text.clone();
                 if options.enter && !text.ends_with('\n') {
@@ -413,6 +405,21 @@ impl Adapter for CommandLine {
         self.end_session();
         Ok(())
     }
+}
+
+/// The program that a command names, and its arguments.
+fn words(command: &str, interactive: bool) -> Result<Vec<String>, AdapterError> {
+    let split = if interactive {
+        split::session
+    } else {
+        split::command
+    };
+    let words = split(command, cfg!(windows));
+    let words = words.map_err(|error| refused(format!("cannot parse command: {error}")))?;
+    if words.is_empty() {
+        return Err(refused("there is no command"));
+    }
+    Ok(words)
 }
 
 impl Session {
