@@ -150,7 +150,7 @@ fn stats(value: &Json) -> Stats {
 #[test]
 fn knowledge_files_load_as_in_python() {
     let wanted = expected("knowledge/expected/store.json");
-    let files = KnowledgeFiles::in_folder(recorded("knowledge/project/.argus/knowledge"));
+    let files = KnowledgeFiles::of_project(&recorded("knowledge/project"));
     for (target, key) in wanted["target_key"].as_object().unwrap() {
         assert_eq!(&target_key(target), key.as_str().unwrap(), "{target}");
     }
@@ -186,7 +186,7 @@ fn knowledge_files_load_as_in_python() {
 #[test]
 fn graphs_of_the_other_stores_are_read_too() {
     let (_keep, folder) = folder();
-    let files = KnowledgeFiles::in_folder(folder.join("knowledge"));
+    let files = KnowledgeFiles::of_project(&folder);
     assert!(files.targets().is_empty());
     assert_eq!(files.stats("app"), Stats::default());
 
@@ -201,7 +201,10 @@ fn graphs_of_the_other_stores_are_read_too() {
             name: [{"actions": ["click 1", "key enter"], "count": 2, "success": true,
                     "source": "a", "target": "b"}],
         });
-        write(&folder.join("knowledge/app.graph.json"), &graph.to_string());
+        write(
+            &folder.join(".argus/knowledge/app.graph.json"),
+            &graph.to_string(),
+        );
         let found = files.graph("App");
         assert_eq!(
             (found.states["a"].visit_count, found.states["a"].bug_found),
@@ -221,11 +224,11 @@ fn graphs_of_the_other_stores_are_read_too() {
         "{\"nodes\": 5}",
         "{\"nodes\": {}, \"edges\": [5, [1, 2], []]}",
     ] {
-        write(&folder.join("knowledge/app.graph.json"), broken);
+        write(&folder.join(".argus/knowledge/app.graph.json"), broken);
         assert_eq!(files.stats("app"), Stats::default(), "{broken}");
     }
     let lines = "{\"session_id\": \"s1\"}\n\nnot json\n[1]\n{\"session_id\": \"s1\"}\n{}";
-    write(&folder.join("knowledge/app.states.ndjson"), lines);
+    write(&folder.join(".argus/knowledge/app.states.ndjson"), lines);
     assert_eq!(files.observations("app").len(), 3);
     assert_eq!(files.stats("app").sessions, 2);
 }
@@ -265,20 +268,58 @@ fn a_link_in_place_of_a_file_is_not_followed() {
         symlink(target, link).unwrap();
         assert!(chats::load(&project, &env).is_empty(), "{case}");
     }
+}
 
-    write(
-        &folder.join("real/app.graph.json"),
-        "{\"nodes\": {\"a\": {}}, \"edges\": []}",
-    );
-    fs::create_dir(folder.join("knowledge")).unwrap();
-    symlink(
-        folder.join("real/app.graph.json"),
-        folder.join("knowledge/app.graph.json"),
-    )
-    .unwrap();
-    symlink(folder.join("real"), folder.join("linked")).unwrap();
-    for (name, states) in [("real", 1), ("knowledge", 0), ("linked", 0)] {
-        let files = KnowledgeFiles::in_folder(folder.join(name));
-        assert_eq!(files.graph("app").states.len(), states, "{name}");
+#[test]
+#[cfg(unix)]
+fn knowledge_from_somewhere_else_is_not_read() {
+    use std::os::unix::fs::symlink;
+
+    let (_keep, folder) = folder();
+    let graph = "{\"nodes\": {\"a\": {}}, \"edges\": []}";
+    write(&folder.join("real/.argus/knowledge/app.graph.json"), graph);
+    let real = |path: &str| folder.join("real").join(path);
+    for (case, link) in [
+        ("graph", ".argus/knowledge/app.graph.json"),
+        ("folder", ".argus/knowledge"),
+        ("argus", ".argus"),
+    ] {
+        let link_path = folder.join(case).join(link);
+        fs::create_dir_all(link_path.parent().unwrap()).unwrap();
+        symlink(real(link), link_path).unwrap();
     }
+    let second_name = folder.join("second name/.argus/knowledge/app.graph.json");
+    for (case, states) in [("graph", 0), ("folder", 0), ("argus", 0), ("real", 1)] {
+        let files = KnowledgeFiles::of_project(&folder.join(case));
+        assert_eq!(files.graph("app").states.len(), states, "{case}");
+        // Only the name of the file is seen when the file itself is a link.
+        let targets = usize::from(case == "graph" || case == "real");
+        assert_eq!(files.targets().len(), targets, "{case}");
+    }
+    fs::create_dir_all(second_name.parent().unwrap()).unwrap();
+    fs::hard_link(real(".argus/knowledge/app.graph.json"), second_name).unwrap();
+    let files = KnowledgeFiles::of_project(&folder.join("second name"));
+    assert_eq!(files.graph("app").states.len(), 0);
+}
+
+/// Nobody writes to the pipe, so reading it would never end.
+#[test]
+#[cfg(unix)]
+fn a_pipe_in_place_of_a_file_does_not_stop_argus() {
+    let (_keep, folder) = folder();
+    let pipe = |path: &str| {
+        let path = folder.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(path).status();
+        assert!(made.unwrap().success());
+    };
+    pipe(".argus/knowledge/app.graph.json");
+    pipe(".argus/knowledge/app.states.ndjson");
+    pipe(".argus/gui/conversations.json");
+    let files = KnowledgeFiles::of_project(&folder);
+    assert_eq!(files.stats("app"), Stats::default());
+    let env = |name: &str| {
+        (name == "ARGUS_GUI_STATE_DIR").then(|| folder.join("state").display().to_string())
+    };
+    assert!(chats::load(&folder, &env).is_empty());
 }

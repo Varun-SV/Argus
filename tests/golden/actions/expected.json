@@ -397,5 +397,7 @@
 {"action": {"action": "report_bug", "keys": null, "why": -1.9, "url": null}},
 {"invalid": "execute requires a non-empty command"},
 {"invalid": "right_click requires element_id or x/y coordinates"},
-{"action": {"action": "type", "path": 0, "text": "7", "command": 1, "x": 1000.0, "seconds": ""}}
+{"action": {"action": "type", "path": 0, "text": "7", "command": 1, "x": 1000.0, "seconds": ""}},
+{"action": {"action": "type", "text": "18446744073709551615"}},
+{"action": {"action": "type", "text": "[9223372036854775808, {'n': 18446744073709551615}]"}}
 ]
