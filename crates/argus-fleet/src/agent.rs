@@ -5,12 +5,13 @@
 //! the other one gets what is missing later.
 
 use std::path::PathBuf;
+use std::thread;
 use std::time::Duration;
 
 use argus_ates::RunId;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -102,13 +103,18 @@ struct Reporter {
     next_clock: Instant,
     profile: Option<Profile>,
     system: String,
-    capacity: (Capacity, Vec<String>),
+    capacity: Found,
+    /// The look at this PC that hasn't ended yet.
+    looking: Option<oneshot::Receiver<Found>>,
     /// Nobody sets this one.
     began: Instant,
     pause: Duration,
     /// What the status file says.
     told: Option<(String, String)>,
 }
+
+/// What a PC has left, and what doesn't work as it should.
+type Found = (Capacity, Vec<String>);
 
 #[derive(Deserialize)]
 struct Committed {
@@ -128,7 +134,8 @@ impl Reporter {
             next_clock: Instant::now(),
             profile: None,
             system: pc::system(),
-            capacity: (Capacity::default(), Vec::new()),
+            capacity: (pc::UNKNOWN, Vec::new()),
+            looking: None,
             began: Instant::now(),
             pause: LOOK,
             told: None,
@@ -244,10 +251,20 @@ impl Reporter {
     /// Find out what this PC has left. A drive in the network can make that wait for long, and
     /// then the last answer must do.
     async fn look_at_pc(&mut self) {
-        let folder = self.member.folder.clone();
-        let look = tokio::task::spawn_blocking(move || pc::capacity(&folder));
-        if let Ok(Ok(found)) = tokio::time::timeout(Duration::from_secs(3), look).await {
-            self.capacity = found;
+        let mut look = self.looking.take().unwrap_or_else(|| {
+            let folder = self.member.folder.clone();
+            let (tell, told) = oneshot::channel();
+            // Nobody waits for this thread when the program ends.
+            thread::spawn(move || tell.send(pc::capacity(&folder)));
+            told
+        });
+        match tokio::time::timeout(Duration::from_secs(3), &mut look).await {
+            Ok(Ok(found)) => self.capacity = found,
+            Ok(Err(_)) => {}
+            Err(_) => {
+                self.capacity.1 = vec!["a disk does not answer".to_owned()];
+                self.looking = Some(look);
+            }
         }
     }
 

@@ -608,9 +608,9 @@ pub(crate) mod tests {
     use super::{Credential, Enrollment, clock_of};
     use crate::identity::NodeKey;
     use crate::messages::{
-        Capacity, ClockAnswer, EnrollmentAcknowledgement, EnrollmentRequest, Heartbeat, SyncStatus,
-        new_id,
+        ClockAnswer, EnrollmentAcknowledgement, EnrollmentRequest, Heartbeat, SyncStatus, new_id,
     };
+    use crate::pc::UNKNOWN;
     use crate::refusal::{Refusal, RefusalKind};
     use crate::store::Store;
 
@@ -765,13 +765,8 @@ pub(crate) mod tests {
             agent_version: "1.0".to_owned(),
             host_os: "linux".to_owned(),
             provider: "local".to_owned(),
-            capacity: Capacity {
-                max_sessions: 1,
-                active_sessions: 0,
-                memory_mb: 8,
-                available_memory_mb: 4,
-                disk_free_mb: 2,
-            },
+            // As long as nothing is known about the PC, it can still report.
+            capacity: UNKNOWN,
             images: Vec::new(),
             active_session_ids: Vec::new(),
             degraded_conditions: Vec::new(),
