@@ -158,22 +158,31 @@ fn files(
     Ok(files)
 }
 
-/// How many plain-language steps of a run a check confirmed (`proven`), and how many ended in
-/// each other way.
+/// How the plain-language steps of a run ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepCounts {
+    /// How many a check confirmed (`proven`), and how many ended in each other way.
+    pub counts: Vec<(&'static str, usize)>,
+    /// The checks of the version that made the run said something about the application.
+    /// Those of Argus 0.1.8 and earlier could hold whatever it did.
+    pub is_reliable: bool,
+}
+
+/// Count the plain-language steps of a run by how they ended.
 #[must_use]
-pub fn step_counts(sealed: &Sealed) -> Vec<(&'static str, usize)> {
+pub fn step_counts(sealed: &Sealed) -> StepCounts {
     let start = sealed.events.iter();
     let start = start.filter(|event| event.kind == EventKind::RunStarted);
     let start = start.map(|event| &event.payload).next();
     let part = |name: &str| start.and_then(|payload| payload.get(name));
     let run = part("run").and_then(Value::as_object);
     let steps = part("steps").and_then(Value::as_array);
-    let verdicts = Verdicts::new(
-        &run.cloned().unwrap_or_default(),
-        steps.map_or(&[], Vec::as_slice),
-        &sealed.events,
-    );
-    verdicts.counts().collect()
+    let run = run.cloned().unwrap_or_default();
+    let verdicts = Verdicts::new(&run, steps.map_or(&[], Vec::as_slice), &sealed.events);
+    StepCounts {
+        counts: verdicts.counts().collect(),
+        is_reliable: verdicts::has_reliable_checks(run.get("argus_version")),
+    }
 }
 
 /// Write a file that nobody sees half written.

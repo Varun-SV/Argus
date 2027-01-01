@@ -339,6 +339,7 @@ fn statements(run_dir: &Path, sealed: &Sealed) -> Result<[Value; 2], EvidenceErr
     let run = start.and_then(|start| start.payload.get("run"));
     let run = run.cloned().unwrap_or_default();
     let counts: Map<String, Value> = step_counts(sealed)
+        .counts
         .into_iter()
         .map(|(name, count)| (in_camel_case(name), count.into()))
         .collect();

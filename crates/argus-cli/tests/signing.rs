@@ -200,6 +200,23 @@ fn somebody_else_can_check_a_result() {
     assert_eq!(code, 0, "{text}");
 }
 
+/// The checks of old versions could hold whatever happened.
+#[test]
+fn a_result_of_an_old_version_says_so() {
+    let stores = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/ates/stores");
+    let here = Computer::new();
+    for (name, is_old) in [("cli-verdicts-0.1.8", true), ("cli-verdicts", false)] {
+        let runs = format!("{name}/project/.argus/runs");
+        let entries = fs::read_dir(stores.join(runs)).unwrap();
+        let mut folders = entries.map(|entry| entry.unwrap().path());
+        let run = folders.find(|path| path.is_dir()).unwrap();
+        let (_, text) = here.verify(&run, &[]);
+        assert!(text.contains(" confirmed by a check"), "{text}");
+        let warning = "An old version of Argus made this run, or an unknown one.";
+        assert_eq!(text.contains(warning), is_old, "{text}");
+    }
+}
+
 #[test]
 fn what_is_no_run_or_no_key_is_refused() {
     let here = Computer::new();

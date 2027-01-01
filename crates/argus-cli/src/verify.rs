@@ -234,7 +234,8 @@ fn verdict(sealed: &Sealed) {
     };
     let all: usize = ["passed", "failed", "error"].map(checks).iter().sum();
     anstream::println!("{} of {all} checks held.", checks("passed"));
-    let steps = step_counts(sealed).into_iter();
+    let found = step_counts(sealed);
+    let steps = found.counts.into_iter();
     let steps = steps
         .filter(|(_, count)| *count > 0)
         .filter_map(|(name, count)| {
@@ -251,5 +252,15 @@ fn verdict(sealed: &Sealed) {
     let steps: Vec<String> = steps.collect();
     if !steps.is_empty() {
         anstream::println!("Steps in plain language: {}.", steps.join(", "));
+    }
+    if all > 0 && !found.is_reliable {
+        anstream::println!(
+            "{}",
+            styled(
+                WARNING,
+                "An old version of Argus made this run, or an unknown one. Its checks could hold \
+                 whatever the application did, so they confirm little."
+            )
+        );
     }
 }
