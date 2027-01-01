@@ -6,9 +6,10 @@ This reads the page in the order of its layout instead, and sets text apart the 
 stands on the page: side by side with a space, above each other with a new line.
 
 What a person can scroll to counts as shown. So does text that another element covers,
-or that has the color of its background. Not read, on purpose: text inside frames, text
-that only the stylesheet adds (the page does not tell where it stands, so it could be
-out of sight), text in pictures, and what is typed into a field.
+that a ``clip-path`` or a mask takes away, or that has the color of its background.
+Not read, on purpose: text inside frames, text that only the stylesheet adds (the page
+does not tell where it stands, so it could be out of sight), text in pictures, and what
+is typed into a field.
 """
 
 MAX_PAGE_TEXT = 1_000_000
@@ -32,7 +33,8 @@ PAGE_TEXT_JS = r"""limit => {
     // its box, and as far beyond it as its content can be scrolled.
     const inside = (node, style, area) => {
         if (/^(inline|contents)$/.test(style.display)) return area;
-        const [cutsX, cutsY] = [style.overflowX, style.overflowY].map(way => way !== 'visible');
+        const contained = /paint|strict|content/.test(style.contain) || style.contentVisibility === 'auto';
+        const [cutsX, cutsY] = [style.overflowX, style.overflowY].map(way => contained || way !== 'visible');
         if (!cutsX && !cutsY) return area;
         const box = cut(node.getBoundingClientRect(), area);
         const scrolls = way => hasSize(box) && /^(auto|scroll)$/.test(way);

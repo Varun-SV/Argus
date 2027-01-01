@@ -792,6 +792,7 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
         "<div style='transform:translateZ(0); height:0; overflow:hidden'>"
         "<p style='position:fixed; top:0'>Held back</p></div>"
         "<div style='height:0; overflow:hidden'><p style='position:fixed; top:300px'>Floating note</p></div>"
+        "<div style='contain:paint; height:0'><p>Contained</p></div>"
         "<p style='white-space:break-spaces'>Upper\nlower</p>"
         "<p style='position:fixed; left:-900px; width:300px'>Off screen</p>"
         "<p style='position:absolute; left:-900px; width:300px'>Left of the page</p>"
@@ -813,7 +814,7 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
     ]
     hidden = [
         "you very", "Not displayed", "See-through", "Invisible", "Tucked away", "Folded paragraph",
-        "Cut row", "too long", "Collapsed panel", "Under the edge", "Held back", "Upper lower",
+        "Cut row", "too long", "Collapsed panel", "Under the edge", "Held back", "Contained", "Upper lower",
         "Off screen", "Left of the page", "For readers", "Typed in",
         "In a script", "color: red", "Nowhere", "Unused", "margin",
     ]
