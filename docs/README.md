@@ -83,7 +83,7 @@ Argus Fleet extends the existing Capsule boundary across physical machines. Modu
 
 Up to 0.1.8 a plain-language step passed when the model said so. Since PR #44 such a step is reported as unproven. Trusted verdicts requires an independent check, lets Argus show that a test can fail, treats application content as untrusted, and adds signed result packages. Recorded steps replays a proven step without the model.
 
-**Status: draft specifications for review. The first part fixes a critical defect (ARG-14) and is on `main` (PR #44). How verdicts enter the evidence is proposed in the [ATES additive-fields amendment](rearchitecture/ates-additive-fields.md).**
+**Status: draft specifications for review. The first part fixes a critical defect (ARG-14) and is on `main` (PR #44). The evidence reports show unproven steps too, by Part 1 of the [ATES additive-fields amendment](rearchitecture/ates-additive-fields.md); its Part 2, new fields in the evidence, is proposed.**
 
 ### [Environment Matrix and adaptive VM test lab](environment-matrix.md)
 

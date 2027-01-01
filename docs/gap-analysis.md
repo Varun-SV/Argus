@@ -76,7 +76,7 @@ Size: **S** is one pull request; **M** is a few; **L** is many, or needs work on
 
 | Rank | ID | Missing | Why it matters | Who has it | Size | Depends on |
 |---:|---|---|---|---|---|---|
-| 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus 0.1.8 can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. PR #44 fixes the outcome; the evidence reports and proposed checks are still missing. | Research only (WebTestPilot, VeriCUA) | M for the rest | – |
+| 1 | GAP-01 | **A pass that something other than the model confirms** ([VER](trusted-verdicts.md#3-verdicts)) | Argus 0.1.8 can report a verified pass for something that did not happen. By rule R-7 this is a critical defect. Every other feature multiplies it. PR #44 fixes the outcome, and since January 1 the evidence reports on `main` say which steps no check confirmed. Proposed checks are still missing. | Research only (WebTestPilot, VeriCUA) | M for the rest | – |
 | 2 | GAP-02 | **Capsules that start reliably**: one setup path, help with making a guest, all blockers shown at once, commands to list and clean up | Up to 0.1.12 no Capsule can start on either system; the repairs are on `main` ([PR #57](https://github.com/Varun-SV/Argus/pull/57)), not published. Since January 1 the app has a readiness page and prepares a Windows guest. Open: one setup path, and commands to list and clean up. The isolation claim rests on it, and so do GAP-07, 09 and 10. | openQA, sandbox-mcp, App Sandbox | L | ADR-002 decision; a Windows PC for the Windows guest. The rest runs on GitHub's hosted runners |
 | 3 | GAP-03 | **One live view of runs on several PCs** ([Fleet](fleet.md#observed-runs)) | Asked for by the operator. The modules exist and nothing uses them. | AskUI, openQA, UFO³ | L | Rust core and evidence reading |
 | 4 | GAP-04 | **Checks that wait, and more kinds of checks** ([CHK](trusted-verdicts.md#4-checks)) | Waiting is on `main` since PR #44. Checks for absence, values, counts, files and pictures are missing. | Momentic, Playwright, Midscene | S | – |
@@ -126,7 +126,7 @@ PR #43 is an interactive design for the desktop app with sample data, and contai
 
 | Step | Gaps | Where |
 |---|---|---|
-| 1. Correct the verdicts | Done: GAP-01 for the outcome and the waiting part of GAP-04 (PR #44), and the Capsule security fix (PR #46). Next, once the operator accepts each: the step counts in the evidence reports ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)) and the limit on actions from GAP-08 ([R-10](rearchitecture/specification.md#193-rules-proposed)). The rest of GAP-18 is merged since. What is left there is publishing the desktop app of December 25 | Python line |
+| 1. Correct the verdicts | Done: GAP-01 for the outcome and the waiting part of GAP-04 (PR #44), and the Capsule security fix (PR #46). The operator accepted the step counts in the evidence reports on 2027-01-01 ([amendment, Part 1](rearchitecture/ates-additive-fields.md#3-part-1-verdict-counts-in-reports-with-no-new-evidence)), and they are built. Next, once the operator accepts it: the limit on actions from GAP-08 ([R-10](rearchitecture/specification.md#193-rules-proposed)). The rest of GAP-18 is merged since. What is left there is publishing the desktop app of December 25 | Python line |
 | 2. Rust core and the reading half of the evidence | Ground for everything below | P1, start of P2 |
 | 3. One live view of several PCs | GAP-03. It only reads runs, so it can come [before the other Fleet work](rearchitecture/specification.md#195-p7a-the-view-of-several-pcs-earlier-than-the-rest-of-fleet) and can watch PCs that still run the Python version | P7a |
 | 4. Signed results | GAP-05 | P2 |
@@ -134,7 +134,7 @@ PR #43 is an interactive design for the desktop app with sample data, and contai
 | 6. Desktop app, Capsules | GAP-15, 12 and the rest of 16; GAP-02, the rest of GAP-07, and keeping the Capsule of a finding (GAP-14) | P5, P6 |
 | 7. Switch and after | GAP-09, 17, 19; then GAP-20, 10, 11 (macOS) and 13 | P7b, P8, after the switch |
 
-The cost of this order: Capsules (rank 2) come late, so the operator decided on 2027-01-01 to ship the written repairs (ARG-19 to ARG-28) in the Python version as an exception ([PR #57](https://github.com/Varun-SV/Argus/pull/57)).
+The cost of this order would have been that Capsules (rank 2) come late, and no Capsule works until then (ARG-19, ARG-24). The operator decided on 2027-01-01 to ship the finished repairs in the Python version first (PR #57), so this part of GAP-02 does not wait for P6.
 
 ## 7. Sources and limits
 

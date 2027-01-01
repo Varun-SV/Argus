@@ -11,6 +11,10 @@ CI is in place. The Windows baselines (desktop app and guest runtime) need the o
 host and are **blocked here**. P1 should not start until they are recorded, or until the
 operator explicitly accepts starting with them open.
 
+**Accepted on 2027-01-01:** the operator lets P1 start with the Windows baselines open. They stay
+due, and have to be recorded before the switch to the Rust version
+([§19.6](specification.md#196-what-has-to-happen-first)).
+
 ## Deliverables
 
 | P0 item | State | Evidence |
@@ -36,7 +40,7 @@ deterministic clocks, identifiers and keys, and checked byte for byte. Generated
 |---|---|---|---|
 | C-01 config and specs | `tests/golden/config/` | `scripts/golden/export_config.py` | 142 cases: configuration, test specs and programmatic loading |
 | C-02 state, C-06 secrets | `tests/golden/state/` | `scripts/golden/export_state.py` | run history, token usage, saved conversations, knowledge files, the secret store (dummy values) |
-| C-03 ATES | `tests/golden/ates/` | `scripts/golden/export_ates.py` | three real `argus run` stores (pass, fail, launch error) with the verifiers' decisions, plus 13 tampered copies that must be rejected |
+| C-03 ATES | `tests/golden/ates/` | `scripts/golden/export_ates.py` | three real `argus run` stores (pass, fail, launch error) with the verifiers' decisions, plus 13 tampered copies that must be rejected. Since 2027-01-01 also two with plain-language steps and report version 2 |
 | C-04 Fleet | `tests/golden/fleet/` | `scripts/golden/export_fleet.py` | every signed message kind (canonical bytes, Ed25519 signatures, verification and tampering), one enrollment-to-ATES-transport flow, the Node key file format, all `argus-fleet-*-v1` identifiers |
 | C-05 Capsule | `tests/golden/capsule/` | `scripts/golden/export_capsule.py` | a guest runtime bundle and its manifest (including the `runtime_kind` rejection C-05 expects of the Python line), a bootstrap attempt, the host and guest control records |
 

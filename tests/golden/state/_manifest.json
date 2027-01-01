@@ -253,7 +253,7 @@
     "name": "argus (Python)",
     "sources": {
       "argus/cli.py": "dced5f71981275ed7d4d06ee6888ed8240618d9d3c278d9bc166a88508337913",
-      "argus/config.py": "4730d426dfbb62ac30f98d4def1e1c8c04b4b557e4ef8abac3415b6e4e5762bb",
+      "argus/config.py": "d002e870d7130e6bfc6d164a9be378b7fbf087278bfa9aa29a89853ee6ffbb57",
       "argus/engine/results.py": "2e5163ec1fa8bd188374708844e270f451121ca68b18653005eec72f38202d60",
       "argus/gui/app.py": "7bf438c66715401ac9050e345e37a50d74424dca4aa2c3d9e49ef5b0cbdf4da5",
       "argus/gui/state.py": "3018609b673112baee6030ee7e0e86be6032059f20d48d8902e4a4c7aae48538",
@@ -264,7 +264,7 @@
       "argus/secrets.py": "d6cc3c023c49ed819ff541377e546391d73cd087e1d11447c2fd214a5370cba3",
       "argus/tokens.py": "06d66cc08e4aee94ca7e2b524ebc370fbdd81caf2be1466dfba3534942de96c6"
     },
-    "sources_sha256": "8b63d9042888da70ba14ccdd4f3cd5a16c92dae5c281c99689607f9381fb815f"
+    "sources_sha256": "7945f16d00ef4336566690b3892a58a5d81a26edea8b064e7bf1e22ab325d208"
   },
   "schema": "argus-golden-state-v1",
   "sections": [
