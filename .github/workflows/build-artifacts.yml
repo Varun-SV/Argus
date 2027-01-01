@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   python-dist:
+    if: false
     name: Python sdist + wheel
     runs-on: ubuntu-24.04
     steps:
@@ -68,11 +69,6 @@ jobs:
             python_arch: x64
             wix_arch: x64
             inno_arch: x64
-          - label: arm64
-            runner: windows-11-arm
-            python_arch: arm64
-            wix_arch: arm64
-            inno_arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -183,6 +179,7 @@ jobs:
           retention-days: 14
 
   macos:
+    if: false
     name: macOS universal2
     runs-on: macos-15
     steps:
@@ -281,6 +278,7 @@ jobs:
           retention-days: 14
 
   linux:
+    if: false
     name: Linux ${{ matrix.label }}
     strategy:
       fail-fast: false
