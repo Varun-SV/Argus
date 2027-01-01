@@ -32,14 +32,25 @@ jobs:
       - run: python -m pip install playwright pillow
       - shell: pwsh
         run: |
-          Get-ChildItem got | Format-Table Name, Length
-          Expand-Archive (Get-ChildItem got -Filter *portable.zip).FullName app
-          Get-ChildItem app | Format-Table Name, Length
-          # Explorer marks every file it unpacks from a downloaded zip this way.
-          Get-ChildItem app -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
-          Get-Content app/Argus/Argus.exe -Stream Zone.Identifier
-          Write-Host "Packaged desktop app, files marked as downloaded"
-          python packaging/try_marked.py app/Argus/Argus.exe
-          Write-Host "WITH A SETTINGS FILE BESIDE Argus.exe"
-          Set-Content app/Argus/Argus.exe.config '<?xml version="1.0" encoding="utf-8"?><configuration><runtime><loadFromRemoteSources enabled="true"/></runtime></configuration>'
-          python packaging/check_desktop_app.py app/Argus/Argus.exe
+          $setup = (Get-ChildItem got -Filter *setup.exe).FullName; $msi = (Get-ChildItem got -Filter *.msi).FullName
+          Set-Content -LiteralPath $setup -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          Set-Content -LiteralPath $msi -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          $app = "C:\Program Files\Argus\Argus\Argus.exe"
+          Write-Host "Packaged desktop app, SETUP"
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru; "setup ended with $($p.ExitCode)"
+          python packaging/check_desktop_app.py $app
+          $p = Start-Process "C:\Program Files\Argus\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru; "uninstall ended with $($p.ExitCode)"; Start-Sleep 15
+          "left behind: $(Test-Path $app)"
+          Write-Host "MSI"
+          $p = Start-Process msiexec -ArgumentList "/i","`"$msi`"","/qn","/norestart" -Wait -PassThru; "msi ended with $($p.ExitCode)"
+          python packaging/check_desktop_app.py $app
+          $p = Start-Process msiexec -ArgumentList "/x","`"$msi`"","/qn","/norestart" -Wait -PassThru; "msi uninstall ended with $($p.ExitCode)"
+          "left behind: $(Test-Path $app)"
+          Write-Host "PUBLISHED 0.1.12 PORTABLE ZIP"
+          gh release download v0.1.12 -R Varun-SV/Argus -p "*windows-x64-portable.zip" -D old
+          Expand-Archive (Get-ChildItem old -Filter *.zip).FullName oldapp
+          Write-Host "not marked"; python packaging/try_marked.py oldapp/Argus/Argus.exe
+          Get-ChildItem oldapp -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          Write-Host "marked as downloaded"; python packaging/try_marked.py oldapp/Argus/Argus.exe
+        env:
+          GH_TOKEN: ${{ github.token }}
