@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use crate::clock::Clock;
 use crate::follow::{Begun, Ended, Follower};
 use crate::model::{Model, STOPPED};
+use crate::recording::Taken;
 use crate::run::{REFUSED, folder_of, reports_of};
 use crate::step::{Actor, Done, Limit, REACTS, Trouble, Watch, why};
 use crate::{Environment, prompt, reply};
@@ -268,6 +269,8 @@ impl Roam<'_> {
             has_refused: false,
             follower,
             newer: None,
+            taken: Taken::default(),
+            warnings: Vec::new(),
         };
         let (began, used) = (self.clock.now(), self.model.usage());
         found.ending = self.go(&mut found, &mut watch, began);
@@ -400,7 +403,7 @@ impl Roam<'_> {
         let actor = Actor {
             model: self.model,
             scope: self.scope,
-            sees,
+            sees: Some(sees),
         };
         let goal = self.goal();
         let mut history: Vec<String> = Vec::new();

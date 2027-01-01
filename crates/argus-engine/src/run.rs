@@ -10,12 +10,13 @@ use argus_core::history;
 use argus_core::spec::{Step, TestSpec, unusable_checks};
 use argus_core::stop::Stop;
 use argus_core::tokens::Usage;
-use argus_core::verdicts::{self, Counts, Policy};
+use argus_core::verdicts::{self, Counts, Policy, Verdict};
 
 use crate::clock::Clock;
 use crate::follow::{Begun, Ended, Follower};
 use crate::model::Model;
-use crate::result::{RunResult, Status, StepResult};
+use crate::recording::{Replay, Taken, Tape};
+use crate::result::{HEALED, RunResult, Status, StepResult};
 use crate::step::{self, Actor, Limit, Trouble, Watch};
 
 /// Where the application of a run lives.
@@ -45,6 +46,8 @@ pub struct Run<'a> {
     pub scope: &'a Scope,
     /// What unproven steps mean, if the project chose that.
     pub policy: Option<Policy>,
+    /// What is done with the recordings of earlier runs.
+    pub replay: Replay,
     /// Ends the run.
     pub stop: &'a Stop,
     /// Ends it too, when it has cost enough.
@@ -129,6 +132,7 @@ impl Run<'_> {
             run: None,
             finalization: None,
             reports: None,
+            recordings: None,
             number: None,
         };
         // Without a place in the history, nobody would find the result later.
@@ -200,8 +204,21 @@ impl Run<'_> {
             has_refused: false,
             follower,
             newer: None,
+            taken: Taken::default(),
+            warnings: Vec::new(),
         };
-        let reason = self.go(result, &mut watch);
+        let adapter = self.adapter.name();
+        let (mut tape, warning) = Tape::open(self.project_dir, self.test, adapter, self.replay);
+        watch.warnings.extend(warning);
+        let reason = self.go(result, &mut watch, &mut tape);
+        match tape.save(self.project_dir, self.test, &result.steps) {
+            Ok(recordings) => result.recordings = recordings,
+            Err(error) => {
+                let warning = format!("the steps of this run can't be recorded: {error}");
+                watch.warnings.push(warning);
+            }
+        }
+        self.tell(&mut watch);
         result.out_of_scope = watch.is_out_of_scope;
         let follower = watch.follower.take();
         match watch.recorder.finish(reason, result.status.name()) {
@@ -246,7 +263,12 @@ impl Run<'_> {
 
     /// Everything from the first question to the end of the application. The answer is a
     /// word for the evidence.
-    fn go(&mut self, result: &mut RunResult, watch: &mut Watch<'_>) -> &'static str {
+    fn go(
+        &mut self,
+        result: &mut RunResult,
+        watch: &mut Watch<'_>,
+        tape: &mut Tape,
+    ) -> &'static str {
         if !self.test.staging.is_empty() || !self.test.collect.is_empty() {
             result.add_error("This test copies files into or out of a Capsule, and it has none.");
             return "runtime.transfer_prepare_failed";
@@ -254,24 +276,16 @@ impl Run<'_> {
         let mut actor = Actor {
             model: self.model,
             scope: self.scope,
-            sees: false,
+            sees: None,
         };
-        if self.test.requires_model() {
-            match self.model.sees(self.stop) {
-                Ok(sees) => actor.sees = sees,
-                Err(problem) => {
-                    result.add_error(&format!("provider check failed: {problem}"));
-                    return "runtime.provider_check_failed";
-                }
-            }
-            if !actor.sees {
-                (self.on_warning)(&format!(
-                    "model '{}' is not multimodal \u{2014} vision-related testing is disabled; \
-                     Argus will rely on the accessibility tree only.",
-                    self.model.name()
-                ));
-            }
+        // A model that can't be asked should stop a run before it changes anything.
+        if tape.needs_model(self.test)
+            && let Err(problem) = actor.meet_model(watch)
+        {
+            result.add_error(&problem);
+            return "runtime.provider_check_failed";
         }
+        self.tell(watch);
         if let Err(error) = self.adapter.launch(&self.test.launch, self.stop) {
             result.add_error(&format!("launch failed: {error}"));
             // Some of it may run.
@@ -280,7 +294,7 @@ impl Run<'_> {
         }
         let mut course = Course::default();
         let went = watch.recorder.launched().map_err(Trouble::from);
-        let went = went.and_then(|()| self.steps(&actor, result, watch, &mut course));
+        let went = went.and_then(|()| self.steps(&mut actor, result, watch, tape, &mut course));
         if let Err(trouble) = went {
             course.failed = true;
             course.error = true;
@@ -320,9 +334,10 @@ impl Run<'_> {
 
     fn steps(
         &mut self,
-        actor: &Actor<'_>,
+        actor: &mut Actor<'_>,
         result: &mut RunResult,
         watch: &mut Watch<'_>,
+        tape: &mut Tape,
         course: &mut Course,
     ) -> Result<(), Trouble> {
         let mut is_told = false;
@@ -344,14 +359,29 @@ impl Run<'_> {
             }
             let mut ended = match step {
                 Step::Check(check) => step::check(check, index, self.adapter, watch)?,
-                Step::Sentence { text, .. } if step.needs_model() => step::sentence(
-                    (text, step.kind()),
-                    index,
-                    self.test.retries,
-                    actor,
-                    self.adapter,
-                    watch,
-                )?,
+                Step::Sentence { text, .. } if step.needs_model() => {
+                    let steps = &self.test.steps;
+                    let checks = verdicts::checks_after(steps, index);
+                    let checks = steps[checks].iter().filter_map(|step| match step {
+                        Step::Check(check) => Some(check),
+                        Step::Sentence { .. } => None,
+                    });
+                    let sentence = step::Sentence {
+                        text,
+                        kind: step.kind(),
+                        index,
+                        retries: self.test.retries,
+                        recorded: tape.actions(index, step),
+                        replay: self.replay,
+                        checks: checks.collect(),
+                    };
+                    let ended = step::sentence(&sentence, actor, self.adapter, watch)?;
+                    if ended.status == Status::Pass && !ended.is_replayed() {
+                        tape.learns(index, std::mem::take(&mut watch.taken));
+                    }
+                    self.tell(watch);
+                    ended
+                }
                 Step::Sentence { .. } => {
                     watch.recorder.begin(index)?;
                     self.judge(result, course);
@@ -379,6 +409,12 @@ impl Run<'_> {
         Ok(())
     }
 
+    fn tell(&mut self, watch: &mut Watch<'_>) {
+        for warning in watch.warnings.drain(..) {
+            (self.on_warning)(&warning);
+        }
+    }
+
     fn add(&mut self, result: &mut RunResult, step: StepResult) {
         (self.on_step)(&step);
         result.steps.push(step);
@@ -390,6 +426,9 @@ impl Run<'_> {
         let verdicts = verdicts::classify(&self.test.steps, &outcomes, self.adapter.name());
         for (step, verdict) in result.steps.iter_mut().zip(verdicts) {
             step.verdict = verdict;
+            if verdict == Some(Verdict::Proven) && step.unfit.is_some() {
+                step.replay = Some(HEALED);
+            }
         }
         course.unproven = None;
         if !course.failed && result.policy == Policy::Strict {

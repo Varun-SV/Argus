@@ -45,6 +45,9 @@ pub struct Element {
     /// What a field holds. It is for checks, and no model sees it. `None` if it is no field,
     /// or if it is for a password.
     pub value: Option<String>,
+    /// What is written around it, if others say the same as it does, such as the rest of its
+    /// line in a list. It is for recordings. `None` if nobody knows.
+    pub near: Option<String>,
     /// How deep it lies in others.
     pub depth: usize,
     /// What can be done with it, if the adapter knows.
@@ -181,6 +184,7 @@ mod tests {
             enabled: true,
             checked: None,
             value: None,
+            near: None,
             depth: 1,
             actions: None,
         };

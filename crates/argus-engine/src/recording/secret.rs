@@ -1,0 +1,272 @@
+//! Secrets in recordings (REC-05). One that is typed is part of the sentence, and the recording
+//! says which part. It never says what it is.
+
+use std::sync::LazyLock;
+
+use argus_core::spec::Step;
+use regex::Regex;
+use serde_json::Value;
+
+use super::{Recorded, RecordedStep, Target};
+
+/// What stands for the first secret of a sentence is this and a 1.
+const PLACE: &str = "secret://step/";
+
+#[allow(clippy::unwrap_used)] // The patterns are fixed, and the tests use them.
+static PLACES: LazyLock<Regex> = LazyLock::new(|| Regex::new("secret://step/([0-9]+)").unwrap());
+
+/// How something is called that holds a secret, in some languages.
+#[allow(clippy::unwrap_used)]
+static NAMES: LazyLock<Regex> = LazyLock::new(|| {
+    let names = "password|passwd|passphrase|passcode|passwort|kennwort|mot de passe|contraseña|\
+                 senha|пароль|密码|密碼|パスワード|비밀번호|secret|token|api[-_ ]?key|\
+                 one[-_ ]time|verification code|security code|\\b(pin|pwd|otp|cvc|cvv)\\b";
+    Regex::new(&format!("(?i){names}")).unwrap()
+});
+
+/// A secret in a command or in an address, such as `--token=abc`.
+#[allow(clippy::unwrap_used)]
+static GIVEN: LazyLock<Regex> = LazyLock::new(|| {
+    let names = "password|passwd|passphrase|pwd|secret|token|api[-_]?key|bearer";
+    Regex::new(&format!(r#"(?i)(?:{names})["']?[=:\s]+["']?([^\s"'&]+)"#)).unwrap()
+});
+
+/// Whether what goes in here is a secret, as far as its name tells.
+pub(super) fn is_asked_for(name: &str) -> bool {
+    NAMES.is_match(name)
+}
+
+/// The secret that a command or an address holds.
+pub(super) fn given_in(text: &str) -> Option<String> {
+    let found = GIVEN.captures(text)?;
+    Some(found.get(1)?.as_str().to_owned())
+}
+
+/// The recording of a step, with a name in place of each secret.
+pub(super) fn hide(step: &Step, mut actions: Vec<Recorded>) -> Result<RecordedStep, String> {
+    let Step::Sentence { text, .. } = step else {
+        return Err("it is a check".to_owned());
+    };
+    let mut secrets: Vec<String> = Vec::new();
+    for secret in actions.iter_mut().filter_map(|action| action.secret.take()) {
+        if !secrets.contains(&secret) {
+            secrets.push(secret);
+        }
+    }
+    // One can be a part of another.
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    let mut hidden = text.clone();
+    let mut is_named = true;
+    let mut is_clean = true;
+    let mut hide_in = |text: &mut String| {
+        for (secret, number) in secrets.iter().zip(1..) {
+            *text = without(text, secret, &format!("{PLACE}{number}"));
+        }
+        // What is left of it is a part of a longer word. Nobody could tell it from a secret.
+        let rest = PLACES.replace_all(text, " ");
+        is_clean &= !secrets.iter().any(|secret| rest.contains(secret));
+    };
+    let has_places = text.contains(PLACE);
+    hide_in(&mut hidden);
+    for number in 1..=secrets.len() {
+        let place = format!("{PLACE}{number}");
+        let mut places = PLACES.find_iter(&hidden);
+        is_named &= places.any(|found| found.as_str() == place);
+    }
+    for action in &mut actions {
+        action.texts().for_each(&mut hide_in);
+    }
+    if !is_named
+        || secrets
+            .iter()
+            .any(|secret| secret.contains(char::is_whitespace))
+    {
+        return Err("it types a secret that isn't a word of the step".to_owned());
+    }
+    if has_places || !is_clean {
+        return Err("the secret that it types can't be left out".to_owned());
+    }
+    Ok(RecordedStep {
+        kind: step.kind().to_owned(),
+        text: hidden,
+        actions,
+    })
+}
+
+/// Every occurrence that is a word of its own is replaced.
+fn without(text: &str, secret: &str, place: &str) -> String {
+    let mut new = String::with_capacity(text.len());
+    let mut rest = 0;
+    for (at, _) in text.match_indices(secret) {
+        let end = at + secret.len();
+        let before = text[..at].chars().next_back();
+        let after = text[end..].chars().next();
+        let is_word = |next: Option<char>| !next.is_some_and(char::is_alphanumeric);
+        if at >= rest && is_word(before) && is_word(after) {
+            new.push_str(&text[rest..at]);
+            new.push_str(place);
+            rest = end;
+        }
+    }
+    new.push_str(&text[rest..]);
+    new
+}
+
+/// The actions of a recording with its secrets, as the sentence has them now. `None` if it is a
+/// recording of another sentence.
+pub(super) fn fill(recorded: &str, now: &str, actions: &[Recorded]) -> Option<Vec<Recorded>> {
+    let mut actions = actions.to_vec();
+    if !recorded.contains(PLACE) {
+        return (recorded == now).then_some(actions);
+    }
+    let mut pattern = "(?s)^".to_owned();
+    let mut rest = 0;
+    let mut places = Vec::new();
+    for found in PLACES.find_iter(recorded) {
+        pattern += &regex::escape(&recorded[rest..found.start()]);
+        pattern += r"(\S+)";
+        places.push(found.as_str());
+        rest = found.end();
+    }
+    pattern += &regex::escape(&recorded[rest..]);
+    pattern.push('$');
+    let words = Regex::new(&pattern).ok()?.captures(now)?;
+    let words = words.iter().skip(1).flatten().map(|word| word.as_str());
+    let mut secrets: Vec<(&str, &str)> = Vec::new();
+    for (place, word) in places.into_iter().zip(words) {
+        match secrets.iter().find(|(known, _)| *known == place) {
+            Some((_, known)) if *known != word => return None,
+            Some(_) => {}
+            None => secrets.push((place, word)),
+        }
+    }
+    for action in &mut actions {
+        let typed = action.what.get("text").and_then(Value::as_str);
+        let typed = secrets.iter().find(|(place, _)| Some(*place) == typed);
+        action.secret = typed.map(|(_, word)| (*word).to_owned());
+        for text in action.texts() {
+            let filled = PLACES.replace_all(text, |found: &regex::Captures<'_>| {
+                let known = secrets.iter().find(|(place, _)| *place == &found[0]);
+                known.map_or_else(|| found[0].to_owned(), |(_, word)| (*word).to_owned())
+            });
+            *text = filled.into_owned();
+        }
+    }
+    Some(actions)
+}
+
+impl Recorded {
+    /// Every text in it that isn't from Argus.
+    fn texts(&mut self) -> impl Iterator<Item = &mut String> {
+        let given = self.what.iter_mut().filter(|(name, _)| *name != "action");
+        let given = given.filter_map(|(_, value)| match value {
+            Value::String(text) => Some(text),
+            _ => None,
+        });
+        let on = self.on.iter_mut().flat_map(Target::texts);
+        given.chain(on).chain(&mut self.from.page)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use argus_core::spec::Part;
+    use serde_json::json;
+
+    use super::*;
+    use crate::recording::State;
+
+    fn step(text: &str) -> Step {
+        Step::Sentence {
+            text: text.to_owned(),
+            part: Part::Step,
+        }
+    }
+
+    fn typed(text: &str, is_secret: bool) -> Recorded {
+        let what = json!({"action": "type", "text": text});
+        Recorded {
+            what: what.as_object().unwrap().clone(),
+            on: None,
+            from: State::default(),
+            secret: is_secret.then(|| text.to_owned()),
+        }
+    }
+
+    #[test]
+    fn a_secret_is_never_written_down() {
+        let sentence = "Log in as maria with hunter2, and again with \"hunter2\".";
+        let actions = vec![typed("maria", false), typed("hunter2", true)];
+        let recorded = hide(&step(sentence), actions.clone()).unwrap();
+        let text = serde_json::to_string(&recorded).unwrap();
+        assert!(!text.contains("hunter2"), "{text}");
+        assert!(text.contains("secret://step/1"), "{text}");
+
+        let filled = fill(&recorded.text, sentence, &recorded.actions);
+        assert_eq!(filled.unwrap(), actions);
+        // The password was changed.
+        let now = sentence.replace("hunter2", "Tr0ub4dor&3");
+        let filled = fill(&recorded.text, &now, &recorded.actions).unwrap();
+        assert_eq!(filled[1], typed("Tr0ub4dor&3", true));
+        for other in [
+            "Log in as maria with hunter2, and again with \"hunter3\".",
+            "Log in as maria with hunter2 or so, and again with \"hunter2\".",
+            "Log in as anna with hunter2, and again with \"hunter2\".",
+            "Log in",
+        ] {
+            assert_eq!(
+                fill(&recorded.text, other, &recorded.actions),
+                None,
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_secret_from_elsewhere_is_not_recorded() {
+        for (sentence, secret) in [
+            ("Log in as maria", "hunter2"),
+            ("Log in with hunter22", "hunter2"),
+            ("Log in with my dog", "my dog"),
+            ("Log in to testshop with test", "test"),
+            ("Log in with a and secret://step/1", "a"),
+        ] {
+            let recorded = hide(&step(sentence), vec![typed(secret, true)]);
+            assert!(recorded.is_err(), "{sentence}: {recorded:?}");
+        }
+    }
+
+    #[test]
+    fn two_secrets_stay_apart() {
+        let sentence = "Change the password from cat to cat-and-dog";
+        let actions = vec![typed("cat", true), typed("cat-and-dog", true)];
+        let recorded = hide(&step(sentence), actions.clone()).unwrap();
+        assert!(!serde_json::to_string(&recorded).unwrap().contains("cat"));
+        let filled = fill(&recorded.text, sentence, &recorded.actions);
+        assert_eq!(filled.unwrap(), actions);
+    }
+
+    #[test]
+    fn secrets_are_known_by_their_names() {
+        for name in [
+            "Your Password:",
+            "API key",
+            "PIN",
+            "Enter passphrase for key",
+        ] {
+            assert!(is_asked_for(name), "{name}");
+        }
+        for name in ["Passport", "Spinning", "Name", "Shipping"] {
+            assert!(!is_asked_for(name), "{name}");
+        }
+        for (text, secret) in [
+            ("tool login --token abc", Some("abc")),
+            ("tool --password='x y' -v", Some("x")),
+            ("https://a.test/?api_key=k1&b=2", Some("k1")),
+            ("curl -H 'Authorization: Bearer abc'", Some("abc")),
+            ("tool tokens", None),
+        ] {
+            assert_eq!(given_in(text).as_deref(), secret, "{text}");
+        }
+    }
+}

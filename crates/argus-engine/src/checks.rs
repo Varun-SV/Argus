@@ -124,12 +124,46 @@ pub(crate) fn wait_for(
             });
         }
         before = Some(seen);
-        let pause = PAUSES[looks.min(PAUSES.len() - 1)];
+        let pause = pause_after(looks, waited);
         looks += 1;
-        let pause = pause.max(waited.mul_f64(SHARE)).min(LONGEST_PAUSE);
         let until = holds_since.map_or(limit, |since| since + SETTLES);
         watch.pause(pause.min(until.saturating_sub(waited)));
     }
+}
+
+/// How long to wait for the next look.
+pub(crate) fn pause_after(looks: usize, waited: Duration) -> Duration {
+    let pause = PAUSES[looks.min(PAUSES.len() - 1)];
+    pause.max(waited.mul_f64(SHARE)).min(LONGEST_PAUSE)
+}
+
+/// Wait until each of these checks holds once. The text says which one doesn't.
+///
+/// This is no result of a check. It only tells whether what was done so far was enough.
+pub(crate) fn come_true(
+    checks: &[&Check],
+    adapter: &mut dyn Adapter,
+    watch: &mut Watch<'_>,
+) -> Result<Result<(), String>, Trouble> {
+    for check in checks {
+        let question = Question::new(check, adapter.name(), watch.project);
+        let limit = Duration::from_secs_f64(check.limit_s());
+        let began = watch.clock.now();
+        let mut looks = 0;
+        loop {
+            let (answer, actual) = question.answer(&watch.look(adapter, false)?);
+            let waited = watch.clock.now() - began;
+            if answer == Answer::Holds {
+                break;
+            }
+            if waited >= limit || watch.is_over().is_some() {
+                return Ok(Err(format!("{check}: {actual}")));
+            }
+            watch.pause(pause_after(looks, waited).min(limit - waited));
+            looks += 1;
+        }
+    }
+    Ok(Ok(()))
 }
 
 /// A command that has ended and printed nothing new stays as it is.

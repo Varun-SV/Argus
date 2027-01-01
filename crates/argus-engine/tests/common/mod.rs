@@ -170,6 +170,7 @@ impl Adapter for Application {
                 enabled: true,
                 checked: None,
                 value: None,
+                near: None,
                 depth: 0,
                 actions: None,
             })

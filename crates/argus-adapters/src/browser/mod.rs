@@ -568,6 +568,7 @@ fn elements(seen: &Value) -> Vec<Element> {
             value: element["value"]
                 .as_str()
                 .map(|value| value.replace("\r\n", "\n")),
+            near: element["near"].as_str().map(str::to_owned),
             depth: 0,
             actions: None,
         }

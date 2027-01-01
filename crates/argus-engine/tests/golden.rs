@@ -8,7 +8,7 @@ use std::fs;
 use argus_core::spec::TestSpec;
 use argus_core::stop::Stop;
 use argus_core::verdicts::Policy;
-use argus_engine::Run;
+use argus_engine::{Replay, Run};
 use serde_json::{Map, Value, json};
 
 use common::{Case, Heard, TimeLimit, WithoutChance, difference, evidence, here, scope, stage};
@@ -35,6 +35,7 @@ fn outcome(case: &Case) -> Value {
             "report" => Policy::Report,
             other => panic!("{other}"),
         }),
+        replay: Replay::Off,
         stop: &Stop::default(),
         limit: &TimeLimit(case.limit_s, clock.clone()),
         clock: &clock,

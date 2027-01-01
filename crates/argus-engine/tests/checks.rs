@@ -10,7 +10,7 @@ use argus_adapters::{Abilities, Adapter, AdapterError, Element, End, Observation
 use argus_core::actions::{Action, Scope};
 use argus_core::spec::TestSpec;
 use argus_core::stop::Stop;
-use argus_engine::{Clock as _, Run};
+use argus_engine::{Clock as _, Replay, Run};
 
 use common::{Case, Heard, Time, TimeLimit, here, stage};
 
@@ -84,6 +84,7 @@ fn run(
         model: &model,
         scope: &Scope::of_test(&test),
         policy: None,
+        replay: Replay::Off,
         stop: &Stop::default(),
         limit: &TimeLimit(None, clock.clone()),
         clock: &clock,
@@ -134,6 +135,7 @@ fn element(kind: &str, name: &str) -> Element {
         enabled: true,
         checked: None,
         value: None,
+        near: None,
         depth: 0,
         actions: None,
     }

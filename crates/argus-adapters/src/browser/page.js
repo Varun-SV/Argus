@@ -262,6 +262,27 @@
         }
         // A label is only needed where the field that it belongs to can't be seen itself.
         const needed = [...nodes.keys()].filter(i => nodes[i].localName !== 'label' || !nodes.includes(nodes[i].control));
+        // What the surroundings of an element say, if others are called the same: those as far as
+        // they hold no other of them, such as a line of a table.
+        const groups = Map.groupBy(needed, i => JSON.stringify([elements[i].kind, elements[i].name, elements[i].label]));
+        const parent = node => node.assignedSlot || node.parentNode || node.host;
+        // A component says what is behind its wall.
+        const said = node => {
+            const behind = [...(node.shadowRoot || node).children].filter(child => child.checkVisibility());
+            return node.shadowRoot || node.innerText === undefined ? behind.map(said).join(' ') : node.innerText;
+        };
+        for (const group of groups.values()) {
+            if (group.length < 2) continue;
+            const inside = new Map();
+            for (const i of group) {
+                for (let at = nodes[i]; at; at = parent(at)) inside.set(at, (inside.get(at) || 0) + 1);
+            }
+            for (const i of group) {
+                let around = nodes[i];
+                while (inside.get(parent(around)) === 1) around = parent(around);
+                elements[i].near = words(said(around)).slice(0, 2000);
+            }
+        }
         return {
             nodes: needed.map(i => nodes[i]),
             seen: {

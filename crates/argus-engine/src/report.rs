@@ -81,6 +81,9 @@ pub(crate) fn of(result: &RunResult) -> String {
         if let Some(verdict) = step.verdict {
             lines.push(format!("**Confirmed:** {}  ", verdict.name()));
         }
+        if let Some(replay) = step.replay {
+            lines.push(format!("**Recording:** {replay}  "));
+        }
         lines.push(format!("**Duration:** {:.1}s", step.duration_s));
         for (name, text) in [
             ("Expected", &step.expected),
