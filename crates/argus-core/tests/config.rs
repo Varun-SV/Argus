@@ -189,6 +189,9 @@ fn settings_mean_what_they_mean_in_python() {
                 let home = format!("{project}-home");
                 let text = interpretation(&config, &home).to_string();
                 let text = text.replace(&home, "<HOME>").replace(&project, "<PROJECT>");
+                // On Windows a path without a drive is on the drive of the project.
+                let drive = project.split('/').next().unwrap();
+                let text = text.replace(&format!("{drive}/srv/"), "/srv/");
                 serde_json::from_str(&text).unwrap()
             }
             Err(error) => json!({ "refused": error.to_string() }),
