@@ -7,6 +7,9 @@
 
 mod init;
 mod output;
+mod report;
+mod table;
+mod tokens;
 
 use std::process::ExitCode;
 
@@ -32,11 +35,21 @@ struct Cli {
 enum Command {
     /// Create .argus/ with a starter config and example test.
     Init,
+    /// Show cumulative token usage for this project.
+    Tokens,
+    /// Show recent run history.
+    Report {
+        /// How many recent runs to show.
+        #[arg(long, default_value_t = 10)]
+        limit: i64,
+    },
 }
 
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Init => init::run(),
+        Command::Tokens => tokens::run(),
+        Command::Report { limit } => report::run(limit),
     }
 }
 

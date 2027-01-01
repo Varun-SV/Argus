@@ -107,12 +107,10 @@ pub fn human(results: &[CaseResult], verbose: bool) -> String {
                 out.push('\n');
             }
         }
-        if verbose {
-            if let Some(n) = &r.note {
-                out.push_str("           note: ");
-                out.push_str(n);
-                out.push('\n');
-            }
+        if verbose && let Some(n) = &r.note {
+            out.push_str("           note: ");
+            out.push_str(n);
+            out.push('\n');
         }
     }
     out.push_str(&Summary::of(results).line());

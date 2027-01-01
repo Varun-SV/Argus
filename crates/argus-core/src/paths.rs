@@ -34,6 +34,20 @@ pub fn resolve(path: &Path) -> std::io::Result<PathBuf> {
     }
 }
 
+/// Whether the entry itself is a link, or on Windows a junction or another reparse point.
+#[must_use]
+pub fn is_link(entry: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if entry.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    entry.file_type().is_symlink()
+}
+
 /// Windows answers with `\\?\C:\...`, which other programs and Python do not use.
 fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     if !cfg!(windows) {

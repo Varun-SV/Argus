@@ -175,10 +175,11 @@ impl ProcessSource for SysinfoSource {
         );
         let mut signalled = 0;
         for id in ids {
-            if let Some(process) = self.system.process(Pid::from_u32(id.pid)) {
-                if process.start_time() == id.start_time && process.kill() {
-                    signalled += 1;
-                }
+            if let Some(process) = self.system.process(Pid::from_u32(id.pid))
+                && process.start_time() == id.start_time
+                && process.kill()
+            {
+                signalled += 1;
             }
         }
         signalled
