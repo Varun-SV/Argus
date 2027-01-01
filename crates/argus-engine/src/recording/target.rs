@@ -16,7 +16,7 @@ use super::{Recorded, State, secret};
 const LONGEST: usize = 2000;
 
 /// What a model may say about an action that the adapters know. The rest is talk.
-const KNOWN: [&str; 12] = [
+const KNOWN: [&str; 13] = [
     "action",
     "amount",
     "command",
@@ -26,6 +26,7 @@ const KNOWN: [&str; 12] = [
     "keys",
     "path",
     "seconds",
+    "terminal",
     "text",
     "until",
     "url",

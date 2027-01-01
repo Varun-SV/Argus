@@ -1,12 +1,15 @@
 //! The command line: commands that run to their end, and sessions that somebody types into
 //! (ARG-04, ARG-05).
 //!
-//! A session goes through pipes and not through a terminal, as in the Python version. Text
-//! for it is only ever its input. No shell reads it (CLI-02).
+//! A session goes through pipes, as in the Python version, or through a terminal of its own if
+//! somebody asks for one. A terminal also shows what is typed, so a check could find that
+//! instead of an answer. Text for a session is only ever its input. No shell reads it (CLI-02).
 
 mod find;
+mod keys;
 mod output;
 mod program;
+mod screen;
 pub mod split;
 
 use std::io::ErrorKind;
@@ -19,7 +22,7 @@ use argus_core::stop::Stop;
 use serde_json::Value;
 
 use crate::{Abilities, Ability, Adapter, AdapterError, Elements, End, Observation};
-use program::{Place, Program};
+use program::{Place, Program, SIZE};
 
 /// The keys that a session knows.
 const KEYS: [&str; 3] = ["enter", "ctrl+c", "ctrl+d"];
@@ -40,6 +43,15 @@ pub struct CommandLine {
     session: Option<Session>,
     /// What the last command did. `None` while the session counts.
     last: Option<Observation>,
+}
+
+/// Where a program gets its input from.
+#[derive(Debug, Clone, Copy)]
+enum Input {
+    /// There is none.
+    None,
+    Pipe,
+    Terminal,
 }
 
 /// A program that somebody can type into.
@@ -94,13 +106,19 @@ impl CommandLine {
         Ok(())
     }
 
-    fn start(&self, words: &[String], with_input: bool) -> Result<Option<Program>, AdapterError> {
+    fn start(&self, words: &[String], input: Input) -> Result<Option<Program>, AdapterError> {
         // A missing folder would otherwise look like a missing program.
         if let Some(directory) = self.directory.as_ref().filter(|folder| !folder.is_dir()) {
             let message = format!("there is no folder {}", directory.display());
             return Err(refused(message));
         }
-        match Program::start(words, self.directory.as_deref(), with_input) {
+        let directory = self.directory.as_deref();
+        let started = match input {
+            Input::None => Program::start(words, directory, false),
+            Input::Pipe => Program::start(&for_session(words), directory, true),
+            Input::Terminal => Program::start_in_terminal(words, directory),
+        };
+        match started {
             Ok(program) => Ok(Some(program)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(refused(format!("the command can't be started: {error}"))),
@@ -125,7 +143,7 @@ impl CommandLine {
         words: &[String],
         stop: &Stop,
     ) -> Result<String, AdapterError> {
-        let Some(mut program) = self.start(words, false)? else {
+        let Some(mut program) = self.start(words, Input::None)? else {
             let first = command.split_whitespace().next().unwrap_or("(empty)");
             return Ok(self.not_found(command, first));
         };
@@ -184,10 +202,16 @@ impl CommandLine {
         command: &str,
         words: &[String],
         may_end: bool,
+        in_terminal: bool,
         stop: &Stop,
     ) -> Result<String, AdapterError> {
         self.end_session();
-        let Some(mut program) = self.start(&for_session(words), true)? else {
+        let input = if in_terminal {
+            Input::Terminal
+        } else {
+            Input::Pipe
+        };
+        let Some(mut program) = self.start(words, input)? else {
             let name = words.first().map_or("(empty)", String::as_str);
             return Ok(self.not_found(command, name));
         };
@@ -252,6 +276,11 @@ impl CommandLine {
         })
     }
 
+    fn has_terminal(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(|session| session.program.has_terminal())
+    }
+
     fn is_open(&mut self) -> bool {
         let session = self.session.as_mut();
         session.is_some_and(|session| session.program.exit_code().is_none())
@@ -265,7 +294,7 @@ impl Adapter for CommandLine {
 
     fn launch(&mut self, target: &str, stop: &Stop) -> Result<(), AdapterError> {
         match split::session(target, cfg!(windows)) {
-            Ok(words) if words.len() == 1 => self.begin(target, &words, true, stop)?,
+            Ok(words) if words.len() == 1 => self.begin(target, &words, true, false, stop)?,
             _ => self.run(target, &words(target, false)?, stop)?,
         };
         Ok(())
@@ -285,6 +314,8 @@ impl Adapter for CommandLine {
         let session = "Use run/execute with an explicit command; there is no GUI input.";
         let start = "Add \"interactive\": true to run/execute to start a persistent session \
                      (a REPL or shell) that you can then type into.";
+        let terminal = "Add \"terminal\": true as well for a program that draws on the whole \
+                        screen or asks for a password.";
         if !self.is_open() {
             return Abilities {
                 actions: vec![
@@ -292,7 +323,33 @@ impl Adapter for CommandLine {
                     Ability::Wait { for_text: false },
                     Ability::Done,
                 ],
-                notes: vec![session.to_owned(), start.to_owned()],
+                notes: vec![session.to_owned(), format!("{start} {terminal}")],
+            };
+        }
+        if self.has_terminal() {
+            return Abilities {
+                actions: vec![
+                    Ability::Type(Elements::Never),
+                    Ability::Key(&["enter", "tab", "down", "ctrl+c"]),
+                    Ability::Wait { for_text: true },
+                    Ability::Run,
+                    Ability::Done,
+                ],
+                notes: vec![
+                    format!(
+                        "A program is running in a terminal with {} columns and {} lines. Its \
+                         output is what the screen shows, with what was typed. type sends a text \
+                         and Enter (set \"enter\": false to send text without it).",
+                        SIZE.columns, SIZE.rows
+                    ),
+                    "key presses any key, such as tab, esc, f10, pagedown or ctrl+x.".to_owned(),
+                    "wait accepts \"until\":\"text\" to wait for a prompt or expected output."
+                        .to_owned(),
+                    "Use type and key for the current program. Run and execute start other \
+                     commands."
+                        .to_owned(),
+                    format!("{start} {terminal}"),
+                ],
             };
         }
         let mut keys =
@@ -317,7 +374,7 @@ impl Adapter for CommandLine {
                     .to_owned(),
                 "Use type for input to the current program. Run and execute start other commands."
                     .to_owned(),
-                start.to_owned(),
+                format!("{start} {terminal}"),
             ],
         }
     }
@@ -327,7 +384,7 @@ impl Adapter for CommandLine {
         let options = Options::read(action)?;
         if let Kind::Key(key) = action.kind() {
             let key = key.to_string();
-            if !KEYS.contains(&key.as_str()) {
+            if !self.has_terminal() && !KEYS.contains(&key.as_str()) {
                 return Err(refused(format!(
                     "key '{key}' is not supported in a session (supported: {})",
                     KEYS.join(", ")
@@ -348,7 +405,8 @@ impl Adapter for CommandLine {
         let options = Options::read(action)?;
         match action.kind() {
             Kind::Run(command) if options.interactive => {
-                self.begin(command, &words(command, true)?, false, stop)
+                let words = words(command, true)?;
+                self.begin(command, &words, false, options.terminal, stop)
             }
             Kind::Run(command) => self.run(command, &words(command, false)?, stop),
             Kind::Type { text, .. } => {
@@ -358,6 +416,13 @@ impl Adapter for CommandLine {
                 }
                 let note = format!("typed {} chars", text.chars().count());
                 self.type_text(&text, &note, stop)
+            }
+            Kind::Key(key) if self.has_terminal() => {
+                self.enter(&format!("pressed {key}"), stop, |session| {
+                    session.program.press(key, stop)?;
+                    session.interrupted = key.to_string() == "ctrl+c";
+                    Ok(())
+                })
             }
             Kind::Key(key) => match key.to_string().as_str() {
                 "enter" => self.type_text("\n", "pressed enter", stop),
@@ -427,6 +492,14 @@ impl Session {
         let code = self.program.exit_code();
         let mut seen = Observation::new(title("cli session", &self.command));
         (seen.stdout, seen.stderr, seen.dropped) = some(self.program.output());
+        if self.program.has_terminal() {
+            // A screen shows both in one place.
+            seen.stderr = None;
+            let title = self.program.title();
+            if !title.trim().is_empty() {
+                seen.title += &format!(" · {}", title.trim());
+            }
+        }
         let Some(code) = code else {
             return seen;
         };
@@ -450,6 +523,7 @@ impl Session {
 struct Options {
     enter: bool,
     interactive: bool,
+    terminal: bool,
     until: Option<String>,
 }
 
@@ -466,11 +540,21 @@ impl Options {
         let mut options = Self {
             enter: true,
             interactive: false,
+            terminal: false,
             until: None,
         };
         match action.kind() {
             Kind::Type { .. } => options.enter = yes_or_no("enter", true)?,
-            Kind::Run(_) => options.interactive = yes_or_no("interactive", false)?,
+            Kind::Run(_) => {
+                options.terminal = yes_or_no("terminal", false)?;
+                // Nobody needs a terminal to look at a command that ends by itself.
+                options.interactive = yes_or_no("interactive", options.terminal)?;
+                if options.terminal && !options.interactive {
+                    return Err(refused(format!(
+                        "{kind}.terminal needs \"interactive\": true"
+                    )));
+                }
+            }
             Kind::Wait { .. } => {
                 options.until = match document.get("until") {
                     None => None,
