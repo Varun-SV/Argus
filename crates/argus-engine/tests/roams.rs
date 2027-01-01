@@ -257,6 +257,31 @@ fn a_crash_of_a_command_is_found() {
     );
 }
 
+/// A program that isn't there hasn't crashed.
+#[test]
+fn a_command_that_is_missing_is_no_finding() {
+    for (after, answered) in [(0, 0), (1, 1)] {
+        let run = json!({"action": "run", "command": "my-tool --all"}).to_string();
+        let case = json!({
+            "name": "a tool", "adapter": "cli", "target": "my-tool", "limit_s": 60,
+            "answers": vec![run; 3], "acts": vec!["command not found"; 3],
+            "commands": ["my-tool *"],
+            "sights": [
+                {"window_title": "cli: my-tool", "exit_code": 0},
+                {"window_title": "cli: my-tool", "missing": true, "after": after,
+                 "stderr": "command not found: my-tool"},
+            ],
+        });
+        let case: Case = serde_json::from_value(case).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let (found, asked) = explore(&case, folder.path(), &Stop::default());
+        assert_eq!(asked["questions"].as_array().unwrap().len(), answered);
+        let why = (found.ending, found.stopped_because.as_str());
+        assert_eq!(why, (Ending::Error, "command not found: my-tool"));
+        assert!(found.findings.is_empty());
+    }
+}
+
 /// The time can be up before anybody has seen what the last command did.
 #[test]
 fn a_crash_at_the_end_is_found() {
