@@ -193,7 +193,7 @@ impl PartialEq for Evidence<'_> {
 }
 
 impl<'a> Evidence<'a> {
-    fn read(record: &'a Map<String, Value>) -> Option<Self> {
+    pub(crate) fn read(record: &'a Map<String, Value>) -> Option<Self> {
         let known = [
             "disposition",
             "value",
@@ -243,7 +243,7 @@ fn is_reason(text: &str) -> bool {
         && text.bytes().all(rest)
 }
 
-fn is_code(text: &str) -> bool {
+pub(crate) fn is_code(text: &str) -> bool {
     let rest = |byte: u8| byte.is_ascii_alphanumeric() || b"._@:/+#~-".contains(&byte);
     text.len() <= 128
         && text.starts_with(|ch: char| ch.is_ascii_alphanumeric())

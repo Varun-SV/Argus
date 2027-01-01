@@ -92,6 +92,47 @@ pub fn canonical(value: &Value) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// Write a value for people to read, with two spaces more for each level, as
+/// `json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)` does in Python.
+#[must_use]
+pub(crate) fn pretty(value: &Value) -> String {
+    let mut out = String::new();
+    write_pretty(value, 0, &mut out);
+    out
+}
+
+fn write_pretty(value: &Value, level: usize, out: &mut String) {
+    let new_line = |level: usize, out: &mut String| {
+        out.push('\n');
+        out.extend(std::iter::repeat_n("  ", level));
+    };
+    match value {
+        Value::Array(items) if !items.is_empty() => {
+            for (index, item) in items.iter().enumerate() {
+                out.push(if index == 0 { '[' } else { ',' });
+                new_line(level + 1, out);
+                write_pretty(item, level + 1, out);
+            }
+            new_line(level, out);
+            out.push(']');
+        }
+        Value::Object(entries) if !entries.is_empty() && large_integer(entries).is_none() => {
+            let mut entries: Vec<(&String, &Value)> = entries.iter().collect();
+            entries.sort_unstable_by_key(|(name, _)| *name);
+            for (index, (name, value)) in entries.into_iter().enumerate() {
+                out.push(if index == 0 { '{' } else { ',' });
+                new_line(level + 1, out);
+                write_text(name, out);
+                out.push_str(": ");
+                write_pretty(value, level + 1, out);
+            }
+            new_line(level, out);
+            out.push('}');
+        }
+        value => write(value, out),
+    }
+}
+
 fn write(value: &Value, out: &mut String) {
     match value {
         Value::Null => out.push_str("null"),
@@ -218,7 +259,7 @@ impl<'de> Visitor<'de> for StrictVisitor {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical, read};
+    use super::{canonical, pretty, read};
 
     #[test]
     fn each_value_has_one_form() {
@@ -269,6 +310,16 @@ mod tests {
         assert_eq!(
             canonical(&number("18446744073709551616.0")),
             b"1.8446744073709552e+19"
+        );
+    }
+
+    #[test]
+    fn people_can_read_it() {
+        let text = r#"{"b":[1,{"z":[],"a":{}}],"a":"é","c":18446744073709551617}"#;
+        assert_eq!(
+            pretty(&read(text.as_bytes()).unwrap()),
+            "{\n  \"a\": \"é\",\n  \"b\": [\n    1,\n    {\n      \"a\": {},\n      \"z\": []\n    }\n  \
+             ],\n  \"c\": 18446744073709551617\n}"
         );
     }
 

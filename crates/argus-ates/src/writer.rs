@@ -294,7 +294,7 @@ fn now() -> Timestamp {
 }
 
 /// Take the locks of a run. The answer is its folder, and the files that hold the locks.
-fn lock(project_dir: &Path, run: &RunId) -> Result<(PathBuf, Vec<File>), EvidenceError> {
+pub(crate) fn lock(project_dir: &Path, run: &RunId) -> Result<(PathBuf, Vec<File>), EvidenceError> {
     let unwritable = |error| EvidenceError::unwritable(WRITER, error);
     let name = run.folder_name();
     let runs = paths::own_folder(project_dir, &[".argus", "runs"]).map_err(unwritable)?;
@@ -306,13 +306,20 @@ fn lock(project_dir: &Path, run: &RunId) -> Result<(PathBuf, Vec<File>), Evidenc
         files.push(lock_file(&beside)?);
     }
     create_private_folder(&folder).map_err(unwritable)?;
+    files.extend(lock_folder(&folder)?);
+    Ok((folder, files))
+}
+
+/// Take the locks of a folder.
+pub(crate) fn lock_folder(folder: &Path) -> Result<Vec<File>, EvidenceError> {
+    let mut files = Vec::new();
     if cfg!(unix) {
-        let file = File::open(&folder).map_err(unwritable)?;
+        let file = File::open(folder).map_err(|error| EvidenceError::unwritable(WRITER, error))?;
         take(&file)?;
         files.push(file);
     }
     files.push(lock_file(&folder.join(WRITER))?);
-    Ok((folder, files))
+    Ok(files)
 }
 
 fn lock_file(path: &Path) -> Result<File, EvidenceError> {
@@ -337,7 +344,7 @@ fn take(file: &File) -> Result<(), EvidenceError> {
 }
 
 /// Open a file for reading and writing. A new one can only be read by this user.
-fn open_private(path: &Path) -> io::Result<File> {
+pub(crate) fn open_private(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(windows)]
@@ -349,7 +356,7 @@ fn open_private(path: &Path) -> io::Result<File> {
     paths::open_own_file(path, &mut options)
 }
 
-fn create_private_folder(path: &Path) -> io::Result<()> {
+pub(crate) fn create_private_folder(path: &Path) -> io::Result<()> {
     paths::refuse_link(path)?;
     let mut builder = fs::DirBuilder::new();
     builder.recursive(false);
@@ -374,7 +381,7 @@ fn create_private_folder(path: &Path) -> io::Result<()> {
 }
 
 /// Make sure that the names in a folder are on the drive. Windows does that by itself.
-fn sync_folder(folder: &Path) -> io::Result<()> {
+pub(crate) fn sync_folder(folder: &Path) -> io::Result<()> {
     if cfg!(unix) {
         File::open(folder)?.sync_all()?;
     }

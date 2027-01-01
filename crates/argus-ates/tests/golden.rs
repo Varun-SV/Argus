@@ -6,7 +6,9 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use argus_ates::{EventKind, EvidenceError, EvidenceReader, RunId, verify};
+use argus_ates::{
+    EventKind, EvidenceError, EvidenceReader, Format, RunId, complete, verify, verify_reports,
+};
 use argus_core::python::parse_json;
 use serde_json::Value;
 
@@ -239,4 +241,81 @@ fn links_are_not_followed() {
     symlink(folder.path().join("evidence.jsonl"), &evidence).unwrap();
     assert!(verify(&dir).is_err());
     assert!(EvidenceReader::open(&dir, run).is_err());
+}
+
+/// Every byte of a report follows from the evidence, in both formats.
+#[test]
+fn reports_are_those_of_python() {
+    for case in CASES {
+        let (original, _) = run_dir(case);
+        let has_sentences = case.starts_with("cli-verdicts");
+        let format = if has_sentences {
+            Format::V2
+        } else {
+            Format::V1
+        };
+        assert_eq!(verify_reports(&original).unwrap(), format, "{case}");
+
+        // Making them again changes nothing, and a run without reports gets new ones.
+        let project = tempfile::tempdir().unwrap();
+        let runs = project.path().join(".argus/runs");
+        fs::create_dir_all(&runs).unwrap();
+        let run = copy(&original, &runs);
+        let files = ["junit.xml", "report.html", "report.json", "report.md"];
+        let files = files.map(|name| Path::new("reports").join(name));
+        let read = || {
+            let all = files.iter().map(|name| fs::read(run.join(name)).unwrap());
+            all.collect::<Vec<_>>()
+        };
+        let before = read();
+        complete(&run).unwrap();
+        assert!(read() == before, "{case}");
+        fs::remove_dir_all(run.join("reports")).unwrap();
+        complete(&run).unwrap();
+        assert_eq!(verify_reports(&run).unwrap(), Format::V2);
+        assert_eq!(read() == before, has_sentences, "{case}");
+        assert_eq!(
+            fs::read(run.join("audit.jsonl")).unwrap(),
+            fs::read(original.join("audit.jsonl")).unwrap()
+        );
+    }
+}
+
+/// A report that says something else than the evidence is none.
+#[test]
+fn a_changed_report_is_refused() {
+    let (original, _) = run_dir("cli-verdicts");
+    for (file, from, to) in [
+        ("reports/junit.xml", "2 unproven", "0 unproven"),
+        ("reports/report.html", "failed", "passed"),
+        ("reports/report.json", "\"failed\": 1", "\"failed\": 0"),
+        ("reports/report.md", "failed", "passed"),
+        ("reports/report-manifest-0001.json", "sha256:", "sha256:0"),
+        (
+            "reports/report-manifest-0001.json",
+            "renderer-v2",
+            "renderer-v3",
+        ),
+        (
+            "reports/report-manifest-0001.json",
+            "renderer-v2",
+            "renderer-v1",
+        ),
+        // Reports say how the lists beside the evidence were when they were made.
+        ("audit.jsonl", "argus.finalizer", "somebody"),
+        ("approvals.jsonl", "", "{}\n"),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let run = copy(&original, folder.path());
+        let text = fs::read_to_string(run.join(file)).unwrap();
+        assert!(text.contains(from));
+        fs::write(run.join(file), text.replacen(from, to, 1)).unwrap();
+        let error = verify_reports(&run).unwrap_err();
+        assert!(
+            matches!(error, EvidenceError::NotGenuine(_)),
+            "{file}: {error}"
+        );
+        fs::remove_file(run.join(file)).unwrap();
+        assert!(verify_reports(&run).is_err(), "{file}");
+    }
 }
