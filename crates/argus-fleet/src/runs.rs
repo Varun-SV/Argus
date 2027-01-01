@@ -1,0 +1,653 @@
+//! The runs that Nodes report.
+//!
+//! A run was started on its own PC by whoever uses that PC. The Control Center only keeps a
+//! copy of its evidence, byte for byte. What people look at is made from that copy. When an
+//! event came, and how the clocks stood, is kept beside it.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+
+use argus_ates::{Event, EvidenceReader, RunId, json};
+use argus_core::paths;
+use rusqlite::{Connection, OptionalExtension as _, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::files::{self, clean};
+use crate::identity::sha256;
+use crate::progress::{MOST_FINDINGS, MOST_STEPS, Progress, State};
+use crate::refusal::{Refusal, RefusalKind};
+use crate::registry::clock_of;
+use crate::store::Store;
+
+/// Events in one message.
+pub(crate) const MOST_EVENTS: usize = 256;
+/// Size of a live picture.
+pub(crate) const LARGEST_PICTURE: usize = 512 * 1024;
+/// Finished runs of a PC that are kept.
+const KEPT: u32 = 200;
+/// Copies that stay open.
+const OPEN: usize = 32;
+
+/// What a PC says about itself.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Profile {
+    /// Its name, as the person there gave it.
+    pub name: String,
+    /// Its system, such as `Windows 11`.
+    pub os: String,
+    /// Its version of Argus.
+    pub argus_version: String,
+    /// Whether it shares texts and pictures, or only how far its runs are.
+    pub shares_details: bool,
+}
+
+/// What a PC says about one of its runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Announcement {
+    /// The name of its test file.
+    pub name: String,
+    /// Texts of it, if the PC shares them.
+    pub details: Option<Value>,
+    /// Whether it is over.
+    pub ended: bool,
+    /// How it ended, as its PC saw it.
+    pub outcome: Option<String>,
+}
+
+/// Texts of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Details {
+    /// What is tested, such as an address.
+    pub target: String,
+    /// Why it couldn't be done.
+    pub error: String,
+    /// What each step says.
+    pub steps: Vec<String>,
+    /// What each finding says, by its name in the evidence.
+    pub findings: BTreeMap<String, FindingText>,
+    /// What a step found, by its number.
+    pub notes: BTreeMap<String, Note>,
+}
+
+/// What a finding says.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FindingText {
+    /// In a few words.
+    pub title: String,
+    /// In full.
+    pub description: String,
+}
+
+/// What a step found.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Note {
+    /// What should be there.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub expected: String,
+    /// What was there.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub actual: String,
+    /// Anything else.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+impl Details {
+    /// Only what is readable and not too long.
+    fn cleaned(value: Value) -> Option<Self> {
+        let found: Self = serde_json::from_value(value).ok()?;
+        let findings = found.findings.into_iter().take(MOST_FINDINGS);
+        let notes = found.notes.into_iter().take(MOST_STEPS);
+        Some(Self {
+            target: clean(&found.target, 300),
+            error: clean(&found.error, 1000),
+            steps: found
+                .steps
+                .iter()
+                .take(MOST_STEPS)
+                .map(|text| clean(text, 500))
+                .collect(),
+            findings: findings
+                .map(|(id, text)| {
+                    let text = FindingText {
+                        title: clean(&text.title, 300),
+                        description: clean(&text.description, 1000),
+                    };
+                    (clean(&id, 128), text)
+                })
+                .collect(),
+            notes: notes
+                .map(|(step, note)| {
+                    let note = Note {
+                        expected: clean(&note.expected, 500),
+                        actual: clean(&note.actual, 500),
+                        note: clean(&note.note, 500),
+                    };
+                    (clean(&step, 8), note)
+                })
+                .collect(),
+        })
+    }
+}
+
+/// The newest picture of a run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Picture {
+    pub(crate) captured_at: f64,
+    pub(crate) received_at: f64,
+    pub(crate) observation_id: String,
+    pub(crate) sha256: String,
+}
+
+/// The copies of the evidence, and the pictures.
+pub(crate) struct Runs {
+    copies: PathBuf,
+    pictures: PathBuf,
+    open: HashMap<RunId, Copy>,
+}
+
+/// The copy of a run's evidence.
+struct Copy {
+    /// Takes the events that came so far, and checks the next one.
+    reader: EvidenceReader,
+    file: File,
+    progress: Progress,
+    /// Counts up, to find out which one was used last.
+    used: u64,
+}
+
+impl Copy {
+    fn open(folder: &Path, run: &RunId) -> Result<Self, Refusal> {
+        files::private_folder(folder)?;
+        let path = folder.join("evidence.jsonl");
+        let mut options = OpenOptions::new();
+        options.read(true).append(true).create(true);
+        let file = paths::open_own_file(&path, &mut options)?;
+        let mut reader = EvidenceReader::open(folder, run.clone())?;
+        let mut progress = Progress::default();
+        loop {
+            let events = reader.read_new()?;
+            if events.is_empty() {
+                break;
+            }
+            events.iter().for_each(|event| progress.add(event));
+        }
+        // The program was stopped in the middle of a line. The Node sends it again.
+        if !reader.is_at_the_end()? {
+            file.set_len(reader.position())?;
+        }
+        Ok(Self {
+            reader,
+            file,
+            progress,
+            used: 0,
+        })
+    }
+
+    fn add(&mut self, lines: &[u8]) -> Result<(), Refusal> {
+        self.file.write_all(lines)?;
+        self.file.sync_data()?;
+        // What is shown is made from what was written.
+        loop {
+            let events = self.reader.read_new()?;
+            if events.is_empty() {
+                return Ok(());
+            }
+            events.iter().for_each(|event| self.progress.add(event));
+        }
+    }
+}
+
+/// Where the copy of a run's evidence is. The folders are as in a project.
+pub(crate) fn copy_folder(center: &Path, node: &str, run: &RunId) -> PathBuf {
+    let node = files::in_folder(&center.join("observed"), node);
+    node.join(".argus/runs").join(run.folder_name())
+}
+
+/// Where the newest picture of a run is.
+pub(crate) fn picture_file(center: &Path, run: &RunId) -> PathBuf {
+    files::in_folder(
+        &center.join("frames"),
+        &format!("{}.jpg", run.folder_name()),
+    )
+}
+
+fn run_id(text: &str) -> Result<RunId, Refusal> {
+    text.parse()
+        .map_err(|_| Refusal::rejected("invalid run id"))
+}
+
+impl Runs {
+    pub(crate) fn in_folder(center: &Path) -> io::Result<Self> {
+        let (copies, pictures) = (center.join("observed"), center.join("frames"));
+        files::private_folder(&copies)?;
+        files::private_folder(&pictures)?;
+        Ok(Self {
+            copies,
+            pictures,
+            open: HashMap::new(),
+        })
+    }
+
+    fn center(&self) -> &Path {
+        self.copies.parent().unwrap_or(Path::new("."))
+    }
+
+    /// The copy of a run, opened if it isn't.
+    fn copy(
+        &mut self,
+        database: &Connection,
+        node: &str,
+        run: &RunId,
+    ) -> Result<&mut Copy, Refusal> {
+        let newest = self.open.values().map(|copy| copy.used).max();
+        let used = newest.unwrap_or_default() + 1;
+        if !self.open.contains_key(run) {
+            if self.open.len() >= OPEN {
+                let oldest = self.open.iter().min_by_key(|(_, copy)| copy.used);
+                if let Some(oldest) = oldest.map(|(run, _)| run.clone()) {
+                    self.open.remove(&oldest);
+                }
+            }
+            let mut copy = Copy::open(&copy_folder(self.center(), node, run), run)?;
+            // An end that isn't in the evidence is only here.
+            let state: Option<String> = database
+                .query_row(
+                    "SELECT state FROM fleet_observed_runs WHERE run_id = ?1",
+                    [run.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let state = state.and_then(|name| State::from_name(&name));
+            if let Some(state) = state.filter(|state| state.is_over()) {
+                copy.progress.state = state;
+            }
+            self.open.insert(run.clone(), copy);
+        }
+        let copy = self.open.get_mut(run);
+        let copy = copy.ok_or_else(|| Refusal::rejected("invalid run id"))?;
+        copy.used = used;
+        Ok(copy)
+    }
+
+    /// Write down how far a run is.
+    fn save(&mut self, database: &Connection, run: &RunId, now: f64) -> Result<(), Refusal> {
+        let Some(copy) = self.open.get(run) else {
+            return Ok(());
+        };
+        let (state, progress) = (copy.progress.state, &copy.progress);
+        database.execute(
+            "UPDATE fleet_observed_runs SET state = ?1, projection_json = ?2, \
+             last_event_at = MAX(last_event_at, ?3), \
+             ended_at = CASE WHEN ?4 THEN COALESCE(ended_at, ?3) END, \
+             frame_json = CASE WHEN ?4 THEN NULL ELSE frame_json END WHERE run_id = ?5",
+            params![
+                name_of(state),
+                serde_json::to_string(progress).unwrap_or_default(),
+                now,
+                state.is_over(),
+                run.as_str()
+            ],
+        )?;
+        if state.is_over() {
+            self.open.remove(run);
+            self.remove_picture(run);
+        }
+        Ok(())
+    }
+
+    fn remove_picture(&self, run: &RunId) {
+        // Windows keeps a file that somebody has open. Nothing refers to it any more, and the
+        // next start of the program removes it.
+        let _ = files::remove(&picture_file(self.center(), run));
+    }
+
+    /// Drop everything from a PC. Its own files stay with it.
+    pub(crate) fn forget_node(&mut self, database: &Connection, node: &str) -> Result<(), Refusal> {
+        for run in runs_of(database, node, "")? {
+            self.forget(database, node, &run)?;
+        }
+        database.execute("DELETE FROM fleet_node_profiles WHERE node_id = ?1", [node])?;
+        if let Err(error) = fs::remove_dir_all(files::in_folder(&self.copies, node))
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
+    fn forget(&mut self, database: &Connection, node: &str, run: &RunId) -> Result<(), Refusal> {
+        self.open.remove(run);
+        let folder = copy_folder(self.center(), node, run);
+        if let Err(error) = fs::remove_dir_all(folder)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error.into());
+        }
+        self.remove_picture(run);
+        for table in ["fleet_observed_receipts", "fleet_observed_runs"] {
+            database.execute(
+                &format!("DELETE FROM {table} WHERE run_id = ?1"),
+                [run.as_str()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Remove pictures that nothing refers to.
+    pub(crate) fn clean_up(&self, database: &Connection) -> Result<(), Refusal> {
+        let mut query = database
+            .prepare("SELECT run_id FROM fleet_observed_runs WHERE frame_json IS NOT NULL")?;
+        let runs = query.query_map([], |row| row.get::<_, String>(0))?;
+        let mut kept = Vec::new();
+        for run in runs {
+            kept.push(picture_file(self.center(), &run_id(&run?)?));
+        }
+        for entry in fs::read_dir(&self.pictures)? {
+            let path = entry?.path();
+            if !kept.contains(&path) {
+                files::remove(&path)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn name_of(state: State) -> String {
+    let name = serde_json::to_value(state).unwrap_or_default();
+    name.as_str().unwrap_or_default().to_owned()
+}
+
+/// Runs of a node, chosen by the end of a query.
+fn runs_of(database: &Connection, node: &str, which: &str) -> Result<Vec<RunId>, Refusal> {
+    let query = format!("SELECT run_id FROM fleet_observed_runs WHERE node_id = ?1 {which}");
+    let mut query = database.prepare(&query)?;
+    let found = query.query_map([node], |row| row.get::<_, String>(0))?;
+    found.map(|run| run_id(&run?)).collect()
+}
+
+/// Whether the run is there. It must belong to the node that asks.
+fn is_known(database: &Connection, node: &str, run: &RunId) -> Result<bool, Refusal> {
+    let owner = database
+        .query_row(
+            "SELECT node_id FROM fleet_observed_runs WHERE run_id = ?1",
+            [run.as_str()],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    match owner {
+        Some(owner) if owner != node => Err(Refusal::conflict("this run belongs to another PC")),
+        owner => Ok(owner.is_some()),
+    }
+}
+
+impl Store {
+    /// A PC says what it is, and whether it shares details.
+    pub(crate) fn put_profile(&self, node: &str, told: &Profile, now: f64) -> Result<(), Refusal> {
+        let name = Some(clean(&told.name, 64)).filter(|name| !name.is_empty());
+        let profile = Profile {
+            name: name.unwrap_or_else(|| "Unnamed PC".to_owned()),
+            os: clean(&told.os, 64),
+            argus_version: clean(&told.argus_version, 64),
+            shares_details: told.shares_details,
+        };
+        self.with_runs(|database, runs| {
+            database.execute(
+                "INSERT INTO fleet_node_profiles VALUES(?1, ?2, ?3) \
+                 ON CONFLICT(node_id) DO UPDATE SET profile_json = excluded.profile_json, \
+                 updated_at = excluded.updated_at",
+                params![
+                    node,
+                    serde_json::to_string(&profile).unwrap_or_default(),
+                    now
+                ],
+            )?;
+            if profile.shares_details {
+                return Ok(());
+            }
+            // Somebody there has turned it off. What came before goes away too.
+            for run in runs_of(database, node, "AND frame_json IS NOT NULL")? {
+                runs.remove_picture(&run);
+            }
+            database.execute(
+                "UPDATE fleet_observed_runs SET details_json = NULL, frame_json = NULL \
+                 WHERE node_id = ?1",
+                [node],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// A PC says that it has a run, or something new about it. Returns the number of the last
+    /// event that is here.
+    pub(crate) fn announce(
+        &self,
+        node: &str,
+        run: &str,
+        told: Announcement,
+        now: f64,
+    ) -> Result<u64, Refusal> {
+        let run = run_id(run)?;
+        let name = Some(clean(&told.name, 200)).filter(|name| !name.is_empty());
+        let name = name.unwrap_or_else(|| "Test run".to_owned());
+        self.with_runs(|database, runs| {
+            if !is_known(database, node, &run)? {
+                database.execute(
+                    "INSERT INTO fleet_observed_runs(run_id, node_id, origin, name, state, \
+                     first_seen_at, last_event_at, projection_json) \
+                     VALUES(?1, ?2, 'node-local', ?3, 'running', ?4, ?4, ?5)",
+                    params![
+                        run.as_str(),
+                        node,
+                        name,
+                        now,
+                        serde_json::to_string(&Progress::default()).unwrap_or_default()
+                    ],
+                )?;
+                let old = format!(
+                    "AND ended_at IS NOT NULL ORDER BY first_seen_at DESC LIMIT -1 OFFSET {KEPT}"
+                );
+                for run in runs_of(database, node, &old)? {
+                    runs.forget(database, node, &run)?;
+                }
+            }
+            // A PC that stopped sharing may still have a message on the way.
+            let details = told.details.and_then(Details::cleaned);
+            let details = match details {
+                Some(details) if shares_details(database, node)? => {
+                    Some(serde_json::to_string(&details).unwrap_or_default())
+                }
+                _ => None,
+            };
+            database.execute(
+                "UPDATE fleet_observed_runs SET name = ?1, details_json = ?2 WHERE run_id = ?3",
+                params![name, details, run.as_str()],
+            )?;
+            let copy = runs.copy(database, node, &run)?;
+            if told.ended && !copy.progress.state.is_over() {
+                // The evidence doesn't say how it ended. So nobody can prove that it passed.
+                copy.progress.state = match told.outcome.as_deref() {
+                    Some("pass" | "error") => State::Error,
+                    Some("fail") => State::Failed,
+                    Some("cancelled") => State::Cancelled,
+                    _ => State::Interrupted,
+                };
+            }
+            let last = copy.progress.last_sequence;
+            runs.save(database, &run, now)?;
+            Ok(last)
+        })
+    }
+
+    /// Take events of a run. They must come one after the other; those that are already here
+    /// must be the same. Returns the number of the last event that is here now.
+    pub(crate) fn add_events(
+        &self,
+        node: &str,
+        run: &str,
+        events: &[Value],
+        now: f64,
+    ) -> Result<u64, Refusal> {
+        let run = run_id(run)?;
+        if events.len() > MOST_EVENTS {
+            return Err(Refusal::rejected(format!(
+                "events must be a list of at most {MOST_EVENTS}"
+            )));
+        }
+        let mut lines = Vec::new();
+        for event in events {
+            let line = json::canonical(event);
+            let event = Event::read(&line)?;
+            if event.run != run {
+                return Err(Refusal::rejected("an event belongs to another run"));
+            }
+            let last = lines.last().map(|(last, _): &(Event, _)| last.sequence);
+            if last.is_some_and(|last| event.sequence != last + 1) {
+                return Err(Refusal::rejected(
+                    "events in a batch must follow each other",
+                ));
+            }
+            lines.push((event, line));
+        }
+        // Receipt times go first. If the program stops before the events are written, they
+        // come again, and the first times stand.
+        let last = self.with_runs(|database, runs| {
+            if !is_known(database, node, &run)? {
+                return Err(Refusal::rejected(
+                    "announce the run before sending its events",
+                ));
+            }
+            let last = runs.copy(database, node, &run)?.progress.last_sequence;
+            if lines
+                .first()
+                .is_some_and(|(event, _)| event.sequence > last + 1)
+            {
+                return Err(Refusal::new(
+                    RefusalKind::Gap(last),
+                    format!("expected the events after {last}"),
+                ));
+            }
+            let clock = clock_of(database, node, now)?;
+            for (event, line) in &lines {
+                let digest = sha256(&[line, &b"\n"[..]].concat());
+                let run = run.as_str();
+                let sequence = i64::try_from(event.sequence)
+                    .map_err(|_| Refusal::rejected("too many events"))?;
+                database.execute(
+                    "INSERT INTO fleet_observed_receipts VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+                     ON CONFLICT(run_id, sequence) DO NOTHING",
+                    params![
+                        run,
+                        sequence,
+                        event.id.as_str(),
+                        digest,
+                        now,
+                        clock.map(|clock| clock.offset_ms),
+                        clock.map(|clock| clock.uncertainty_ms),
+                        clock.map(|clock| clock.age_ms)
+                    ],
+                )?;
+                let known: String = database.query_row(
+                    "SELECT event_digest FROM fleet_observed_receipts \
+                     WHERE run_id = ?1 AND sequence = ?2",
+                    params![run, sequence],
+                    |row| row.get(0),
+                )?;
+                if known != digest {
+                    return Err(Refusal::conflict(
+                        "this event differs from the one first received",
+                    ));
+                }
+            }
+            Ok(last)
+        })?;
+        let new = lines.iter().filter(|(event, _)| event.sequence > last);
+        let new: Vec<u8> = new
+            .flat_map(|(_, line)| line.iter().chain(b"\n"))
+            .copied()
+            .collect();
+        if new.is_empty() {
+            return Ok(last);
+        }
+        self.with_runs(|database, runs| {
+            let copy = runs.copy(database, node, &run)?;
+            if copy.progress.last_sequence != last {
+                return Err(Refusal::conflict("two reports of this run came at once"));
+            }
+            if let Err(error) = copy.add(&new) {
+                // What is in the file is uncertain. It is read again the next time.
+                runs.open.remove(&run);
+                return Err(error);
+            }
+            let last = copy.progress.last_sequence;
+            runs.save(database, &run, now)?;
+            Ok(last)
+        })
+    }
+
+    /// Keep the newest picture of a run that goes on.
+    pub(crate) fn put_picture(
+        &self,
+        node: &str,
+        run: &str,
+        jpeg: &[u8],
+        captured_at: f64,
+        observation_id: &str,
+        now: f64,
+    ) -> Result<(), Refusal> {
+        let run = run_id(run)?;
+        if !jpeg.starts_with(b"\xff\xd8\xff") || jpeg.len() > LARGEST_PICTURE {
+            return Err(Refusal::rejected("live pictures must be small JPEG files"));
+        }
+        if !(0.0..1e11).contains(&captured_at) {
+            return Err(Refusal::rejected("a live picture needs its capture time"));
+        }
+        self.with_runs(|database, runs| {
+            if !is_known(database, node, &run)? || !shares_details(database, node)? {
+                return Err(Refusal::rejected("this PC doesn't share live pictures"));
+            }
+            let is_over: bool = database.query_row(
+                "SELECT ended_at IS NOT NULL FROM fleet_observed_runs WHERE run_id = ?1",
+                [run.as_str()],
+                |row| row.get(0),
+            )?;
+            if is_over {
+                return Ok(());
+            }
+            files::write(&picture_file(runs.center(), &run), jpeg)?;
+            let picture = Picture {
+                captured_at,
+                received_at: now,
+                observation_id: clean(observation_id, 128),
+                sha256: sha256(jpeg).trim_start_matches("sha256:").to_owned(),
+            };
+            database.execute(
+                "UPDATE fleet_observed_runs SET frame_json = ?1 WHERE run_id = ?2",
+                params![
+                    serde_json::to_string(&picture).unwrap_or_default(),
+                    run.as_str()
+                ],
+            )?;
+            Ok(())
+        })
+    }
+}
+
+fn shares_details(database: &Connection, node: &str) -> Result<bool, Refusal> {
+    let profile = database
+        .query_row(
+            "SELECT profile_json FROM fleet_node_profiles WHERE node_id = ?1",
+            [node],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    let profile = profile.and_then(|text| serde_json::from_str::<Profile>(&text).ok());
+    Ok(profile.is_some_and(|profile| profile.shares_details))
+}

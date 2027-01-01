@@ -6,7 +6,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::identity::{NodeKey, fingerprint, sha256, signed_message, verify_signature};
+use crate::identity::{
+    IdentityError, NodeKey, fingerprint, random, sha256, signed_message, verify_signature,
+};
 
 /// A message that can't be accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +39,12 @@ pub(crate) fn is_id(text: &str, prefix: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     })
+}
+
+/// A name that nothing else has.
+pub(crate) fn new_id(prefix: &str) -> Result<String, IdentityError> {
+    let number = u128::from_be_bytes(random()?);
+    Ok(format!("{prefix}-{number:032x}"))
 }
 
 fn expect_id(text: &str, prefix: &str, what: &str) -> Result<(), MessageError> {
@@ -515,6 +523,11 @@ impl ClockAnswer {
             );
         }
         payload
+    }
+
+    /// Digest of what is signed.
+    pub(crate) fn request_digest(&self) -> String {
+        sha256(&argus_ates::json::canonical(&self.payload()))
     }
 
     /// Check the form and the proof.

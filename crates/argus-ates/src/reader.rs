@@ -153,6 +153,12 @@ impl EvidenceReader {
         self.lines.last_sequence
     }
 
+    /// Where the last whole line that was read ends in the file.
+    #[must_use]
+    pub fn position(&self) -> u64 {
+        self.position
+    }
+
     /// Whether everything in the file was read.
     ///
     /// # Errors

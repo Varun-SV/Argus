@@ -61,6 +61,15 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("sha256:{}", digits.collect::<String>())
 }
 
+/// Random bytes from the system.
+pub(crate) fn random<const LENGTH: usize>() -> Result<[u8; LENGTH], IdentityError> {
+    let mut bytes = [0; LENGTH];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| IdentityError::new("this computer gives no random numbers"))?;
+    Ok(bytes)
+}
+
 /// What a person can compare to tell two keys apart.
 ///
 /// # Errors
@@ -118,11 +127,7 @@ impl NodeKey {
     /// # Errors
     /// The system gives no random numbers.
     pub fn generate() -> Result<Self, IdentityError> {
-        let mut seed = [0; 32];
-        SystemRandom::new()
-            .fill(&mut seed)
-            .map_err(|_| IdentityError::new("this computer gives no random numbers"))?;
-        Self::from_seed(&seed)
+        Self::from_seed(&random::<32>()?)
     }
 
     fn from_seed(seed: &[u8]) -> Result<Self, IdentityError> {

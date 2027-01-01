@@ -6,7 +6,16 @@
 
 #![forbid(unsafe_code)]
 
+mod certificate;
+mod code;
+mod files;
 mod identity;
 pub mod messages;
+mod progress;
+mod refusal;
+mod registry;
+mod runs;
+mod store;
 
+pub use code::{CodeError, JoinCode};
 pub use identity::{IdentityError, NodeKey, fingerprint, signed_message, verify_signature};
