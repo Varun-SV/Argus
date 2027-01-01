@@ -361,7 +361,9 @@ impl Actor<'_> {
                 let address = address.as_deref().unwrap_or("about:blank");
                 let checked = self.scope.check_on_page(&action, address);
                 checked.map(|()| action).map_err(&mut blocked)
-            });
+            })
+            // To find out, the browser scrolls. A page that isn't allowed would notice.
+            .and_then(|action| adapter.reach(&action).map(|()| action));
         let action = match allowed {
             Ok(action) => action,
             Err(error) => {

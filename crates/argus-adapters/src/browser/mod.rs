@@ -257,9 +257,7 @@ impl Browser {
             }
             return Err(failed(format!("{label} doesn't take the keyboard")));
         }
-        if let Some(chosen) = filled["chosen"].as_str() {
-            return Ok(format!("chose {} in {label}", repr_str(chosen.trim())));
-        }
+        let chosen = filled["chosen"].as_str();
         if filled["done"] != true {
             if text.is_empty() {
                 let delete = argus_core::actions::KeyChord::parse("delete");
@@ -274,6 +272,18 @@ impl Browser {
         let Ok(Value::String(holds)) = holds else {
             return Err(failed(format!("nobody can tell what {label} holds now")));
         };
+        let start = |text: &str| repr_str(&text.chars().take(80).collect::<String>());
+        if let Some(chosen) = chosen {
+            // The page may not like it, and go back to what was chosen before.
+            return if holds == chosen {
+                Ok(format!("chose {} in {label}", repr_str(chosen.trim())))
+            } else {
+                let (wanted, holds) = (start(chosen.trim()), start(holds.trim()));
+                Err(failed(format!(
+                    "{label} did not keep {wanted}: {holds} is chosen now"
+                )))
+            };
+        }
         if same(&holds, &about) == same(text, &about) {
             return Ok(if secret {
                 format!("filled {label} with {} characters", text.chars().count())
@@ -281,7 +291,6 @@ impl Browser {
                 format!("filled {label} with {}", repr_str(text))
             });
         }
-        let start = |text: &str| repr_str(&text.chars().take(80).collect::<String>());
         Err(failed(if secret {
             format!("{label} did not take the text as it was typed (it isn't shown)")
         } else {
@@ -406,27 +415,28 @@ impl Adapter for Browser {
 
     fn check(&mut self, action: &Action) -> Result<(), AdapterError> {
         self.abilities().allow(self.name(), action)?;
-        match action.kind() {
-            Kind::Click(_, place) => {
-                if let Some(element) = place.element {
-                    self.ready(element, false)?;
-                } else if let Some((x, y)) = place.point
-                    && !((0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y))
-                {
-                    return Err(refused(format!(
-                        "({x},{y}) is outside of the page, which is {WIDTH} wide and {HEIGHT} high"
-                    )));
-                }
-            }
-            Kind::Type {
-                element: Some(element),
-                ..
-            } => {
-                self.ready(*element, true)?;
-            }
-            _ => {}
+        // Whether it reaches its element is another question.
+        if let Kind::Click(_, place) = action.kind()
+            && place.element.is_none()
+            && let Some((x, y)) = place.point
+            && !((0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y))
+        {
+            return Err(refused(format!(
+                "({x},{y}) is outside of the page, which is {WIDTH} wide and {HEIGHT} high"
+            )));
         }
         Ok(())
+    }
+
+    fn reach(&mut self, action: &Action) -> Result<(), AdapterError> {
+        match action.kind() {
+            Kind::Click(_, place) => place.element.map(|element| (element, false)),
+            Kind::Type { element, .. } => element.map(|element| (element, true)),
+            _ => None,
+        }
+        .map_or(Ok(()), |(element, typing)| {
+            self.ready(element, typing).map(|_| ())
+        })
     }
 
     fn act(&mut self, action: &Action, stop: &Stop) -> Result<String, AdapterError> {

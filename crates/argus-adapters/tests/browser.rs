@@ -118,6 +118,7 @@ fn open(address: &str) -> Option<Browser> {
 fn act(browser: &mut Browser, action: &Value) -> Result<String, String> {
     let action = Action::from_model(action).unwrap();
     let done = browser.check(&action);
+    let done = done.and_then(|()| browser.reach(&action));
     let done = done.and_then(|()| browser.act(&action, &Stop::default()));
     done.map_err(|error| error.to_string())
 }
@@ -248,7 +249,7 @@ fn what_cannot_take_a_text_is_left_alone() {
     ] {
         let action = json!({"action": "type", "element_id": id(&seen, element), "text": "zz"});
         let action = Action::from_model(&action).unwrap();
-        let Err(AdapterError::Refused(problem)) = browser.check(&action) else {
+        let Err(AdapterError::Refused(problem)) = browser.reach(&action) else {
             panic!("{element}");
         };
         assert!(problem.contains(answer), "{problem}");
@@ -424,7 +425,9 @@ fn drawn_checkboxes_can_be_used() {
     let page = "<label><input type='checkbox' style='opacity:0'><i>Terms</i></label>\
                 <input type='checkbox' id='news' style='display:none'><label for='news'>News</label>\
                 <label for='size'>Size</label><select id='size'><option>Small</option>\
-                <option value='L'>Large  one</option><option disabled>Huge</option></select>";
+                <option value='L'>Large  one</option><option disabled>Huge</option></select>\
+                <select onchange='selectedIndex = 0'><option>Free</option><option>Paid</option></select>\
+                <input type='checkbox' aria-label='Payment succeeded' style='opacity:0'>";
     let Some(mut browser) = open(&site.page("/", page)) else {
         return;
     };
@@ -440,9 +443,13 @@ fn drawn_checkboxes_can_be_used() {
         [
             "input Terms (checkbox)",
             "label News ()",
-            "select Size (chosen: Small)"
+            "select Size (chosen: Small)",
+            "select  (chosen: Free)",
+            "input Payment succeeded (checkbox)"
         ]
     );
+    // That is for the model. The page shows no such text.
+    assert!(seen.has_text("Terms") && !seen.has_text("Payment succeeded"));
     for element in [0, 1] {
         act(
             &mut browser,
@@ -460,12 +467,19 @@ fn drawn_checkboxes_can_be_used() {
         problem.contains("has no option 'Huge'. It has: 'Small', 'Large one'"),
         "{problem}"
     );
+    let paid = json!({"action": "type", "element_id": 3, "text": "Paid"});
+    assert_eq!(
+        act(&mut browser, &paid).unwrap_err(),
+        "element 3 did not keep 'Paid': 'Free' is chosen now"
+    );
     assert_eq!(
         listed(&look(&mut browser)),
         [
             "input Terms (checkbox, checked)",
             "label News ()",
-            "select Size (chosen: Large one)"
+            "select Size (chosen: Large one)",
+            "select  (chosen: Free)",
+            "input Payment succeeded (checkbox)"
         ]
     );
 }

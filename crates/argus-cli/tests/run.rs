@@ -250,7 +250,10 @@ fn browser() -> Option<Value> {
 #[test]
 fn a_website_is_tested_within_its_limits() {
     let Some(browser) = browser() else { return };
-    let other = site("<title>Help</title><input aria-label='Ask us'>".to_owned());
+    let other = "<title>Help</title><input aria-label='Ask us'>\
+                 <button style='margin-top:3000px'>Send</button>\
+                 <script>onscroll = () => document.title = 'Scrolled'</script>";
+    let other = site(other.to_owned());
     let page = format!(
         "<title>Shop</title><input aria-label='Name'><button onclick='hello.textContent = \
          `Hello ${{document.querySelector(\"input\").value}}`'>Sign in</button>\
@@ -281,6 +284,7 @@ fn a_website_is_tested_within_its_limits() {
             act("click", 2),
             done.clone(),
             typed(0, "a refund"),
+            act("click", 1),
             done.clone(),
         ];
         let (model, questions) = ollama(answers);
@@ -305,6 +309,13 @@ fn a_website_is_tested_within_its_limits() {
         let refused = questions[6].contains("type FAILED: action blocked: http://127.0.0.1:");
         assert_eq!(refused, !may_ask, "{}", questions[6]);
         assert_eq!(questions[6].contains("\"Ask us\" (filled)"), may_ask);
+        // A page that isn't allowed doesn't even notice that somebody wanted to click.
+        assert_eq!(
+            questions[7].contains("Scrolled"),
+            may_ask,
+            "{}",
+            questions[7]
+        );
     }
 }
 
