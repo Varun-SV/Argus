@@ -137,7 +137,7 @@ impl From<EvidenceError> for Refusal {
     fn from(error: EvidenceError) -> Self {
         match error {
             EvidenceError::NotGenuine(what) => Self::rejected(what),
-            EvidenceError::Unreadable { .. } => Self::internal(&error),
+            other => Self::internal(&other),
         }
     }
 }
