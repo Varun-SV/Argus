@@ -8,7 +8,7 @@ use std::io::Write as _;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use argus_fleet::{
     Agent, ControlCenter, Membership, Observer, Page, Presence, RunSummary, State, Trouble,
@@ -132,7 +132,9 @@ async fn a_test_is_followed_from_another_pc() {
     let observer = Observer::new(desk.root());
     let old = Test::begin(lab.project.path(), 1);
     old.write(0..old.lines.len());
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    let evidence = fs::File::options().append(true).open(&old.evidence);
+    let before = SystemTime::now() - Duration::from_secs(60);
+    evidence.unwrap().set_modified(before).unwrap();
     lab.join(&center, "lab-1").await;
     let agent = lab.report().await;
     let pc = until("PC", || {
