@@ -130,7 +130,7 @@ impl NodeKey {
         Self::from_seed(&random::<32>()?)
     }
 
-    fn from_seed(seed: &[u8]) -> Result<Self, IdentityError> {
+    pub(crate) fn from_seed(seed: &[u8]) -> Result<Self, IdentityError> {
         if seed.len() != 32 {
             return Err(IdentityError::new(
                 "Ed25519 private key must contain exactly 32 bytes",

@@ -395,3 +395,127 @@ fn read_heartbeat(body: &[u8]) -> Result<Heartbeat, Refusal> {
         Refusal::new(RefusalKind::Malformed, message)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Gateway, PictureNote, session_payload};
+    use crate::center::ControlCenter;
+    use crate::identity::{NodeKey, signed_message};
+    use crate::refusal::{Refusal, RefusalKind};
+    use crate::registry::tests::node;
+
+    /// Made by the Python model of pull request 45, with a key that protects nothing.
+    #[test]
+    fn a_session_is_signed_as_in_python() {
+        let key = NodeKey::from_seed(&[1; 32]).unwrap();
+        let id = |prefix: &str, digit: &str| format!("{prefix}-{}", digit.repeat(32));
+        let payload = session_payload(
+            &id("CC", "0"),
+            &id("NODE", "1"),
+            &id("BOOTID", "2"),
+            &"C".repeat(43),
+            &[0xab; 32],
+        );
+        assert_eq!(
+            key.sign(&signed_message("node-session", &payload)),
+            "sghMyUUc14srevjykUKEN8HGeINJOl6d_ERELWLDvQvRaA8j7n96lFHK1Rz0l1f2T5uRukHKLgq55rti_Fa6DQ"
+        );
+    }
+
+    fn kind<T>(result: Result<T, Refusal>) -> Option<RefusalKind> {
+        result.err().map(|error| error.kind)
+    }
+
+    struct Side {
+        _root: tempfile::TempDir,
+        center: ControlCenter,
+        gateway: Gateway,
+    }
+
+    impl Side {
+        fn new() -> Self {
+            let root = tempfile::tempdir().unwrap();
+            Self {
+                center: ControlCenter::open(root.path()).unwrap(),
+                _root: root,
+                gateway: Gateway::default(),
+            }
+        }
+
+        fn say(
+            &self,
+            token: Option<&str>,
+            call: &str,
+            what: &serde_json::Value,
+        ) -> Result<serde_json::Value, Refusal> {
+            let path = format!("/fleet/v1/{call}");
+            let token = token.map(|token| format!("Bearer {token}"));
+            let call = self.gateway.enter(&self.center, &path, token.as_deref())?;
+            let body = serde_json::to_vec(what).unwrap();
+            let picture = PictureNote::default();
+            self.gateway.answer(&self.center, &call, &picture, &body)
+        }
+
+        /// Sign in with a key, for a PC.
+        fn open(&self, key: &NodeKey, node: &str, boot: &str) -> Result<String, Refusal> {
+            let ask = json!({ "node_id": node });
+            let challenge = self.say(None, "session/challenge", &ask)?["challenge"].clone();
+            let (center, certificate) = (self.center.id(), self.center.certificate.digest());
+            let text = challenge.as_str().unwrap();
+            let signed = session_payload(center, node, boot, text, &certificate);
+            let proof = json!({
+                "node_id": node,
+                "boot_id": boot,
+                "challenge": challenge,
+                "proof_signature": key.sign(&signed_message("node-session", &signed)),
+            });
+            let answer = self.say(None, "session", &proof)?;
+            // The proof is for one time.
+            let again = self.say(None, "session", &proof);
+            assert_eq!(kind(again), Some(RefusalKind::Challenge));
+            Ok(answer["session_token"].as_str().unwrap().to_owned())
+        }
+    }
+
+    #[test]
+    fn only_the_owner_of_a_key_signs_in() {
+        let side = Side::new();
+        let (key, id) = node(&side.center.store, side.center.id());
+        let (other, _) = node(&side.center.store, side.center.id());
+        let profile = json!({
+            "name": "lab-1",
+            "os": "",
+            "argus_version": "",
+            "shares_details": false,
+        });
+        for token in [None, Some("x")] {
+            let result = side.say(token, "profile", &profile);
+            assert_eq!(kind(result), Some(RefusalKind::Session));
+        }
+        let wrong = side.open(&other, &id, "BOOTID-1");
+        assert_eq!(kind(wrong), Some(RefusalKind::Identity));
+        let unknown = side.open(&key, "NODE-1", "BOOTID-1");
+        assert_eq!(kind(unknown), Some(RefusalKind::Removed));
+        let first = side.open(&key, &id, "BOOTID-1").unwrap();
+        side.say(Some(&first), "profile", &profile).unwrap();
+        // A newer session takes the place of the older one.
+        let second = side.open(&key, &id, "BOOTID-2").unwrap();
+        let old = side.say(Some(&first), "profile", &profile);
+        assert_eq!(kind(old), Some(RefusalKind::Session));
+        side.say(Some(&second), "profile", &profile).unwrap();
+        for (call, what, expected) in [
+            ("profile", json!({ "name": 1 }), RefusalKind::Malformed),
+            ("nothing", json!({}), RefusalKind::Unknown),
+            ("runs/RUN-1/stop", json!({}), RefusalKind::Unknown),
+            ("heartbeat", json!({}), RefusalKind::Malformed),
+        ] {
+            let result = side.say(Some(&second), call, &what);
+            assert_eq!(kind(result), Some(expected), "{call}");
+        }
+        side.center.remove(&id).unwrap();
+        let gone = side.say(Some(&second), "profile", &profile);
+        assert_eq!(kind(gone), Some(RefusalKind::Removed));
+    }
+}

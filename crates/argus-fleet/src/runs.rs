@@ -760,7 +760,7 @@ mod tests {
     #[test]
     fn a_run_is_copied_and_followed() {
         let (folder, store) = store();
-        let (_, node) = node(&store);
+        let (_, node) = node(&store, CENTER);
         let (events, folder) = (events(), folder.path());
         let send =
             |from: usize, to: usize| store.add_events(&node, RUN, &events[from..to], NOW + 1.0);
@@ -807,8 +807,8 @@ mod tests {
     #[test]
     fn other_events_are_refused() {
         let (_folder, store) = store();
-        let (_, first) = node(&store);
-        let (_, second) = node(&store);
+        let (_, first) = node(&store, CENTER);
+        let (_, second) = node(&store, CENTER);
         store.announce(&first, RUN, told(false, ""), NOW).unwrap();
         let mut events = events();
         store.add_events(&first, RUN, &events[..2], NOW).unwrap();
@@ -846,7 +846,7 @@ mod tests {
             ("", "interrupted"),
         ] {
             let (_folder, store) = store();
-            let (_, node) = node(&store);
+            let (_, node) = node(&store, CENTER);
             store.announce(&node, RUN, told(false, ""), NOW).unwrap();
             store.add_events(&node, RUN, &events()[..8], NOW).unwrap();
             store
@@ -862,7 +862,7 @@ mod tests {
     #[test]
     fn details_are_kept_only_while_they_are_shared() {
         let (folder, store) = store();
-        let (_, node) = node(&store);
+        let (_, node) = node(&store, CENTER);
         let picture = || {
             let result = store.put_picture(&node, RUN, JPEG, NOW, "OBS-1", NOW);
             (kind(result), value(&store, "frame_json").is_some())
@@ -888,7 +888,7 @@ mod tests {
     #[test]
     fn a_picture_goes_away_with_the_end() {
         let (folder, store) = store();
-        let (_, node) = node(&store);
+        let (_, node) = node(&store, CENTER);
         share(&store, &node, true);
         store.announce(&node, RUN, told(false, ""), NOW).unwrap();
         store
@@ -918,7 +918,7 @@ mod tests {
     #[test]
     fn removing_a_pc_removes_its_copies() {
         let (folder, store) = store();
-        let (_, node) = node(&store);
+        let (_, node) = node(&store, CENTER);
         store.announce(&node, RUN, told(false, ""), NOW).unwrap();
         store.add_events(&node, RUN, &events()[..2], NOW).unwrap();
         store.remove_node(&node, "a test", NOW).unwrap();
@@ -936,7 +936,7 @@ mod tests {
     #[test]
     fn old_runs_go_away() {
         let (folder, store) = store();
-        let (_, node) = node(&store);
+        let (_, node) = node(&store, CENTER);
         for number in 0..205 {
             let run = format!("RUN-{number}");
             let now = NOW + f64::from(number);

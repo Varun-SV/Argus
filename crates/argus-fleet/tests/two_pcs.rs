@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use argus_fleet::{
-    Agent, ControlCenter, Membership, Observer, Presence, RunSummary, State, Trouble, Watching,
-    join, leave,
+    Agent, ControlCenter, Membership, Observer, Page, Presence, RunSummary, State, Trouble,
+    Watching, join, leave,
 };
 use tempfile::TempDir;
 
@@ -287,5 +287,67 @@ async fn nothing_is_said_to_somebody_else() {
             .is_empty()
     );
     agent.stop().await;
+    watching.stop().await;
+}
+
+/// Ask the page for something, as a program on this PC could.
+async fn ask(url: &str, cookie: Option<&str>, host: Option<&str>) -> reqwest::Response {
+    // Another request may have done it already.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let mut request = client.get(url);
+    for (name, value) in [("cookie", cookie), ("host", host)] {
+        if let Some(value) = value {
+            request = request.header(name, value);
+        }
+    }
+    request.send().await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_is_for_who_has_its_link() {
+    let desk = Pc::new();
+    let (watching, _center) = desk.watch(0);
+    let page = Page::start(desk.root()).unwrap();
+    let url = page.url();
+    let (address, _) = url.split_once('?').unwrap();
+    assert!(fs::read_to_string(page.link()).unwrap().contains(&url));
+    for (url, status) in [(address, 401), (&format!("{address}?token=x"), 403)] {
+        assert_eq!(ask(url, None, None).await.status(), status, "{url}");
+    }
+    let answer = ask(&url, None, None).await;
+    assert_eq!(answer.status(), 303);
+    assert_eq!(answer.headers()["location"], "/");
+    let cookie = answer.headers()["set-cookie"].to_str().unwrap().to_owned();
+    assert!(cookie.contains("HttpOnly; SameSite=Strict"), "{cookie}");
+    let cookie = Some(cookie.split(';').next().unwrap());
+
+    let html = ask(address, cookie, None).await;
+    assert_eq!(html.status(), 200);
+    let rules = html.headers()["content-security-policy"].to_str().unwrap();
+    assert!(rules.starts_with("default-src 'none'"), "{rules}");
+    for part in ["page.js", "view.js", "page.css", "api/fleet"] {
+        let answer = ask(&format!("{address}{part}"), cookie, None).await;
+        assert_eq!(answer.status(), 200, "{part}");
+    }
+    for part in [
+        "api/runs/RUN-1",
+        "api/runs/RUN-1/picture",
+        "settings.json",
+        "../x",
+    ] {
+        let answer = ask(&format!("{address}{part}"), cookie, None).await;
+        assert_eq!(answer.status(), 404, "{part}");
+    }
+    // A name that somebody gave the address of this PC.
+    let answer = ask(address, cookie, Some("evil.example:80")).await;
+    assert_eq!(answer.status(), 403);
+    let link = page.link().to_owned();
+    page.stop().await;
+    assert!(!link.exists());
     watching.stop().await;
 }

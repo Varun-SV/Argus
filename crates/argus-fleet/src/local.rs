@@ -17,7 +17,7 @@ use crate::files::{self, clean};
 use crate::store::now;
 
 /// A run that writes nothing for so long has probably ended without saying so.
-const QUIET: f64 = 30.0 * 60.0;
+const QUIET: f64 = 15.0 * 60.0;
 /// The run history has the name of a test, and comes a little after the evidence.
 const WAIT_FOR_NAME: Duration = Duration::from_secs(10);
 /// So many events are read before they are sent.
@@ -41,6 +41,12 @@ pub struct Project {
 }
 
 impl Projects {
+    /// Those of this PC. `root` is the folder of the Fleet.
+    #[must_use]
+    pub fn of(root: &Path) -> Self {
+        Self::in_folder(&root.join("node"))
+    }
+
     pub(crate) fn in_folder(node: &Path) -> Self {
         Self {
             file: node.join("projects.json"),
@@ -67,6 +73,7 @@ impl Projects {
         let mut list = self.list()?;
         if list.iter().all(|project| project.path != path) {
             list.push(Project { path, since: now() });
+            files::private_folder(self.file.parent().unwrap_or(Path::new(".")))?;
             files::write_json(&self.file, &list)?;
         }
         Ok(())

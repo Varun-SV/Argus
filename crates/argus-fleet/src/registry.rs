@@ -74,6 +74,11 @@ impl Store {
         let (id, secret) = (new_id("BOOT")?, encode(&random::<32>()?));
         let (expires_at, digest) = (now + seconds, digest_of_secret(&self.center, &secret));
         self.with(|database| {
+            // Nobody asks about those any more.
+            database.execute(
+                "DELETE FROM bootstrap_credentials WHERE consumed_at IS NULL AND expires_at < ?1",
+                [now - 86400.0],
+            )?;
             database.execute(
                 "INSERT INTO bootstrap_credentials(credential_id, control_center_id, \
                  secret_digest, expires_at, created_at) VALUES(?1, ?2, ?3, ?4, ?5)",
@@ -626,19 +631,19 @@ pub(crate) mod tests {
         store.enroll(request, &credential.id, credential.secret.expose(), now)
     }
 
-    fn request(key: &NodeKey) -> EnrollmentRequest {
-        EnrollmentRequest::new(&new_id("ENROLL").unwrap(), CENTER, key).unwrap()
+    fn request(key: &NodeKey, center: &str) -> EnrollmentRequest {
+        EnrollmentRequest::new(&new_id("ENROLL").unwrap(), center, key).unwrap()
     }
 
     /// A PC that has joined.
-    pub(crate) fn node(store: &Store) -> (NodeKey, String) {
+    pub(crate) fn node(store: &Store, center: &str) -> (NodeKey, String) {
         let key = NodeKey::generate().unwrap();
         let credential = store.new_credential(600.0, NOW).unwrap();
-        let request = request(&key);
+        let request = request(&key, center);
         let answer = join(store, &request, &credential, NOW).unwrap();
         let id = answer.node_id;
         let message =
-            EnrollmentAcknowledgement::new(&request.enrollment_request_id, &id, CENTER, &key);
+            EnrollmentAcknowledgement::new(&request.enrollment_request_id, &id, center, &key);
         let answer = store.acknowledge(&message, NOW).unwrap();
         assert_eq!(answer.state, "active");
         (key, id)
@@ -656,7 +661,7 @@ pub(crate) mod tests {
         let (_folder, store) = store();
         let credential = store.new_credential(600.0, NOW).unwrap();
         let key = NodeKey::generate().unwrap();
-        let first = request(&key);
+        let first = request(&key, CENTER);
         let answer = join(&store, &first, &credential, NOW + 600.0).unwrap();
         assert_eq!(answer.state, "pending_ack");
         // The answer got lost, and the PC asks again, even much later.
@@ -666,15 +671,15 @@ pub(crate) mod tests {
         let error = store.active_node(&answer.node_id).unwrap_err();
         assert_eq!(error.kind, RefusalKind::Removed);
 
-        let other = request(&NodeKey::generate().unwrap());
+        let other = request(&NodeKey::generate().unwrap(), CENTER);
         let error = message(join(&store, &other, &credential, NOW));
         assert!(error.contains("consumed"), "{error}");
         // The same key with a new request would be a second PC.
         let second = store.new_credential(600.0, NOW).unwrap();
-        let error = message(join(&store, &request(&key), &second, NOW));
+        let error = message(join(&store, &request(&key, CENTER), &second, NOW));
         assert!(error.contains("already bound"), "{error}");
         // The same request with another key is somebody else.
-        let mut stolen = request(&NodeKey::generate().unwrap());
+        let mut stolen = request(&NodeKey::generate().unwrap(), CENTER);
         stolen.enrollment_request_id = first.enrollment_request_id;
         assert!(join(&store, &stolen, &second, NOW).is_err());
     }
@@ -682,7 +687,7 @@ pub(crate) mod tests {
     #[test]
     fn a_wrong_or_old_secret_lets_nobody_join() {
         let (_folder, store) = store();
-        let request = request(&NodeKey::generate().unwrap());
+        let request = request(&NodeKey::generate().unwrap(), CENTER);
         let credential = store.new_credential(600.0, NOW).unwrap();
         let error = message(join(&store, &request, &credential, NOW + 600.5));
         assert!(error.contains("expired"), "{error}");
@@ -705,7 +710,7 @@ pub(crate) mod tests {
     #[test]
     fn a_removed_pc_stays_out() {
         let (folder, store) = store();
-        let (key, id) = node(&store);
+        let (key, id) = node(&store, CENTER);
         assert_eq!(
             store.active_node(&id).unwrap(),
             (key.public_key_b64(), None)
@@ -782,7 +787,7 @@ pub(crate) mod tests {
     #[test]
     fn heartbeats_go_forward_only() {
         let (_folder, store) = store();
-        let (key, id) = node(&store);
+        let (key, id) = node(&store, CENTER);
         let beat = |start, sequence, previous| {
             store.heartbeat(&heartbeat(&key, &id, start, sequence, previous), NOW)
         };
@@ -799,7 +804,7 @@ pub(crate) mod tests {
         assert!(message(beat('a', 8, None)).contains("does not prove"));
         assert!(message(beat('a', 8, Some('b'))).contains("retired"));
         // Not with the key of somebody else.
-        let (other, _) = node(&store);
+        let (other, _) = node(&store, CENTER);
         let error = store.heartbeat(&heartbeat(&other, &id, 'b', 2, None), NOW);
         assert!(message(error).contains("key does not match"));
         // Nor with other content under the same name.
@@ -812,7 +817,7 @@ pub(crate) mod tests {
     #[test]
     fn old_heartbeats_go_away() {
         let (_folder, store) = store();
-        let (key, id) = node(&store);
+        let (key, id) = node(&store, CENTER);
         for sequence in 1..=800 {
             store
                 .heartbeat(&heartbeat(&key, &id, 'a', sequence, None), NOW)
@@ -832,7 +837,7 @@ pub(crate) mod tests {
     #[test]
     fn a_clock_is_measured() {
         let (_folder, store) = store();
-        let (key, id) = node(&store);
+        let (key, id) = node(&store, CENTER);
         store
             .heartbeat(&heartbeat(&key, &id, 'a', 1, None), NOW)
             .unwrap();
