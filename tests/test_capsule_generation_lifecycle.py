@@ -10,6 +10,7 @@ import pytest
 
 from argus.capsule.base import (
     CapsuleCleanupError,
+    CapsuleError,
     CapsuleHandle,
     CapsuleProvider,
     CapsuleProviderCapabilities,
@@ -340,6 +341,78 @@ def test_failed_media_rendering_destroys_secrets_and_abandons_generation(tmp_pat
     env.close()
 
 
+def test_interrupted_startup_is_cleaned_up_and_not_retried(tmp_path, monkeypatch):
+    env, provider = _environment(tmp_path)
+
+    def interrupted(handle, request):
+        provider.starts.append(request)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(provider, "start_existing", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        env.prepare()
+    assert [request.control_generation for request in provider.starts] == [1]
+    assert provider.destroyed == 1
+    assert not provider.attached[0].exists()
+    assert not list((env.settings.resolved_control_root / "bootstrap-attempts").iterdir())
+    record = CapsuleControlRegistry(env.settings.resolved_control_root).load(env._capsule_id)
+    assert record.lifecycle_state == CapsuleLifecycleState.DESTROYED.value
+
+
+@pytest.mark.parametrize("failing", ["stop_existing", "detach_bootstrap", "destroy"])
+def test_an_interrupt_stays_one_when_the_clean_up_fails(tmp_path, monkeypatch, caplog, failing):
+    env, provider = _environment(tmp_path)
+
+    def interrupted(handle, request):
+        provider.starts.append(request)
+        raise KeyboardInterrupt
+
+    def busy(*args):
+        raise CapsuleError("virtual switch is busy")
+
+    monkeypatch.setattr(provider, "start_existing", interrupted)
+    monkeypatch.setattr(provider, failing, busy)
+    with pytest.raises(KeyboardInterrupt):
+        env.prepare()
+    assert len(provider.starts) == 1
+    assert "virtual switch is busy" in caplog.text
+
+
+@pytest.mark.parametrize("error, reported", [
+    (CapsuleError("guest got no address within 120 seconds"), "guest got no address within 120 seconds"),
+    (OSError("/private/path and other host detail"), "(OSError)"),
+])
+def test_failed_startup_reports_a_safe_cause(tmp_path, monkeypatch, error, reported):
+    env, provider = _environment(tmp_path)
+
+    def fail(handle, request):
+        raise error
+
+    monkeypatch.setattr(provider, "start_existing", fail)
+    with pytest.raises(ExecutionEnvironmentError) as raised:
+        env.prepare()
+    assert reported in str(raised.value)
+    assert "/private/path" not in str(raised.value)
+
+
+def test_uncertain_cleanup_names_the_cause_and_what_was_kept(tmp_path, monkeypatch):
+    env, provider = _environment(tmp_path)
+
+    def fail_start(handle, request):
+        raise CapsuleError("guest got no address")
+
+    def fail_destroy(handle):
+        raise CapsuleError("virtual switch is busy")
+
+    monkeypatch.setattr(provider, "start_existing", fail_start)
+    monkeypatch.setattr(provider, "destroy", fail_destroy)
+    with pytest.raises(ExecutionEnvironmentError) as raised:
+        env.prepare()
+    message = str(raised.value)
+    for part in ("guest got no address", "virtual switch is busy", "Argus-stable", str(provider.root)):
+        assert part in message
+
+
 def test_start_reply_failure_stops_the_same_capsule_before_retry(tmp_path, monkeypatch):
     env, provider = _environment(tmp_path)
     original = provider.start_existing
@@ -510,6 +583,22 @@ def test_host_restart_restores_quarantined_reference_without_adopting_lost_state
     (env.settings.resolved_control_root / (retained.capsule_id + ".json")).unlink()
     with pytest.raises(ExecutionEnvironmentError, match="durable ownership is invalid"):
         fresh.restore_failure(metadata)
+
+
+def test_kept_capsule_is_not_started_under_other_network_settings(tmp_path):
+    env, provider = _environment(tmp_path)
+    env.prepare()
+    env.record_failure("assertion")
+    env.close()
+    metadata = Path(env._retained_failure.root_dir) / "failure-capsule.json"
+    env._retained_failure.persist(metadata)
+    wider = replace(env.settings, network_mode="allowlist", egress_allowlist=("10.0.0.0/8",))
+    fresh = SecureCapsuleExecutionEnvironment("cli", wider, provider=provider, client_factory=LifecycleClient)
+    fresh.restore_failure(metadata)
+    starts = len(provider.starts)
+    with pytest.raises(ExecutionEnvironmentError, match="other network settings"):
+        fresh.reconnect_failure()
+    assert len(provider.starts) == starts
 
 
 def test_restored_mode_policy_uses_retained_mode_before_provider_mutation(tmp_path):

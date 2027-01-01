@@ -179,8 +179,8 @@ def test_libvirt_builder_uses_verified_source_and_private_seed(
             return '{"format":"qcow2","virtual-size":68719476736}'
         elif "net-dumpxml" in command:
             return "<network><name>argus-local</name><bridge name='virbr9'/></network>"
-        elif "net-info" in command:
-            return "Name: argus-local\nActive: yes"
+        elif "net-list" in command:
+            return "default\nargus-local"
         elif "domstate" in command:
             return "shut off"
         elif "define" in command:

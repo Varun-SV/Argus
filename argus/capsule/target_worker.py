@@ -298,9 +298,14 @@ class TargetWorkerAdapter(Adapter):
             try:
                 self._child.wait(timeout=5)
             finally:
-                self._child.stdin.close()
-                self._child.stdout.close()
-                self._child = None
+                child, self._child = self._child, None
+                for stream in (child.stdin, child.stdout):
+                    try:
+                        stream.close()
+                    except OSError:
+                        # A worker that died early leaves unsent bytes behind. That must
+                        # not replace the reason the operation failed.
+                        pass
         except subprocess.TimeoutExpired:
             raise AdapterError("target worker teardown is uncertain") from None
 
