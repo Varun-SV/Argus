@@ -154,10 +154,22 @@ pub(crate) struct Taken {
     actions: Vec<Recorded>,
     /// Why it can't be recorded.
     problem: Option<String>,
-    /// What is typed next goes into a field for a secret.
-    is_in_secret: bool,
+    /// Where a text goes that is typed without an element.
+    keyboard: Keyboard,
     /// All that the test itself says.
     given: String,
+}
+
+/// What has the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Keyboard {
+    /// Nobody can tell. A key such as Tab can lead anywhere.
+    #[default]
+    Unknown,
+    /// A field that shows what it holds.
+    Plain,
+    /// A field for a secret.
+    Secret,
 }
 
 impl Taken {
@@ -183,9 +195,11 @@ impl Taken {
 
     /// An action of the recording was done again.
     pub(crate) fn again(&mut self, action: &Recorded) {
-        if action.on.is_some() {
-            self.is_in_secret = !action.secrets.is_empty();
-        }
+        self.keyboard = if action.secrets.is_empty() {
+            Keyboard::Unknown
+        } else {
+            Keyboard::Secret
+        };
         self.actions.push(action.clone());
     }
 
@@ -220,20 +234,35 @@ impl Taken {
         let on = element.map(|id| Target::of(id, seen)).transpose()?;
         if let Some(id) = element {
             let element = seen.elements.iter().find(|element| element.id == id);
-            self.is_in_secret = element.is_some_and(is_for_secret);
+            self.keyboard = match element {
+                Some(element) if is_for_secret(element) => Keyboard::Secret,
+                Some(element) if element.value.is_some() => Keyboard::Plain,
+                _ => Keyboard::Unknown,
+            };
         } else if seen.address.is_none() {
-            self.is_in_secret = asks_for_secret(seen);
+            self.keyboard = if asks_for_secret(seen) {
+                Keyboard::Secret
+            } else {
+                Keyboard::Plain
+            };
         }
         let mut secrets = Vec::new();
+        let writes = match action.kind() {
+            Kind::Type { text, .. } => !text.is_empty(),
+            Kind::Key(key) => key.key().chars().count() == 1 && !key.ctrl() && !key.alt(),
+            _ => false,
+        };
+        if writes && self.keyboard == Keyboard::Unknown && on.is_none() {
+            return Err("it types without saying where, and that could be a secret".to_owned());
+        }
         match action.kind() {
-            Kind::Type { text, .. } if self.is_in_secret && !text.is_empty() => {
+            Kind::Type { text, .. } if writes && self.keyboard == Keyboard::Secret => {
                 secrets.push(text.clone());
             }
-            Kind::Key(key) if self.is_in_secret && key.key().chars().count() == 1 => {
-                if !key.ctrl() && !key.alt() {
-                    return Err("it types a secret key by key".to_owned());
-                }
+            Kind::Key(_) if writes && self.keyboard == Keyboard::Secret => {
+                return Err("it types a secret key by key".to_owned());
             }
+            Kind::Key(_) => self.keyboard = Keyboard::Unknown,
             Kind::Type { text, .. } | Kind::Run(text) | Kind::Navigate(text) => {
                 secrets = secret::given_in(text)?;
                 let is_choice = on.as_ref().is_some_and(|on| on.kind == "select");
@@ -446,5 +475,37 @@ mod tests {
         let mut taken = Taken::default();
         taken.add(&json!({"action": "type", "text": "abc"}), &program);
         assert_eq!(taken.actions().unwrap()[0].secrets, ["abc"]);
+    }
+
+    #[test]
+    fn nobody_guesses_where_a_text_goes() {
+        let field = |id, name: &str, value: Option<&str>| Element {
+            kind: "input".to_owned(),
+            value: value.map(str::to_owned),
+            ..element(id, name, None)
+        };
+        let fields = vec![field(0, "User", Some("")), field(1, "Word", None)];
+        let seen = page(fields);
+        let done = |actions: &[Value]| {
+            let mut taken = Taken::new(String::new());
+            for action in actions {
+                taken.add(action, &seen);
+            }
+            taken
+                .actions()
+                .map(|actions| actions.last().unwrap().secrets.clone())
+        };
+        let click = |id: i64| json!({"action": "click", "element_id": id});
+        let user = json!({"action": "type", "element_id": 0, "text": "maria"});
+        let tab = json!({"action": "key", "keys": "tab"});
+        let typed = json!({"action": "type", "text": "abc"});
+        let letter = json!({"action": "key", "keys": "a"});
+        assert_eq!(done(&[click(0), typed.clone()]), Ok(Vec::new()));
+        assert_eq!(done(&[click(1), typed.clone()]), Ok(vec!["abc".to_owned()]));
+        assert!(done(&[user.clone(), tab.clone()]).is_ok());
+        for last in [typed, letter] {
+            assert!(done(&[user.clone(), tab.clone(), last.clone()]).is_err());
+            assert!(done(&[last]).is_err());
+        }
     }
 }

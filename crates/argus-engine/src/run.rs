@@ -359,7 +359,9 @@ impl<'a> Run<'a> {
                 self.add(result, skip(why));
                 continue;
             }
-            let over = watch.is_over();
+            // What came of a check is known if it has decided about the step before it.
+            let is_decided = watch.decided.contains_key(&index) && !watch.stop.is_stopped();
+            let over = watch.is_over().filter(|_| !is_decided);
             if let Some(reason) = over.as_ref().filter(|_| !is_teardown) {
                 self.add(result, skip(&format!("skipped: {reason}")));
                 (course.failed, is_told) = (true, true);

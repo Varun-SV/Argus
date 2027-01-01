@@ -6,6 +6,7 @@ mod common;
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use argus_adapters::{Abilities, Ability, Adapter, AdapterError, Element, Elements, Observation};
 use argus_core::actions::{Action, Click, Kind, Scope};
@@ -33,6 +34,8 @@ struct Shop {
     /// What follows after signing in, and how many seconds later.
     answer: Option<&'static str>,
     takes: f64,
+    /// How long a look takes.
+    look: Duration,
     /// It goes away again, and then there is something else.
     is_brief: bool,
     /// Signing in asks once more.
@@ -63,6 +66,7 @@ impl Shop {
             heading: "Welcome",
             answer: Some("Hello"),
             takes: 1.0,
+            look: Duration::ZERO,
             is_brief: false,
             asks_again: false,
             user: String::new(),
@@ -112,19 +116,8 @@ impl Shop {
         }
         elements
     }
-}
 
-impl Adapter for Shop {
-    fn name(&self) -> &'static str {
-        "browser"
-    }
-
-    fn launch(&mut self, _: &str, _: &Stop) -> Result<(), AdapterError> {
-        (self.signed_in, self.asked) = (None, false);
-        Ok(())
-    }
-
-    fn observe(&mut self, _: bool) -> Result<Observation, AdapterError> {
+    fn see(&self) -> Observation {
         let mut seen = Observation::new("Shop");
         let is_inside = self.is_inside();
         let page = if is_inside { "list" } else { "login" };
@@ -154,11 +147,27 @@ impl Adapter for Shop {
             actions: None,
         });
         seen.elements = elements.collect();
-        Ok(seen)
+        seen
+    }
+}
+
+impl Adapter for Shop {
+    fn name(&self) -> &'static str {
+        "browser"
+    }
+
+    fn launch(&mut self, _: &str, _: &Stop) -> Result<(), AdapterError> {
+        (self.signed_in, self.asked) = (None, false);
+        Ok(())
+    }
+
+    fn observe(&mut self, _: bool) -> Result<Observation, AdapterError> {
+        self.clock.sleep(self.look, &Stop::default());
+        Ok(self.see())
     }
 
     fn address(&mut self) -> Result<Option<String>, AdapterError> {
-        self.observe(false).map(|seen| seen.address)
+        Ok(self.see().address)
     }
 
     fn abilities(&mut self) -> Abilities {
@@ -310,6 +319,8 @@ const SIGNS_IN: [&str; 3] = ["User=maria", "Word=hunter2", "Sign in"];
 /// A project and what happened in its last run.
 struct Project {
     folder: TempDir,
+    /// When the time of the run is up.
+    until: Option<u64>,
     warnings: Vec<String>,
 }
 
@@ -317,6 +328,7 @@ impl Project {
     fn new() -> Self {
         Self {
             folder: tempfile::tempdir().unwrap(),
+            until: None,
             warnings: Vec::new(),
         }
     }
@@ -337,7 +349,7 @@ impl Project {
             policy: None,
             replay,
             stop: &Stop::default(),
-            limit: &TimeLimit(None, clock.clone()),
+            limit: &TimeLimit(self.until, clock.clone()),
             clock: &clock,
             signer: None,
             follower: None,
@@ -589,6 +601,29 @@ fn what_is_there_for_a_moment_is_looked_for_once() {
             result.steps
         );
         assert_eq!(result.steps.len(), 3);
+    }
+}
+
+/// Its time was up while Argus looked for the last time, and what it saw counts.
+#[test]
+fn what_is_known_counts_after_the_time_is_up() {
+    let mut shop = Shop::new();
+    let mut project = learned(&mut shop);
+    (shop.takes, shop.look) = (0.0, Duration::from_millis(500));
+    for replay in [Replay::Only, Replay::Auto] {
+        let now = shop.clock.now();
+        let full = now.as_secs() + 1;
+        shop.clock
+            .sleep(Duration::from_secs(full) - now, &Stop::default());
+        // Three actions with their looks and pauses take 2.7 seconds.
+        project.until = Some(full + 3);
+        let result = project.run(TEST, &mut shop, &Script::away(), replay);
+        assert_eq!(
+            of(&result),
+            ("pass", Some("replayed")),
+            "{:?}",
+            result.steps
+        );
     }
 }
 

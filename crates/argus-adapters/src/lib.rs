@@ -97,6 +97,15 @@ pub trait Adapter: fmt::Debug + Send {
         Ok(())
     }
 
+    /// The addresses of the frames in the page, if this action gets to one of them. A frame
+    /// shows a page of its own, and that can be anybody's. Call it after [`reach`](Self::reach).
+    ///
+    /// # Errors
+    /// Nobody can tell.
+    fn frames(&mut self, _: &Action) -> Result<Vec<String>, AdapterError> {
+        Ok(Vec::new())
+    }
+
     /// Carry out an action. The answer is a short note for the model on what happened.
     ///
     /// # Errors

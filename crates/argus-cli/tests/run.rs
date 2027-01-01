@@ -305,19 +305,26 @@ fn a_test_runs_again_without_a_model() {
 fn site(page: String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\
+         connection: close\r\n\r\n",
+        page.len()
+    );
+    let answer = head + &page;
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let mut reader = BufReader::new(stream.unwrap());
-            let mut line = String::new();
-            while reader.read_line(&mut line).is_ok_and(|length| length > 2) {
-                line.clear();
-            }
-            let head = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\
-                 connection: close\r\n\r\n",
-                page.len()
-            );
-            let _ = reader.into_inner().write_all((head + &page).as_bytes());
+            let Ok(stream) = stream else { continue };
+            let answer = answer.clone();
+            // A browser may open a connection that it doesn't use yet. The others can't wait
+            // for it.
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|length| length > 2) {
+                    line.clear();
+                }
+                let _ = reader.into_inner().write_all(answer.as_bytes());
+            });
         }
     });
     address
@@ -518,6 +525,43 @@ fn a_website_is_tested_within_its_limits() {
             "{}",
             questions[7]
         );
+    }
+}
+
+/// A page can show one of somebody else inside of it. The limits hold there too (UNT-02).
+#[test]
+fn a_frame_of_somebody_else_is_out_of_bounds() {
+    let Some(browser) = browser() else { return };
+    let other = site("<button onclick='parent.postMessage(1, \"*\")'>Pay</button>".to_owned());
+    let shop = site(format!(
+        "<title>Shop</title><iframe style='border:0;display:block' src='{other}/pay'></iframe>\
+         <script>onmessage = () => document.title = 'Paid'</script>"
+    ));
+    let pay = json!({"action": "click", "x": 20, "y": 20});
+    let done = json!({"action": "done", "success": true, "note": "done"});
+    for (may_pay, code) in [(true, 0), (false, 2)] {
+        let allowed = if may_pay { vec![other.clone()] } else { vec![] };
+        let test = json!({
+            "target": {"adapter": "browser", "launch": shop},
+            "allow": {"origins": allowed},
+            "steps": [
+                "Pay",
+                {"assert": {"page_title_contains": if may_pay { "Paid" } else { "Shop" }}},
+            ],
+        });
+        // The frame may need a moment to be there, and then another one for its button.
+        let wait = json!({"action": "wait", "seconds": 1});
+        let (pay, done) = (pay.clone(), done.clone());
+        let (model, _) = ollama(vec![wait.clone(), pay.clone(), wait, pay, done]);
+        let here = project(&model, &test);
+        let settings = here.path().join(".argus/config.yaml");
+        let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        config["browser"] = browser.clone();
+        fs::write(settings, config.to_string()).unwrap();
+        let (exit_code, text) = run(here.path(), &["run"]);
+        assert_eq!(exit_code, code, "{text}");
+        let hint = text.contains("the model wanted to do something that this test doesn't allow");
+        assert_eq!(hint, !may_pay, "{text}");
     }
 }
 
