@@ -93,6 +93,23 @@ impl EvidenceReader {
         })
     }
 
+    /// Go on behind an event that another reader has read: its number, and the
+    /// [`Self::position`] behind it. What comes before isn't read again.
+    ///
+    /// # Errors
+    /// As for [`Self::open`].
+    pub fn open_after(
+        run_dir: &Path,
+        run: RunId,
+        last_sequence: u64,
+        position: u64,
+    ) -> Result<Self, EvidenceError> {
+        let mut reader = Self::open(run_dir, run)?;
+        reader.lines.last_sequence = last_sequence;
+        reader.position = position;
+        Ok(reader)
+    }
+
     /// The events that came since the last call, or a part of them if there are many. Empty
     /// if there are none.
     ///

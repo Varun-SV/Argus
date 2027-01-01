@@ -6,9 +6,10 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use argus_ates::{EvidenceReader, RunId};
+use argus_ates::{Event, EvidenceError, EvidenceReader, RunId};
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _, Row, params};
 use serde::Serialize;
 use serde_json::Value;
@@ -226,6 +227,43 @@ pub struct EventView {
 #[derive(Debug, Clone)]
 pub struct Observer {
     root: PathBuf,
+    /// Where the events end that were asked for last. Whoever follows a run asks for the next
+    /// ones.
+    place: Arc<Mutex<Option<Place>>>,
+}
+
+/// The end of an event in the copy of a run. The default is the start of the file.
+#[derive(Debug, Clone, Default)]
+struct Place {
+    folder: PathBuf,
+    sequence: u64,
+    position: u64,
+}
+
+impl Place {
+    /// Read on from here. Returns events after the one with this number.
+    fn read_on(&mut self, run: &RunId, after: u64) -> Result<Vec<Event>, EvidenceError> {
+        let mut reader =
+            EvidenceReader::open_after(&self.folder, run.clone(), self.sequence, self.position)?;
+        let mut found = Vec::new();
+        while found.len() < MOST_EVENTS {
+            let lines = reader.read_new_lines()?;
+            if lines.is_empty() {
+                break;
+            }
+            for (event, line) in lines {
+                if found.len() == MOST_EVENTS {
+                    break;
+                }
+                self.sequence = event.sequence;
+                self.position += line.len() as u64 + 1;
+                if event.sequence > after {
+                    found.push(event);
+                }
+            }
+        }
+        Ok(found)
+    }
 }
 
 /// A run as the database has it.
@@ -275,6 +313,7 @@ impl Observer {
     pub fn new(root: &Path) -> Self {
         Self {
             root: root.to_owned(),
+            place: Arc::default(),
         }
     }
 
@@ -516,29 +555,40 @@ impl Observer {
             Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?))
         })?;
         let receipts: HashMap<i64, f64> = receipts.collect::<Result<_, _>>()?;
+        if receipts.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
         let id = run.id.parse::<RunId>();
         let id = id.map_err(|_| Refusal::rejected("invalid run id"))?;
         let folder = copy_folder(&self.folder(), &run.pc, &id);
-        let mut reader = EvidenceReader::open(&folder, id)?;
-        let mut found = Vec::new();
-        while found.len() < MOST_EVENTS {
-            let events = reader.read_new()?;
-            if events.is_empty() {
-                break;
+        let known = || self.place.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = known().take();
+        let last = last.filter(|place| place.folder == folder && place.sequence <= after);
+        let mut place = last.unwrap_or_default();
+        place.folder = folder;
+        let events = match place.read_on(&id, after) {
+            // The copy may have been made anew since then.
+            Err(_) if place.position > 0 => {
+                let folder = std::mem::take(&mut place.folder);
+                place = Place {
+                    folder,
+                    ..Place::default()
+                };
+                place.read_on(&id, after)?
             }
-            let events = events.into_iter().filter(|event| event.sequence > after);
-            found.extend(events.map(|event| {
-                let receipt = i64::try_from(event.sequence).ok();
-                EventView {
-                    sequence: event.sequence,
-                    kind: event.kind.name(),
-                    occurred_at: event.occurred_at.to_string(),
-                    received_at: receipt.and_then(|sequence| receipts.get(&sequence).copied()),
-                }
-            }));
-        }
-        found.truncate(MOST_EVENTS);
-        Ok(Some(found))
+            events => events?,
+        };
+        *known() = Some(place);
+        let events = events.into_iter().map(|event| {
+            let receipt = i64::try_from(event.sequence).ok();
+            EventView {
+                sequence: event.sequence,
+                kind: event.kind.name(),
+                occurred_at: event.occurred_at.to_string(),
+                received_at: receipt.and_then(|sequence| receipts.get(&sequence).copied()),
+            }
+        });
+        Ok(Some(events.collect()))
     }
 }
 
@@ -625,8 +675,11 @@ fn picture(run: &Found, pc: &Pc) -> PictureView {
 
 #[cfg(test)]
 mod tests {
-    use super::{Observer, Presence, folder_of};
-    use crate::registry::tests::{CENTER, node};
+    use std::fs;
+
+    use super::{Observer, Presence, copy_folder, folder_of};
+    use crate::registry::tests::{CENTER, NOW, node};
+    use crate::runs::tests::{RUN, events, told};
     use crate::store::Store;
 
     /// The owner can take it out again, even if it never reports.
@@ -641,5 +694,45 @@ mod tests {
         };
         assert_eq!((pc.id.as_str(), pc.name.as_str()), (&*id, "New PC"));
         assert_eq!(pc.state, Presence::Offline);
+    }
+
+    /// An open log asks every two seconds, and a run can have very many events.
+    #[test]
+    fn what_was_read_is_not_read_again() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(&folder_of(root.path()), CENTER).unwrap();
+        let (_, pc) = node(&store, CENTER);
+        store.announce(&pc, RUN, told(false, ""), NOW).unwrap();
+        let observer = Observer::new(root.path());
+        let numbers = |observer: &Observer, after| {
+            let events = observer
+                .events(RUN, after)
+                .map_err(|error| error.message().to_owned())?;
+            let events = events.unwrap().into_iter();
+            Ok::<Vec<u64>, String>(events.map(|event| event.sequence).collect())
+        };
+        assert_eq!(numbers(&observer, 0).unwrap(), [0_u64; 0]);
+        store.add_events(&pc, RUN, &events()[..4], NOW).unwrap();
+        assert_eq!(numbers(&observer, 2).unwrap(), [3, 4]);
+        assert_eq!(numbers(&observer, 0).unwrap(), [1, 2, 3, 4]);
+
+        // Only those who read it again find out that the start of the file is damaged.
+        let run = RUN.parse().unwrap();
+        let copy = copy_folder(&folder_of(root.path()), &pc, &run).join("evidence.jsonl");
+        let whole = fs::read(&copy).unwrap();
+        let damaged = [&b"x"[..], &whole[1..]].concat();
+        fs::write(&copy, damaged).unwrap();
+        assert_eq!(numbers(&observer, 4).unwrap(), [0_u64; 0]);
+        store.add_events(&pc, RUN, &events()[4..6], NOW).unwrap();
+        assert_eq!(numbers(&observer, 4).unwrap(), [5, 6]);
+        assert!(numbers(&Observer::new(root.path()), 4).is_err());
+
+        // The copy may be another one than before. Then the place is a wrong one.
+        let now = fs::read(&copy).unwrap();
+        fs::write(&copy, [&whole, &now[whole.len()..]].concat()).unwrap();
+        let mut place = observer.place.lock().unwrap().take().unwrap();
+        (place.sequence, place.position) = (3, 7);
+        *observer.place.lock().unwrap() = Some(place);
+        assert_eq!(numbers(&observer, 4).unwrap(), [5, 6]);
     }
 }

@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         files = {path.relative_to(made) for path in made.rglob("*") if path.is_file()}
         stored = {path.relative_to(FOLDER) for path in FOLDER.rglob("*") if path.is_file()}
-        changed = files ^ (stored - {Path("README.md")})
+        changed = files ^ (stored - {Path("README.md"), Path(".gitattributes")})
         changed |= {path for path in files & stored
                     if (made / path).read_bytes() != (FOLDER / path).read_bytes()}
     for path in sorted(changed):
