@@ -55,7 +55,9 @@ impl Text<'_> {
         if !self.is_cut_before && !self.is_cut_after {
             return Some(pattern.find(self.text)?.range());
         }
-        let unknown: &[&str] = &["x", " ", "\n"];
+        // A pattern sees no more of it than whether it is a letter, in the sense of ASCII or of
+        // Unicode, or the end of a line.
+        let unknown: &[&str] = &["x", "é", " ", "\n", "\r"];
         let beside = |is_cut: bool| if is_cut { unknown } else { &[""] };
         let mut all = None;
         for before in beside(self.is_cut_before) {
