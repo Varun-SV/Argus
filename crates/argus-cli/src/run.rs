@@ -173,16 +173,21 @@ impl Runner<'_> {
         if self.stop.is_stopped() {
             return 2;
         }
-        let mut adapter: Box<dyn Adapter> = match test.adapter.trim().to_lowercase().as_str() {
-            "cli" => Box::new(CommandLine::default()),
-            "browser" => Box::new(browser(&self.config.browser)),
-            other => {
-                let _ = failed(format!(
-                    "{name}: this preview can only test websites and programs of the command line \
-                     so far (adapter: browser or cli), not '{}'. `argus run` of the \
-                     argus-app-testing package can.",
+        let adapter: Result<Box<dyn Adapter>, String> =
+            match test.adapter.trim().to_lowercase().as_str() {
+                "cli" => Ok(Box::new(CommandLine::default())),
+                "browser" => browser(&self.config.browser).map(|browser| Box::new(browser) as _),
+                other => Err(format!(
+                    "this preview can only test websites and programs of the command line so far \
+                     (adapter: browser or cli), not '{}'. `argus run` of the argus-app-testing \
+                     package can.",
                     shown(other)
-                ));
+                )),
+            };
+        let mut adapter = match adapter {
+            Ok(adapter) => adapter,
+            Err(why) => {
+                let _ = failed(format!("{name}: {why}"));
                 return 2;
             }
         };
@@ -229,18 +234,21 @@ impl Runner<'_> {
     }
 }
 
-fn browser(settings: &BrowserConfig) -> Browser {
-    let browser = settings
-        .path
-        .as_ref()
-        .map_or_else(Browser::default, |path| {
-            Browser::default().with_program(path)
-        });
-    if settings.sandbox {
-        browser
-    } else {
-        browser.without_sandbox()
+/// The browser that the settings ask for.
+fn browser(settings: &BrowserConfig) -> Result<Browser, String> {
+    if !settings.sandbox {
+        // A run without it has to be on record, and evidence has no place for that yet.
+        return Err(
+            "this preview can't run a browser without its sandbox yet. Take `sandbox: false` \
+             out of the `browser` settings, and run Argus as an ordinary user."
+                .to_owned(),
+        );
     }
+    let browser = Browser::default();
+    Ok(match &settings.path {
+        Some(path) => browser.with_program(path),
+        None => browser,
+    })
 }
 
 fn warn(message: &str) {

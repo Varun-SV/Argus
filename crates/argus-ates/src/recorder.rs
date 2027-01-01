@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::event::write_time;
 use crate::identity::{self, Identity};
-use crate::{BROWSER, EventKind, EvidenceError, EvidenceWriter, RunId, Sealed, ids};
+use crate::{EventKind, EvidenceError, EvidenceWriter, RunId, Sealed, ids};
 
 const PRIVACY: &str = "ates-privacy-v1";
 /// What is left out of pictures and files follows this profile.
@@ -36,8 +36,6 @@ pub struct About<'a> {
     pub environment: &'a str,
     /// Whether nothing outside of it can be touched.
     pub isolated: bool,
-    /// Whether the browser of a test doesn't wall its pages off from the computer.
-    pub without_sandbox: bool,
 }
 
 /// What an application looked like, without what it said.
@@ -241,7 +239,7 @@ impl Recorder {
             }));
             steps.push(id);
         }
-        let mut begin = json!({
+        let begin = json!({
             "run": {
                 "run_id": run.as_str(),
                 "execution_kind": "scripted",
@@ -263,10 +261,6 @@ impl Recorder {
             },
             "steps": records,
         });
-        if about.without_sandbox {
-            // Only runs that use it have it, so that other readers understand all others (C-03).
-            begin["browser"] = json!({"schema": BROWSER, "sandbox": false});
-        }
         let mut recorder = Self {
             writer: EvidenceWriter::open(project_dir, run)?,
             adapter: adapter.to_owned(),

@@ -126,8 +126,7 @@ pub struct Limits {
 pub struct BrowserConfig {
     /// The program, where it isn't one that is installed.
     pub path: Option<PathBuf>,
-    /// Whether the browser walls its pages off from the computer. Evidence says when it
-    /// doesn't.
+    /// Whether the browser walls its pages off from the computer.
     pub sandbox: bool,
 }
 

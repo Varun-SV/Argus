@@ -225,24 +225,25 @@ fn site(page: String) -> String {
 /// The settings of the browser for this test, as in the tests of `argus-adapters`. `None` if
 /// there is no browser.
 fn browser() -> Option<Value> {
-    let mut settings = json!({});
-    match std::env::var("ARGUS_TEST_BROWSER") {
-        Ok(name) if name != "installed" => settings["path"] = name.into(),
-        named => {
-            let named = named.ok().filter(|name| !name.is_empty());
-            let found = argus_adapters::browser::Browser::installed();
-            assert!(
-                found.is_some() || named.is_none(),
-                "no browser is installed"
-            );
-            found?;
-        }
-    }
     // Root has no walls in Linux, so the browser can't build any.
     if cfg!(target_os = "linux") && fs::read("/etc/shadow").is_ok() {
-        settings["sandbox"] = false.into();
+        eprintln!("not tested: this needs an ordinary user");
+        return None;
     }
-    Some(settings)
+    match std::env::var("ARGUS_TEST_BROWSER")
+        .unwrap_or_default()
+        .as_str()
+    {
+        name @ ("" | "installed") => {
+            let found = argus_adapters::browser::Browser::installed();
+            assert!(
+                found.is_some() || name.is_empty(),
+                "no browser is installed"
+            );
+            found.map(|_| json!({}))
+        }
+        path => Some(json!({"path": path})),
+    }
 }
 
 /// A link can lead to any page. The test may look at it, but do nothing there (UNT-02).
@@ -292,12 +293,6 @@ fn a_website_is_tested_within_its_limits() {
         assert_eq!(exit_code, code, "{text}");
         let hint = text.contains("the model wanted to do something that this test doesn't allow");
         assert_eq!(hint, !may_ask, "{text}");
-        let runs = fs::read_dir(here.path().join(".argus/runs")).unwrap();
-        let mut runs = runs.map(|run| run.unwrap().path().join("evidence.jsonl"));
-        let evidence = runs.find(|file| file.is_file()).unwrap();
-        let evidence = fs::read_to_string(evidence).unwrap();
-        let without = evidence.contains(r#""browser":{"sandbox":false,"#);
-        assert_eq!(without, browser.get("sandbox").is_some());
         let questions: Vec<String> = questions.try_iter().collect();
         assert!(
             questions[0].contains("[1] button \"Sign in\""),
@@ -354,7 +349,15 @@ fn what_this_preview_cannot_do_is_refused() {
     let window = project(NOBODY, &desktop);
     let (code, text) = run(window.path(), &["run"]);
     assert!(code == 2 && text.contains("not 'desktop'"), "{text}");
-    for project in [here, window] {
+    // Evidence can't say yet that a browser ran like this (specification C-03).
+    let mut website = test.clone();
+    website["target"] = json!({"adapter": "browser", "launch": NOBODY});
+    let website = project(NOBODY, &website);
+    let settings = json!({"browser": {"sandbox": false}}).to_string();
+    fs::write(website.path().join(".argus/config.yaml"), settings).unwrap();
+    let (code, text) = run(website.path(), &["run"]);
+    assert!(code == 2 && text.contains("without its sandbox"), "{text}");
+    for project in [here, window, website] {
         assert!(!project.path().join(".argus/runs").exists());
     }
 }

@@ -81,17 +81,19 @@ impl Site {
 
 /// The browser for these tests. `None` if there is none and nobody asked for one.
 fn program() -> Option<PathBuf> {
-    match std::env::var("ARGUS_TEST_BROWSER") {
-        Ok(name) if name != "installed" => Some(PathBuf::from(name)),
-        named => {
-            let named = named.ok().filter(|name| !name.is_empty());
+    match std::env::var("ARGUS_TEST_BROWSER")
+        .unwrap_or_default()
+        .as_str()
+    {
+        name @ ("" | "installed") => {
             let found = Browser::installed();
             assert!(
-                found.is_some() || named.is_none(),
+                found.is_some() || name.is_empty(),
                 "no browser is installed"
             );
             found
         }
+        path => Some(PathBuf::from(path)),
     }
 }
 

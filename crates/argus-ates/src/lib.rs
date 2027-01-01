@@ -32,6 +32,3 @@ pub use writer::EvidenceWriter;
 
 /// Version of the evidence format that this crate reads.
 pub const ATES_VERSION: &str = "0.1";
-
-/// What evidence says about a browser that ran without its sandbox.
-pub(crate) const BROWSER: &str = "argus-browser-v1";

@@ -13,7 +13,7 @@ use crate::records::{
     Action, Attempt, AttemptStatus, Check, CheckResult, Evidence, Fields, File, Finding,
     Observation, Run, RunKind, Step, is_word,
 };
-use crate::{BROWSER, Event, EventKind, EvidenceError, RunStatus};
+use crate::{Event, EventKind, EvidenceError, RunStatus};
 
 type Checked<T> = Result<T, EvidenceError>;
 
@@ -131,22 +131,8 @@ impl<'a> History<'a> {
             first.kind == EventKind::RunStarted,
             "RUN_STARTED must be the first canonical event",
         )?;
-        let fields = Fields::of(&first.payload, "RUN_STARTED", &["run", "steps", "browser"])?;
+        let fields = Fields::exactly(&first.payload, "RUN_STARTED", &["run", "steps"])?;
         let run = Run::read(fields.object("run")?, &first.run)?;
-        if fields.has("browser") {
-            // The one thing that is ever said about it is that it ran without its sandbox.
-            let about = Fields::exactly(
-                fields.object("browser")?,
-                "the browser of the run",
-                &["schema", "sandbox"],
-            )?;
-            let without = about.get("sandbox") == Some(&Value::Bool(false));
-            let schema = about.get("schema").and_then(Value::as_str);
-            expect(
-                schema == Some(BROWSER) && without,
-                "RUN_STARTED has an unknown browser record",
-            )?;
-        }
         let steps = fields.get("steps").and_then(Value::as_array);
         let steps = steps.ok_or_else(|| fields.wrong("steps"))?;
         let steps: Vec<Step<'a>> = steps.iter().map(Step::read).collect::<Result<_, _>>()?;

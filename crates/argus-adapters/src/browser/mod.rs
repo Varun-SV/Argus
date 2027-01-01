@@ -89,7 +89,9 @@ impl Browser {
     }
 
     /// Let pages run without the walls that a browser builds around them. Only for computers
-    /// where these can't be built, such as some containers.
+    /// where these can't be built, such as some containers. A run that does this has to be
+    /// recorded as one, and evidence can't do that yet (specification C-03), so only tests of
+    /// Argus itself use it.
     #[must_use]
     pub fn without_sandbox(mut self) -> Self {
         self.sandbox = false;
@@ -291,10 +293,6 @@ impl Browser {
 impl Adapter for Browser {
     fn name(&self) -> &'static str {
         "browser"
-    }
-
-    fn is_without_sandbox(&self) -> bool {
-        !self.sandbox
     }
 
     fn launch(&mut self, target: &str, stop: &Stop) -> Result<(), AdapterError> {
