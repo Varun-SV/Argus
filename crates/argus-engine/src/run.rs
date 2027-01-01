@@ -1,7 +1,8 @@
 //! One run of one test.
 
-use std::fmt;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::{fmt, iter};
 
 use argus_adapters::Adapter;
 use argus_ates::{About, AttemptEnd, Recorder, RunId, RunStatus, SigningKey};
@@ -207,6 +208,7 @@ impl<'a> Run<'a> {
             awaited: None,
             was_true: false,
             taken: Taken::default(),
+            decided: BTreeMap::new(),
             warnings: Vec::new(),
         };
         let adapter = self.adapter.name();
@@ -344,6 +346,9 @@ impl<'a> Run<'a> {
     ) -> Result<(), Trouble> {
         let mut is_told = false;
         let steps = &self.test.steps;
+        let lines = steps.iter().map(ToString::to_string);
+        let given: Vec<String> = iter::once(self.test.launch.clone()).chain(lines).collect();
+        let given = given.join("\n");
         for (index, step) in steps.iter().enumerate() {
             let began = self.clock.now();
             let is_teardown = step.kind() == "teardown";
@@ -376,6 +381,7 @@ impl<'a> Run<'a> {
                         recorded: tape.actions(index, step),
                         replay: self.replay,
                         checks: checks.collect(),
+                        given: given.clone(),
                     };
                     let ended = step::sentence(&sentence, actor, self.adapter, watch)?;
                     if ended.status == Status::Pass && !ended.is_replayed() {

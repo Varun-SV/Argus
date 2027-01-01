@@ -1,5 +1,6 @@
 //! The steps of a test: sentences that a model carries out, and checks.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -16,7 +17,7 @@ use argus_core::yaml;
 use argus_providers::Question;
 use serde_json::Value;
 
-use crate::checks::Answer;
+use crate::checks::{Answer, Outcome};
 use crate::clock::Clock;
 use crate::follow::Follower;
 use crate::model::{Model, STOPPED};
@@ -86,6 +87,9 @@ pub(crate) struct Watch<'a> {
     pub(crate) was_true: bool,
     /// What was done in this step, for its recording.
     pub(crate) taken: Taken,
+    /// What came of the checks after a step that was done again. They decided whether the model
+    /// is needed. A message can be gone since, so nobody looks for it twice.
+    pub(crate) decided: BTreeMap<usize, Outcome>,
     /// What the person should hear that isn't part of a step.
     pub(crate) warnings: Vec<String>,
 }
@@ -195,7 +199,10 @@ pub(crate) fn check(
     watch: &mut Watch<'_>,
 ) -> Result<StepResult, Trouble> {
     watch.recorder.begin(index)?;
-    let outcome = checks::wait_for(check, adapter, watch)?;
+    let outcome = match watch.decided.remove(&index) {
+        Some(outcome) => outcome,
+        None => checks::wait_for(check, adapter, watch)?,
+    };
     let mut result = StepResult::new(index, "assert", check.to_string());
     result.expected = Some(check.to_string());
     let mut actual = outcome.actual;
@@ -247,8 +254,10 @@ pub(crate) struct Sentence<'a> {
     /// What was done the last time.
     pub(crate) recorded: Option<Vec<Recorded>>,
     pub(crate) replay: Replay,
-    /// The checks that prove it.
+    /// The checks that prove it. They are the next lines.
     pub(crate) checks: Vec<&'a Check>,
+    /// All that the test itself says.
+    pub(crate) given: String,
 }
 
 /// Carry out a sentence, as it is recorded or with the model, and try it again if it doesn't
@@ -274,7 +283,7 @@ fn carry_out(
 ) -> Result<StepResult, Trouble> {
     let Sentence { text, index, .. } = *sentence;
     watch.recorder.begin(index)?;
-    watch.taken = Taken::default();
+    watch.taken = Taken::new(sentence.given.clone());
     // What cleans up may go on when the time or the tokens are used up, as it may begin then.
     let has_limit = sentence.kind != "teardown";
     let mut attempts = 1_u32;
@@ -336,12 +345,12 @@ impl Sentence<'_> {
             return Ok(());
         };
         let mut came = replay::replay(recorded, has_limit, result, actor, adapter, watch)?;
-        // Without a model nothing else could be done, so the checks themselves decide.
-        if self.replay == Replay::Auto
-            && matches!(came, Replayed::Well)
-            && let Err(why) = checks::come_true(&self.checks, adapter, watch)?
-        {
-            came = Replayed::Unfit(why);
+        // Without a model nothing else could be done, so there the checks come later.
+        if self.replay == Replay::Auto && matches!(came, Replayed::Well) {
+            match checks::come_true(&self.checks, adapter, watch)? {
+                Ok(outcomes) => watch.decided.extend((self.index + 1..).zip(outcomes)),
+                Err(why) => came = Replayed::Unfit(why),
+            }
         }
         if let Replayed::Unfit(_) = came
             && has_limit
@@ -505,7 +514,7 @@ impl Actor<'_> {
         }
         match self.act(&answer, adapter, watch)? {
             Done::Well(note) => {
-                watch.taken.add(&answer, &seen, goal);
+                watch.taken.add(&answer, &seen);
                 Ok(Turn::Next(note + &why(&answer)))
             }
             Done::Failed(AdapterError::Stopped) => wrong(STOPPED.to_owned()),

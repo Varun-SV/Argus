@@ -5,7 +5,7 @@ mod common;
 
 use std::cell::{Cell, RefCell};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use argus_adapters::{Abilities, Ability, Adapter, AdapterError, Element, Elements, Observation};
 use argus_core::actions::{Action, Click, Kind, Scope};
@@ -33,6 +33,8 @@ struct Shop {
     /// What follows after signing in, and how many seconds later.
     answer: Option<&'static str>,
     takes: f64,
+    /// It goes away again, and then there is something else.
+    is_brief: bool,
     /// Signing in asks once more.
     asks_again: bool,
     user: String,
@@ -61,6 +63,7 @@ impl Shop {
             heading: "Welcome",
             answer: Some("Hello"),
             takes: 1.0,
+            is_brief: false,
             asks_again: false,
             user: String::new(),
             password: String::new(),
@@ -126,7 +129,13 @@ impl Adapter for Shop {
         let is_inside = self.is_inside();
         let page = if is_inside { "list" } else { "login" };
         seen.address = Some(format!("https://shop.test/{page}?session=812"));
-        let answer = self.answer.filter(|_| is_inside);
+        let now = self.clock.now().as_secs_f64();
+        let is_gone = self.signed_in.is_some_and(|since| now > since + 2.0);
+        let answer = if self.is_brief && is_gone {
+            Some("Everything is there")
+        } else {
+            self.answer.filter(|_| is_inside)
+        };
         seen.page_text =
             Some(answer.map_or_else(String::new, |answer| format!("{answer} {}", self.user)));
         let elements = self.elements().into_iter().zip(0..);
@@ -313,7 +322,8 @@ impl Project {
     }
 
     fn run(&mut self, test: &str, shop: &mut Shop, model: &Script, replay: Replay) -> RunResult {
-        let test = TestSpec::parse(test, Some(Path::new("shop.test.yaml"))).unwrap();
+        let path = self.folder.path().join(".argus/shop.test.yaml");
+        let test = TestSpec::parse(test, Some(&path)).unwrap();
         shop.done.clear();
         self.warnings.clear();
         let clock = shop.clock.clone();
@@ -555,6 +565,27 @@ fn a_step_without_actions_needs_no_model_either() {
     let result = project.run(&test, &mut shop, &Script::away(), Replay::Only);
     assert_eq!(result.status.name(), "pass", "{:?}", result.steps);
     assert_eq!(result.recordings.unwrap().replayed, 2);
+}
+
+/// The first check is for a message that is gone before the second one holds.
+#[test]
+fn what_is_there_for_a_moment_is_looked_for_once() {
+    let mut shop = Shop::new();
+    (shop.is_brief, shop.takes) = (true, 0.2);
+    let test = format!("{TEST}  - assert: {{text_visible: Everything is there}}\n");
+    let mut project = Project::new();
+    let result = project.run(&test, &mut shop, &Script::of(&signs_in()), Replay::Auto);
+    assert_eq!(result.status.name(), "pass", "{:?}", result.steps);
+    for replay in [Replay::Only, Replay::Auto] {
+        let result = project.run(&test, &mut shop, &Script::away(), replay);
+        assert_eq!(
+            of(&result),
+            ("pass", Some("replayed")),
+            "{:?}",
+            result.steps
+        );
+        assert_eq!(result.steps.len(), 3);
+    }
 }
 
 #[test]

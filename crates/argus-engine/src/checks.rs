@@ -150,33 +150,22 @@ pub(crate) fn hold_on(
     !checks.is_empty() && checks.iter().all(holds)
 }
 
-/// Wait until each of these checks holds once. The text says which one doesn't.
-///
-/// This is no result of a check. It only tells whether what was done so far was enough.
+/// Evaluate these checks one after another, as they stand in the test. The text says which one
+/// doesn't hold.
 pub(crate) fn come_true(
     checks: &[&Check],
     adapter: &mut dyn Adapter,
     watch: &mut Watch<'_>,
-) -> Result<Result<(), String>, Trouble> {
+) -> Result<Result<Vec<Outcome>, String>, Trouble> {
+    let mut outcomes = Vec::new();
     for check in checks {
-        let question = Question::new(check, adapter.name(), watch.project);
-        let limit = Duration::from_secs_f64(check.limit_s());
-        let began = watch.clock.now();
-        let mut looks = 0;
-        loop {
-            let (answer, actual) = question.answer(&watch.look(adapter, false)?);
-            let waited = watch.clock.now() - began;
-            if answer == Answer::Holds {
-                break;
-            }
-            if waited >= limit || watch.is_over().is_some() {
-                return Ok(Err(format!("{check}: {actual}")));
-            }
-            watch.pause(pause_after(looks, waited).min(limit - waited));
-            looks += 1;
+        let outcome = wait_for(check, adapter, watch)?;
+        if outcome.answer != Answer::Holds {
+            return Ok(Err(format!("{check}: {}", outcome.actual)));
         }
+        outcomes.push(outcome);
     }
-    Ok(Ok(()))
+    Ok(Ok(outcomes))
 }
 
 /// A command that has ended and printed nothing new stays as it is.

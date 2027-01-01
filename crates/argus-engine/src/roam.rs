@@ -4,6 +4,7 @@
 //! Argus itself notices crashes, error dialogs and an application that doesn't answer. What
 //! the model takes for a bug is a finding too, but only the word of the model.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -272,6 +273,7 @@ impl Roam<'_> {
             awaited: None,
             was_true: false,
             taken: Taken::default(),
+            decided: BTreeMap::new(),
             warnings: Vec::new(),
         };
         let (began, used) = (self.clock.now(), self.model.usage());

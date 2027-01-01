@@ -8,6 +8,7 @@ mod secret;
 mod state;
 mod target;
 
+use std::ffi::OsStr;
 use std::fs::OpenOptions;
 use std::io::{self, ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -75,9 +76,9 @@ pub(crate) struct Recorded {
     pub(crate) on: Option<Target>,
     /// What it looked like before.
     pub(crate) from: State,
-    /// What is typed here is a secret. It is never written down.
+    /// The secrets in it. They are never written down.
     #[serde(skip)]
-    pub(crate) secret: Option<String>,
+    pub(crate) secrets: Vec<String>,
 }
 
 /// The recording of a test while it runs.
@@ -128,7 +129,9 @@ impl Tape {
         adapter: &str,
         replay: Replay,
     ) -> (Self, Option<String>) {
-        let path = project_dir.join(".argus/recordings").join(name(test));
+        let path = project_dir
+            .join(".argus/recordings")
+            .join(name(project_dir, test));
         let empty = Content {
             format: FORMAT,
             test: test.file_name(),
@@ -313,12 +316,28 @@ impl Recorded {
     }
 }
 
-/// The name of the file: that of the test, with another ending.
-fn name(test: &TestSpec) -> String {
-    let name = crate::result::file_name(&test.file_name());
-    let ending = [".yaml", ".yml"].into_iter();
-    let stem = ending.clone().find_map(|ending| name.strip_suffix(ending));
-    format!("{}.json", stem.unwrap_or(&name))
+/// The name of the file: that of the test, with another ending. No two tests share one.
+fn name(project_dir: &Path, test: &TestSpec) -> String {
+    let name = test.file_name();
+    let safe = crate::result::file_name(&name);
+    let stem = safe.strip_suffix(".yaml").unwrap_or(&safe);
+    // The same on every PC, as the project can be in another folder there.
+    let place = test
+        .path
+        .as_deref()
+        .map_or(format!(".argus/{name}"), |path| {
+            let whole = |path: &Path| paths::resolve(path).unwrap_or_else(|_| path.to_owned());
+            let (path, project) = (whole(path), whole(project_dir));
+            let parts = path.strip_prefix(project).unwrap_or(&path).iter();
+            let parts: Vec<_> = parts.map(OsStr::to_string_lossy).collect();
+            parts.join("/")
+        });
+    if place == format!(".argus/{safe}") {
+        return format!("{stem}.json");
+    }
+    // The name isn't all there is to it: something in it can't be in the name of a file, or
+    // the test is in another folder.
+    format!("{stem}-{}.json", &paths::short_digest(&place)[..8])
 }
 
 /// `None` if there is no file yet.
@@ -366,4 +385,36 @@ fn write(project_dir: &Path, path: &Path, content: &Content) -> io::Result<()> {
     }
     file.persist(path).map_err(|error| error.error)?;
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // a broken fixture should stop the test
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_two_tests_share_a_file() {
+        let project = tempfile::tempdir().unwrap();
+        let text = "target: {adapter: cli, launch: tool}\nsteps: [Do it]\n";
+        let name = |path: &str| {
+            let test = TestSpec::parse(text, Some(&project.path().join(path))).unwrap();
+            name(project.path(), &test)
+        };
+        assert_eq!(name(".argus/shop.test.yaml"), "shop.test.json");
+        assert_eq!(name(".argus/../.argus/shop.test.yaml"), "shop.test.json");
+        let all = [
+            ".argus/shop.test.yaml",
+            ".argus/shop.test.yml",
+            ".argus/shop_a.test.yaml",
+            ".argus/shop a.test.yaml",
+            ".argus/shop+a.test.yaml",
+            "tests/shop.test.yaml",
+            "shop.test.yaml",
+        ];
+        let mut names: Vec<_> = all.into_iter().map(name).collect();
+        assert!(names[3].starts_with("shop_a.test-"), "{names:?}");
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), all.len(), "{names:?}");
+    }
 }

@@ -24,11 +24,15 @@ static NAMES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!("(?i){names}")).unwrap()
 });
 
-/// A secret in a command or in an address, such as `--token=abc`.
+/// A secret in a command or in an address, such as `--token=abc` or `https://me:abc@a.test`.
 #[allow(clippy::unwrap_used)]
 static GIVEN: LazyLock<Regex> = LazyLock::new(|| {
-    let names = "password|passwd|passphrase|pwd|secret|token|api[-_]?key|bearer";
-    Regex::new(&format!(r#"(?i)(?:{names})["']?[=:\s]+["']?([^\s"'&]+)"#)).unwrap()
+    let names = "password|passwd|passphrase|pwd|secret|token|credentials?|bearer|basic\
+                 |(?:api|access|private)[-_]?key";
+    let named = format!(r#"(?:{names})(?:[-_]\w+)*["']?[=:\s]+["']?([^\s"'&]+)"#);
+    let in_address = r#"://[^\s/:@"']*:([^\s/"']+)@"#;
+    let of_user = r#"(?:^|\s)(?:-u|--user)[=\s]+["']?[^\s:"']*:([^\s"']+)"#;
+    Regex::new(&format!("(?i){named}|{in_address}|{of_user}")).unwrap()
 });
 
 /// Whether what goes in here is a secret, as far as its name tells.
@@ -36,10 +40,11 @@ pub(super) fn is_asked_for(name: &str) -> bool {
     NAMES.is_match(name)
 }
 
-/// The secret that a command or an address holds.
-pub(super) fn given_in(text: &str) -> Option<String> {
-    let found = GIVEN.captures(text)?;
-    Some(found.get(1)?.as_str().to_owned())
+/// The secrets that a command or an address holds.
+pub(super) fn given_in(text: &str) -> Vec<String> {
+    let found = GIVEN.captures_iter(text);
+    let found = found.filter_map(|found| found.iter().skip(1).flatten().next());
+    found.map(|secret| secret.as_str().to_owned()).collect()
 }
 
 /// The recording of a step, with a name in place of each secret.
@@ -48,7 +53,10 @@ pub(super) fn hide(step: &Step, mut actions: Vec<Recorded>) -> Result<RecordedSt
         return Err("it is a check".to_owned());
     };
     let mut secrets: Vec<String> = Vec::new();
-    for secret in actions.iter_mut().filter_map(|action| action.secret.take()) {
+    for secret in actions
+        .iter_mut()
+        .flat_map(|action| std::mem::take(&mut action.secrets))
+    {
         if !secrets.contains(&secret) {
             secrets.push(secret);
         }
@@ -141,16 +149,21 @@ pub(super) fn fill(recorded: &str, now: &str, actions: &[Recorded]) -> Option<Ve
         }
     }
     for action in &mut actions {
-        let typed = action.what.get("text").and_then(Value::as_str);
-        let typed = secrets.iter().find(|(place, _)| Some(*place) == typed);
-        action.secret = typed.map(|(_, word)| (*word).to_owned());
+        let mut used = Vec::new();
         for text in action.texts() {
             let filled = PLACES.replace_all(text, |found: &regex::Captures<'_>| {
                 let known = secrets.iter().find(|(place, _)| *place == &found[0]);
-                known.map_or_else(|| found[0].to_owned(), |(_, word)| (*word).to_owned())
+                known.map_or_else(
+                    || found[0].to_owned(),
+                    |(_, word)| {
+                        used.push((*word).to_owned());
+                        (*word).to_owned()
+                    },
+                )
             });
             *text = filled.into_owned();
         }
+        action.secrets = used;
     }
     Some(actions)
 }
@@ -189,7 +202,7 @@ mod tests {
             what: what.as_object().unwrap().clone(),
             on: None,
             from: State::default(),
-            secret: is_secret.then(|| text.to_owned()),
+            secrets: is_secret.then(|| text.to_owned()).into_iter().collect(),
         }
     }
 
@@ -220,6 +233,23 @@ mod tests {
                 "{other}"
             );
         }
+    }
+
+    #[test]
+    fn no_secret_of_a_command_is_written_down() {
+        let sentence = "Run tool --password=alpha --token=bravo";
+        let command = &sentence[4..];
+        let what = json!({"action": "run", "command": command});
+        let action = Recorded {
+            what: what.as_object().unwrap().clone(),
+            secrets: given_in(command),
+            ..typed("", false)
+        };
+        let recorded = hide(&step(sentence), vec![action.clone()]).unwrap();
+        let text = serde_json::to_string(&recorded).unwrap();
+        assert!(!text.contains("alpha") && !text.contains("bravo"), "{text}");
+        let filled = fill(&recorded.text, sentence, &recorded.actions);
+        assert_eq!(filled.unwrap(), [action]);
     }
 
     #[test]
@@ -259,14 +289,19 @@ mod tests {
         for name in ["Passport", "Spinning", "Name", "Shipping"] {
             assert!(!is_asked_for(name), "{name}");
         }
-        for (text, secret) in [
-            ("tool login --token abc", Some("abc")),
-            ("tool --password='x y' -v", Some("x")),
-            ("https://a.test/?api_key=k1&b=2", Some("k1")),
-            ("curl -H 'Authorization: Bearer abc'", Some("abc")),
-            ("tool tokens", None),
+        for (text, secrets) in [
+            ("tool login --token abc", &["abc"][..]),
+            ("tool --password=alpha --token=bravo", &["alpha", "bravo"]),
+            ("tool --password='x y' -v", &["x"]),
+            ("https://a.test/?api_key=k1&b=2&token=t2", &["k1", "t2"]),
+            ("https://me:pw@a.test/", &["pw"]),
+            ("https://a.test:8080/", &[]),
+            ("AWS_SECRET_ACCESS_KEY=abc tool", &["abc"]),
+            ("curl -u me:pw https://a.test", &["pw"]),
+            ("curl -H 'Authorization: Bearer abc'", &["abc"]),
+            ("tool tokens", &[]),
         ] {
-            assert_eq!(given_in(text).as_deref(), secret, "{text}");
+            assert_eq!(given_in(text), secrets, "{text}");
         }
     }
 }

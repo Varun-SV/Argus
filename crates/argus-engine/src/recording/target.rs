@@ -1,5 +1,6 @@
 //! What an action was done to, in words that are still right in the next run.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use argus_adapters::{Element, Observation};
@@ -153,9 +154,19 @@ pub(crate) struct Taken {
     problem: Option<String>,
     /// What is typed next goes into a field for a secret.
     is_in_secret: bool,
+    /// All that the test itself says.
+    given: String,
 }
 
 impl Taken {
+    /// Nothing yet. `given` is all that the test itself says.
+    pub(crate) fn new(given: String) -> Self {
+        Self {
+            given,
+            ..Self::default()
+        }
+    }
+
     /// It can't be recorded.
     pub(crate) fn spoil(&mut self, why: &str) {
         self.problem.get_or_insert_with(|| why.to_owned());
@@ -171,28 +182,23 @@ impl Taken {
     /// An action of the recording was done again.
     pub(crate) fn again(&mut self, action: &Recorded) {
         if action.on.is_some() {
-            self.is_in_secret = action.secret.is_some();
+            self.is_in_secret = !action.secrets.is_empty();
         }
         self.actions.push(action.clone());
     }
 
-    /// The model did something. `step` is the sentence, and `seen` is what there was before.
-    pub(crate) fn add(&mut self, answer: &Value, seen: &Observation, step: &str) {
+    /// The model did something. `seen` is what there was before.
+    pub(crate) fn add(&mut self, answer: &Value, seen: &Observation) {
         if self.problem.is_some() {
             return;
         }
-        match self.describe(answer, seen, step) {
+        match self.describe(answer, seen) {
             Ok(action) => self.actions.push(action),
             Err(problem) => self.problem = Some(problem),
         }
     }
 
-    fn describe(
-        &mut self,
-        answer: &Value,
-        seen: &Observation,
-        step: &str,
-    ) -> Result<Recorded, String> {
+    fn describe(&mut self, answer: &Value, seen: &Observation) -> Result<Recorded, String> {
         let action = Action::from_model(answer).map_err(|error| error.to_string())?;
         let given = action.document().iter();
         let given =
@@ -216,10 +222,10 @@ impl Taken {
         } else if seen.address.is_none() {
             self.is_in_secret = asks_for_secret(seen);
         }
-        let mut secret = None;
+        let mut secrets = Vec::new();
         match action.kind() {
             Kind::Type { text, .. } if self.is_in_secret && !text.is_empty() => {
-                secret = Some(text.clone());
+                secrets.push(text.clone());
             }
             Kind::Key(key) if self.is_in_secret && key.key().chars().count() == 1 => {
                 if !key.ctrl() && !key.alt() {
@@ -227,9 +233,9 @@ impl Taken {
                 }
             }
             Kind::Type { text, .. } | Kind::Run(text) | Kind::Navigate(text) => {
-                secret = secret::given_in(text);
+                secrets = secret::given_in(text);
                 let is_choice = on.as_ref().is_some_and(|on| on.kind == "select");
-                if !is_choice && let Some(word) = copied(text, seen, step) {
+                if !is_choice && let Some(word) = copied(text, seen, &self.given) {
                     return Err(format!(
                         "it uses {}, which the application showed and could change",
                         repr_str(word)
@@ -242,7 +248,7 @@ impl Taken {
             what,
             on,
             from: State::of(seen),
-            secret,
+            secrets,
         })
     }
 }
@@ -265,21 +271,31 @@ fn asks_for_secret(seen: &Observation) -> bool {
 }
 
 /// A word with a number in it that comes from the application, such as the number of an order
-/// or a code. The next run will have another one.
-fn copied<'a>(text: &'a str, seen: &Observation, step: &str) -> Option<&'a str> {
+/// or a code. The next run can have another one. It can be a part of an argument, as in
+/// `--id=48213`. A number that is only there by chance is taken for one too: then the model is
+/// asked again, while a wrong one could prove the wrong thing.
+fn copied<'a>(text: &'a str, seen: &Observation, given: &str) -> Option<&'a str> {
     let printed = [&seen.stdout, &seen.stderr, &seen.page_text];
-    let shows = |word: &str| {
-        let mut texts = printed.into_iter().flatten();
-        texts.any(|text| text.contains(word))
-            || seen
-                .elements
-                .iter()
-                .any(|element| element.name.contains(word))
-    };
-    text.split_whitespace().find(|word| {
-        let digits = word.chars().filter(char::is_ascii_digit).count();
-        digits > 2 && !step.contains(*word) && shows(word)
-    })
+    let printed = printed.into_iter().flatten().map(String::as_str);
+    let names = seen.elements.iter().map(|element| element.name.as_str());
+    let mut shown: Option<HashSet<&str>> = None;
+    let has_digit = |word: &&str| word.contains(|ch: char| ch.is_ascii_digit());
+    let given: HashSet<&str> = words(given).collect();
+    words(text)
+        .filter(has_digit)
+        .filter(|word| !given.contains(word))
+        .find(|word| {
+            let shown = shown.get_or_insert_with(|| {
+                let texts = printed.clone().chain(names.clone());
+                texts.flat_map(words).filter(has_digit).collect()
+            });
+            shown.contains(word)
+        })
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    let words = text.split(|ch: char| !ch.is_alphanumeric());
+    words.filter(|word| !word.is_empty())
 }
 
 #[cfg(test)]
@@ -372,10 +388,13 @@ mod tests {
             ("48213", "Look up order 48213", true),
             ("help", "Ask what there is", true),
             ("99999", "Look up an order that isn't there", true),
+            ("id=48213", "Look it up", false),
+            ("order 48213/a", "Look it up", false),
+            ("4821", "Look up an order that isn't there", true),
         ] {
-            let mut taken = Taken::default();
+            let mut taken = Taken::new(step.to_owned());
             let answer = json!({"action": "type", "text": text, "element_id": 0, "why": "x"});
-            taken.add(&answer, &seen, step);
+            taken.add(&answer, &seen);
             let actions = taken.actions();
             assert_eq!(actions.is_ok(), is_recorded, "{text}: {actions:?}");
             if let Ok([action]) = actions.as_deref() {
@@ -398,22 +417,21 @@ mod tests {
         let secret = |field: Element| {
             let mut taken = Taken::default();
             let answer = json!({"action": "click", "element_id": 0});
-            taken.add(&answer, &page(vec![field.clone()]), "Log in with abc");
+            taken.add(&answer, &page(vec![field.clone()]));
             taken.add(
                 &json!({"action": "type", "text": "abc"}),
                 &page(vec![field]),
-                "",
             );
-            taken.actions().unwrap()[1].secret.clone()
+            taken.actions().unwrap()[1].secrets.clone()
         };
-        assert_eq!(secret(field("Word", None)).as_deref(), Some("abc"));
-        assert_eq!(secret(field("Your PIN", Some(""))).as_deref(), Some("abc"));
-        assert_eq!(secret(field("Name", Some(""))), None);
+        assert_eq!(secret(field("Word", None)), ["abc"]);
+        assert_eq!(secret(field("Your PIN", Some(""))), ["abc"]);
+        assert!(secret(field("Name", Some(""))).is_empty());
 
         let mut program = Observation::new("cli");
         program.stderr = Some("Hello\nPassword: ".to_owned());
         let mut taken = Taken::default();
-        taken.add(&json!({"action": "type", "text": "abc"}), &program, "");
-        assert_eq!(taken.actions().unwrap()[0].secret.as_deref(), Some("abc"));
+        taken.add(&json!({"action": "type", "text": "abc"}), &program);
+        assert_eq!(taken.actions().unwrap()[0].secrets, ["abc"]);
     }
 }
