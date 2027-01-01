@@ -35,4 +35,8 @@ jobs:
           Get-ChildItem got | Format-Table Name, Length
           Expand-Archive (Get-ChildItem got -Filter *portable.zip).FullName app
           Get-ChildItem app | Format-Table Name, Length
-          python packaging/try_walk.py app/Argus/Argus.exe
+          # Explorer marks every file it unpacks from a downloaded zip this way.
+          Get-ChildItem app -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          Get-Content app/Argus/Argus.exe -Stream Zone.Identifier
+          Write-Host "Packaged desktop app, files marked as downloaded"
+          python packaging/check_desktop_app.py app/Argus/Argus.exe
