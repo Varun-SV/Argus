@@ -1,0 +1,632 @@
+//! The browser part with a real browser and pages of its own.
+//!
+//! Without a browser there is nothing to test. `ARGUS_TEST_BROWSER` names one, and then it has
+//! to be there. CI sets it to `installed` where its computers have one.
+#![allow(clippy::unwrap_used)] // a broken fixture should stop the test
+
+use std::collections::HashMap;
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use argus_adapters::browser::Browser;
+use argus_adapters::{Adapter, AdapterError, Observation};
+use argus_core::actions::Action;
+use argus_core::stop::Stop;
+use serde_json::{Value, json};
+
+/// Pages for the browser. Each has an address on this computer.
+#[derive(Debug, Clone)]
+struct Site {
+    address: String,
+    pages: Arc<Mutex<HashMap<String, String>>>,
+    visits: Arc<Mutex<Vec<String>>>,
+}
+
+impl Site {
+    fn new() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let site = Self {
+            address: format!("http://{}", listener.local_addr().unwrap()),
+            pages: Arc::default(),
+            visits: Arc::default(),
+        };
+        let server = site.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let server = server.clone();
+                std::thread::spawn(move || server.answer(stream));
+            }
+        });
+        site
+    }
+
+    fn answer(&self, stream: std::net::TcpStream) {
+        let mut reader = BufReader::new(stream);
+        let mut first = String::new();
+        let _ = reader.read_line(&mut first);
+        let mut line = String::new();
+        while reader.read_line(&mut line).is_ok_and(|length| length > 2) {
+            line.clear();
+        }
+        let Some(path) = first.split(' ').nth(1).map(str::to_owned) else {
+            return;
+        };
+        self.visits.lock().unwrap().push(path.clone());
+        if path == "/slow" {
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        let page = self.pages.lock().unwrap().get(&path).cloned();
+        let mut stream = reader.into_inner();
+        let (status, page) = page.map_or((404, "<title>Nothing</title>".to_owned()), |page| {
+            (200, page)
+        });
+        let head = format!(
+            "HTTP/1.1 {status} \r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\n\
+             connection: close\r\n\r\n",
+            page.len()
+        );
+        let _ = stream.write_all((head + &page).as_bytes());
+    }
+
+    fn page(&self, path: &str, page: &str) -> String {
+        let page = format!("<!doctype html>{page}");
+        self.pages.lock().unwrap().insert(path.to_owned(), page);
+        format!("{}{path}", self.address)
+    }
+}
+
+/// The browser for these tests. `None` if there is none and nobody asked for one.
+fn program() -> Option<PathBuf> {
+    match std::env::var("ARGUS_TEST_BROWSER") {
+        Ok(name) if name != "installed" => Some(PathBuf::from(name)),
+        named => {
+            let found = Browser::installed();
+            assert!(found.is_some() || named.is_err(), "no browser is installed");
+            found
+        }
+    }
+}
+
+/// Root has no walls in Linux, so the browser can't build any.
+fn browser(program: &Path) -> Browser {
+    let browser = Browser::default().with_program(program);
+    let is_root = cfg!(target_os = "linux") && std::fs::read("/etc/shadow").is_ok();
+    if is_root {
+        browser.without_sandbox()
+    } else {
+        browser
+    }
+}
+
+fn open(address: &str) -> Option<Browser> {
+    let mut browser = browser(&program()?);
+    browser.launch(address, &Stop::default()).unwrap();
+    Some(browser)
+}
+
+/// What came of it, in words.
+fn act(browser: &mut Browser, action: &Value) -> Result<String, String> {
+    let action = Action::from_model(action).unwrap();
+    let done = browser.check(&action);
+    let done = done.and_then(|()| browser.act(&action, &Stop::default()));
+    done.map_err(|error| error.to_string())
+}
+
+fn look(browser: &mut Browser) -> Observation {
+    browser.observe(false).unwrap()
+}
+
+/// The number of an element, as its kind and name say.
+fn id(seen: &Observation, element: &str) -> i64 {
+    let (kind, name) = element.split_once(':').unwrap();
+    let found = seen
+        .elements
+        .iter()
+        .find(|element| element.kind == kind && (element.name == name || element.hint == name));
+    found
+        .unwrap_or_else(|| panic!("{element}: {:#?}", seen.elements))
+        .id
+}
+
+const FORM: &str = "<title>fx</title><h1>Title</h1>\
+                    <input id='q' aria-label='query'><button id='go' \
+                    onclick='document.title = document.getElementById(\"q\").value'>Go</button>";
+
+#[test]
+fn a_text_goes_into_the_field_that_was_seen() {
+    let site = Site::new();
+    let Some(mut browser) = open(&site.page("/", FORM)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    assert_eq!(seen.title, "fx");
+    assert_eq!(
+        seen.address.as_deref(),
+        Some(&*format!("{}/", site.address))
+    );
+    let listed: Vec<_> = seen
+        .elements
+        .iter()
+        .map(|e| (e.id, &*e.kind, &*e.name))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (0, "h1", "Title"),
+            (1, "input", "query"),
+            (2, "button", "Go")
+        ]
+    );
+    let typed = json!({"action": "type", "element_id": 1, "text": "hello"});
+    assert_eq!(
+        act(&mut browser, &typed).unwrap(),
+        "filled element 1 with 'hello'"
+    );
+    let click = json!({"action": "click", "element_id": 2});
+    assert_eq!(act(&mut browser, &click).unwrap(), "clicked element 2");
+    let seen = browser.observe(true).unwrap();
+    assert_eq!(seen.title, "hello");
+    assert!(seen.picture.unwrap().starts_with(b"\x89PNG"));
+    assert!(
+        seen.elements[1]
+            .to_string()
+            .contains("\"query\" (filled) @(")
+    );
+    browser.close().unwrap();
+    browser.close().unwrap();
+}
+
+/// An action never reaches another element than the one that was seen (ACT-02).
+#[test]
+fn what_was_replaced_is_stale() {
+    let site = Site::new();
+    let page = "<input id='q' aria-label='query'><button onclick='\
+                const other = document.createElement(\"input\"); other.id = \"q\"; \
+                other.ariaLabel = \"query\"; document.getElementById(\"q\").replaceWith(other); \
+                other.focus()'>Replace</button><a href='/next'>Next</a>";
+    site.page("/next", "<title>next</title><p>other page</p>");
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    let old = id(&seen, "input:query");
+    let click = |element: i64| json!({"action": "click", "element_id": element});
+    act(&mut browser, &click(id(&seen, "button:Replace"))).unwrap();
+    let typed = |element: i64| json!({"action": "type", "element_id": element, "text": "hello"});
+    let problem = act(&mut browser, &typed(old)).unwrap_err();
+    assert!(problem.contains("is stale"), "{problem}");
+    let seen = look(&mut browser);
+    assert_eq!(seen.elements[0].state, "");
+    act(&mut browser, &typed(id(&seen, "input:query"))).unwrap();
+    for element in [-1, 99] {
+        let problem = act(&mut browser, &click(element)).unwrap_err();
+        assert!(
+            problem.contains("is not in the current observation"),
+            "{problem}"
+        );
+    }
+    act(&mut browser, &click(id(&seen, "a:Next"))).unwrap();
+    assert_eq!(look(&mut browser).title, "next");
+    let seen = look(&mut browser);
+    assert_eq!(seen.page_text.as_deref(), Some("other page"));
+    let problem = act(&mut browser, &click(old)).unwrap_err();
+    assert!(
+        problem.contains("is not in the current observation"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn what_cannot_take_a_text_is_left_alone() {
+    let site = Site::new();
+    let page = "<input aria-label='hidden' style='display:none'>\
+                <input aria-label='off' disabled><input aria-label='ro' readonly>\
+                <input aria-label='box' type='checkbox'><button>Go</button>\
+                <div aria-disabled='true'><button>Later</button></div>\
+                <input aria-label='focus' autofocus>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    assert!(seen.elements.iter().all(|element| element.name != "hidden"));
+    assert!(!seen.elements[0].enabled && seen.elements[1].enabled);
+    for (element, answer) in [
+        ("input:off", "it is disabled"),
+        ("input:ro", "(input[type=text]) is not editable"),
+        ("input:box", "(input[type=checkbox]) is not editable"),
+        ("button:Go", "(button) is not editable"),
+    ] {
+        let action = json!({"action": "type", "element_id": id(&seen, element), "text": "zz"});
+        let action = Action::from_model(&action).unwrap();
+        let Err(AdapterError::Refused(problem)) = browser.check(&action) else {
+            panic!("{element}");
+        };
+        assert!(problem.contains(answer), "{problem}");
+    }
+    let click = json!({"action": "click", "element_id": id(&seen, "button:Later")});
+    let problem = act(&mut browser, &click).unwrap_err();
+    assert!(problem.contains("it is disabled"), "{problem}");
+    let seen = look(&mut browser);
+    assert!(
+        seen.elements
+            .iter()
+            .all(|element| !element.state.contains("filled"))
+    );
+}
+
+/// A field that has something else than was typed is a failure (ACT-06).
+#[test]
+fn what_was_typed_is_read_back() {
+    let site = Site::new();
+    let page = "<input aria-label='short' maxlength='3'>\
+                <input aria-label='pw' type='password' maxlength='4'>\
+                <input aria-label='pw2' type='password'><textarea aria-label='long'>old</textarea>\
+                <div aria-label='editor' contenteditable='true'>old text</div>\
+                <input aria-label='day' type='date'><input aria-label='paint' type='color'>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    let mut fill = |element: &str, text: &str| {
+        let action = json!({"action": "type", "element_id": id(&seen, element), "text": text});
+        act(&mut browser, &action)
+    };
+    let problem = fill("input:short", "hello").unwrap_err();
+    assert!(
+        problem.contains("typed 'hello', and it holds 'hel'"),
+        "{problem}"
+    );
+    for (element, answer) in [
+        (
+            "input:pw",
+            Err(
+                "element 1 (password field) did not take the text as it was typed (it isn't shown)",
+            ),
+        ),
+        (
+            "input:pw2",
+            Ok("filled element 2 (password field) with 8 characters"),
+        ),
+    ] {
+        let done = fill(element, "hunter22");
+        assert_eq!(done.as_deref().map_err(|error| &**error), answer);
+    }
+    assert!(fill("textarea:long", "two\nlines").is_ok());
+    assert!(fill("textarea:long", "").is_ok());
+    for text in ["a note", "note\n", "a\u{a0}b", ""] {
+        assert!(fill("div:old text", text).is_ok(), "{text:?}");
+    }
+    assert!(fill("input:day", "2027-01-31").is_ok());
+    let problem = fill("input:day", "tomorrow").unwrap_err();
+    assert!(
+        problem.contains("typed 'tomorrow', and it holds ''"),
+        "{problem}"
+    );
+    assert!(fill("input:paint", "#FF0000").is_ok());
+}
+
+/// What a page shows, read as in the Python version (`argus/adapters/page_text.py`).
+#[test]
+fn all_shown_text_is_read_and_no_other() {
+    let case = include_str!("../../../tests/golden/pages/text.json");
+    let case: Value = serde_json::from_str(case).unwrap();
+    let text = |name: &str| case[name].as_str().unwrap();
+    let texts = |name: &str| {
+        let texts = case[name].as_array().unwrap().iter();
+        texts
+            .map(|text| text.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let (shown, hidden) = (texts("shown"), texts("hidden"));
+    let shadow = format!(
+        "<script>{{ const root = document.getElementById('host').attachShadow({{mode: 'open'}});\
+         root.innerHTML = {};\
+         root.getElementById('inner').attachShadow({{mode: 'open'}}).textContent = 'Deeper'; }}</script>",
+        case["shadow"]
+    );
+    let site = Site::new();
+    let address = site.page("/", &[text("page"), &shadow].concat());
+    let Some(mut browser) = open(&address) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    for wanted in &shown {
+        assert!(seen.has_text(wanted), "{wanted:?} is missing in {seen:#?}");
+    }
+    for unwanted in &hidden {
+        assert!(!seen.has_text(unwanted), "{unwanted:?} is in {seen:#?}");
+    }
+    assert_eq!(seen.elements.len(), 150);
+
+    for (number, (style, text)) in [
+        ("", "At the top\nFar below"),
+        ("html { overflow: hidden }", "At the top"),
+        ("body { overflow: hidden }", "At the top"),
+        ("body { display: none }", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let page = format!(
+            "<style>{style}</style><p>At the top</p><p style='margin-top: 3000px'>Far below</p>"
+        );
+        let address = site.page(&format!("/{number}"), &page);
+        act(&mut browser, &json!({"action": "navigate", "url": address})).unwrap();
+        assert_eq!(
+            look(&mut browser).page_text.as_deref(),
+            Some(text),
+            "{style}"
+        );
+    }
+}
+
+/// The name of an element that the page hides proves nothing (ARG-33).
+#[test]
+fn hidden_elements_say_nothing() {
+    let site = Site::new();
+    let page = "<div role='alert' style='display:none'>Payment failed</div>\
+                <a href='#' style='visibility:hidden'>Invisible</a>\
+                <button style='opacity:0'>See-through</button>\
+                <h2 style='position:absolute; left:-900px; width:200px'>Out of reach</h2>\
+                <div style='height:0; overflow:hidden'><button>Folded</button></div>\
+                <button>Pay <span style='display:none'>later</span><b>now</b></button>\
+                <label for='mail' style='display:none'>Secret label</label>\
+                <input id='mail' title='Your address'>\
+                <label for='name'>Full name</label><input id='name'>\
+                <input type='search' placeholder='Search here'>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    let listed: Vec<String> = seen.elements.iter().map(ToString::to_string).collect();
+    let listed: Vec<&str> = listed
+        .iter()
+        .map(|text| text.split(" @(").next().unwrap())
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "[0] button \"Pay now\"",
+            "[1] input \"Your address\"",
+            "[2] input \"Full name\"",
+            "[3] input \"Search here\" (search)",
+        ]
+    );
+    for hidden in [
+        "Payment failed",
+        "Invisible",
+        "See-through",
+        "Out of reach",
+        "Folded",
+        "later",
+        "Secret",
+        "Your address",
+    ] {
+        assert!(!seen.has_text(hidden), "{hidden}");
+    }
+    assert!(seen.has_text("Pay now") && seen.has_text("Full name"));
+}
+
+/// Checkboxes are often drawn by the page, and the real one can't be seen.
+#[test]
+fn drawn_checkboxes_can_be_used() {
+    let site = Site::new();
+    let page = "<label><input type='checkbox' style='opacity:0'><i>Terms</i></label>\
+                <input type='checkbox' id='news' style='display:none'><label for='news'>News</label>\
+                <label for='size'>Size</label><select id='size'><option>Small</option>\
+                <option value='L'>Large  one</option><option disabled>Huge</option></select>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    let listed = |seen: &Observation| -> Vec<String> {
+        let elements = seen.elements.iter();
+        elements
+            .map(|e| format!("{} {}{} ({})", e.kind, e.name, e.hint, e.state))
+            .collect()
+    };
+    assert_eq!(
+        listed(&seen),
+        [
+            "input Terms (checkbox)",
+            "label News ()",
+            "select Size (chosen: Small)"
+        ]
+    );
+    for element in [0, 1] {
+        act(
+            &mut browser,
+            &json!({"action": "click", "element_id": element}),
+        )
+        .unwrap();
+    }
+    let size = |text: &str| json!({"action": "type", "element_id": 2, "text": text});
+    assert_eq!(
+        act(&mut browser, &size("large ONE")).unwrap(),
+        "chose 'Large one' in element 2"
+    );
+    let problem = act(&mut browser, &size("Huge")).unwrap_err();
+    assert!(
+        problem.contains("has no option 'Huge'. It has: 'Small', 'Large one'"),
+        "{problem}"
+    );
+    assert_eq!(
+        listed(&look(&mut browser)),
+        [
+            "input Terms (checkbox, checked)",
+            "label News ()",
+            "select Size (chosen: Large one)"
+        ]
+    );
+}
+
+#[test]
+fn a_click_reaches_what_can_be_reached() {
+    let site = Site::new();
+    let page = "<title>-</title><div style='position:relative; height:40px'>\
+                <button onclick='document.title=1'>Under</button>\
+                <div style='position:absolute; inset:0'></div></div>\
+                <button style='margin-top:3000px' onclick='document.title=\"far\"'>Far</button>\
+                <p id='host'></p><script>const root = host.attachShadow({mode: 'open'});\
+                root.innerHTML = '<button>Shadow</button>';\
+                root.querySelector('button').onclick = () => document.title = 'shadow'</script>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    let click = |element: &str| json!({"action": "click", "element_id": id(&seen, element)});
+    let problem = act(&mut browser, &click("button:Under")).unwrap_err();
+    assert_eq!(problem, "element 0 cannot click: a div covers it");
+    act(&mut browser, &click("button:Far")).unwrap();
+    assert_eq!(look(&mut browser).title, "far");
+    let click = json!({"action": "click", "x": 1280, "y": 5});
+    let problem = act(&mut browser, &click).unwrap_err();
+    assert!(problem.contains("is outside of the page"), "{problem}");
+    let seen = look(&mut browser);
+    let click = json!({"action": "click", "element_id": id(&seen, "button:Shadow")});
+    act(&mut browser, &click).unwrap();
+    assert_eq!(look(&mut browser).title, "shadow");
+}
+
+#[test]
+fn keys_and_the_wheel_reach_the_page() {
+    let site = Site::new();
+    let page = "<title>-</title><form action='/found'><input name='q' autofocus></form>\
+                <p id='keys'></p><div style='height:3000px'></div><script>\
+                onkeydown = e => keys.textContent += `${e.ctrlKey ? 'ctrl+' : ''}${e.key} `;\
+                onscroll = () => document.title = Math.round(scrollY)</script>";
+    site.page("/found?q=B%C3%A9+1", "<title>found</title>");
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    for (action, note) in [
+        (json!({"action": "type", "text": "abc"}), "typed 'abc'"),
+        (json!({"action": "key", "keys": "Ctrl+A"}), "pressed ctrl+a"),
+        (json!({"action": "type", "text": "Bé 1"}), "typed 'Bé 1'"),
+        (
+            json!({"action": "scroll", "direction": "down", "amount": 3}),
+            "scrolled down",
+        ),
+        (json!({"action": "wait", "seconds": 0.3}), "waited 300ms"),
+    ] {
+        assert_eq!(act(&mut browser, &action).unwrap(), note);
+    }
+    let seen = look(&mut browser);
+    assert_eq!(seen.title, "300");
+    assert_eq!(seen.page_text.as_deref(), Some("a b c ctrl+Control ctrl+a B 1"));
+    act(&mut browser, &json!({"action": "key", "keys": "enter"})).unwrap();
+    assert_eq!(look(&mut browser).title, "found");
+}
+
+/// A page that is on its way is waited for, and one that never comes is a failure.
+#[test]
+fn another_page_is_waited_for() {
+    let site = Site::new();
+    site.page("/slow", "<title>slow</title>");
+    let page = "<title>first</title><a href='/slow'>Go</a>\
+                <button onclick='setTimeout(() => location = \"/slow\", 50)'>Later</button>\
+                <a href='#part'>Part</a>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let seen = look(&mut browser);
+    let click = |element: i64| json!({"action": "click", "element_id": element});
+    act(&mut browser, &click(id(&seen, "a:Part"))).unwrap();
+    let address = look(&mut browser).address.unwrap();
+    assert!(address.ends_with("/#part"), "{address}");
+    for link in ["a:Go", "button:Later"] {
+        act(
+            &mut browser,
+            &json!({"action": "navigate", "url": site.address}),
+        )
+        .unwrap();
+        let seen = look(&mut browser);
+        assert_eq!(seen.title, "first");
+        act(&mut browser, &click(id(&seen, link))).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(look(&mut browser).title, "slow", "{link}");
+    }
+    let nowhere = json!({"action": "navigate", "url": "http://127.0.0.1:9/"});
+    let problem = act(&mut browser, &nowhere).unwrap_err();
+    assert!(problem.contains("can't be opened: net::ERR_"), "{problem}");
+    let same = json!({"action": "navigate", "url": format!("{}/#part", site.address)});
+    for _ in 0..2 {
+        act(&mut browser, &same).unwrap();
+        assert_eq!(look(&mut browser).title, "first");
+    }
+}
+
+/// A dialog would stop the page until somebody answers.
+#[test]
+fn dialogs_are_closed_and_told() {
+    let site = Site::new();
+    let page = "<title>-</title><button onclick='alert(\"Saved\"); \
+                document.title = confirm(\"Delete all?\")'>Ask</button>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    look(&mut browser);
+    act(&mut browser, &json!({"action": "click", "element_id": 0})).unwrap();
+    let seen = look(&mut browser);
+    assert_eq!(seen.title, "false");
+    assert_eq!(seen.dialogs, ["alert: Saved", "confirm: Delete all?"]);
+    assert!(look(&mut browser).dialogs.is_empty());
+}
+
+#[test]
+fn a_crash_is_seen_and_the_next_browser_works() {
+    let site = Site::new();
+    let address = site.page("/", FORM);
+    let Some(mut browser) = open(&address) else {
+        return;
+    };
+    look(&mut browser);
+    let crash = json!({"action": "navigate", "url": "chrome://crash"});
+    act(&mut browser, &crash).unwrap_err();
+    let seen = look(&mut browser);
+    assert!(!seen.alive && seen.error.is_some());
+    browser.close().unwrap();
+    assert!(!look(&mut browser).alive);
+
+    // A launch that goes wrong leaves nothing in the way of the next one (ACT-07).
+    let stop = Stop::default();
+    let problem = browser.launch("http://127.0.0.1:9/", &stop).unwrap_err();
+    assert!(
+        problem.to_string().contains("can't be opened: net::ERR_"),
+        "{problem}"
+    );
+    browser.launch(&address, &stop).unwrap();
+    assert_eq!(look(&mut browser).title, "fx");
+    let mut missing = Browser::default().with_program("/no/such/browser");
+    let problem = missing.launch(&address, &stop).unwrap_err();
+    assert!(
+        problem.to_string().contains("there is no browser at"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn a_stopped_run_waits_for_no_page() {
+    let site = Site::new();
+    site.page("/slow", "<title>slow</title>");
+    let Some(program) = program() else { return };
+    let stop = Stop::default();
+    let asks = stop.clone();
+    let visits = Arc::clone(&site.visits);
+    let waiting = std::thread::spawn(move || {
+        while visits.lock().unwrap().is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        asks.stop();
+        Instant::now()
+    });
+    let mut browser = browser(&program);
+    let address = format!("{}/slow", site.address);
+    assert_eq!(browser.launch(&address, &stop), Err(AdapterError::Stopped));
+    let asked = waiting.join().unwrap();
+    assert!(asked.elapsed() < Duration::from_secs(10));
+}

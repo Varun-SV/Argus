@@ -82,6 +82,7 @@ version = "0.0.0"
 dependencies = [
  "argus-core",
  "argus-platform",
+ "base64",
  "serde_json",
  "tempfile",
 ]

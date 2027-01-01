@@ -1,4 +1,8 @@
-use std::io;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, PipeReader, PipeWriter};
+use std::mem::forget;
+use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command};
 use std::thread;
@@ -30,6 +34,56 @@ pub(super) fn start(command: &mut Command, _: Console) -> io::Result<(Child, Gro
     let child = spawn(command)?;
     let group = Group(Pid::from_child(&child));
     Ok((child, group))
+}
+
+/// The pipes over which a program is controlled. They become its files 3 and 4.
+#[derive(Debug)]
+pub(super) struct ControlPipes {
+    input: OwnedFd,
+    output: OwnedFd,
+    /// Keeps 3 and 4 taken until the program runs. A file there that the system needs for the
+    /// start would otherwise be overwritten.
+    _taken: Vec<File>,
+}
+
+impl ControlPipes {
+    pub(super) fn new(input: PipeReader, output: PipeWriter) -> io::Result<Self> {
+        let mut taken = Vec::new();
+        loop {
+            let file = File::open("/dev/null")?;
+            if file.as_raw_fd() > 4 {
+                break;
+            }
+            taken.push(file);
+        }
+        // Above 4, neither can be overwritten by the other.
+        let above = |file: OwnedFd| rustix::io::fcntl_dupfd_cloexec(file, 5);
+        Ok(Self {
+            input: above(input.into())?,
+            output: above(output.into())?,
+            _taken: taken,
+        })
+    }
+
+    pub(super) fn give_to(self, command: &mut Command, _: impl FnOnce(usize, usize) -> OsString) {
+        let give = move || {
+            for (from, to) in [(&self.input, 3), (&self.output, 4)] {
+                // SAFETY: whatever is open there is replaced, and only in the new process,
+                // which doesn't use it. It is never closed by this name.
+                #[allow(unsafe_code)]
+                let mut to = unsafe { OwnedFd::from_raw_fd(to) };
+                let done = rustix::io::dup2(from, &mut to);
+                forget(to);
+                done?;
+            }
+            Ok(())
+        };
+        // SAFETY: as in `start`. This too makes two plain system calls.
+        #[allow(unsafe_code)]
+        unsafe {
+            command.pre_exec(give);
+        }
+    }
 }
 
 /// A program that was written just now can still be open for a moment, in another program that

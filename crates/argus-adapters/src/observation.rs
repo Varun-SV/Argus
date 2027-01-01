@@ -26,8 +26,13 @@ pub struct Element {
     pub id: i64,
     /// What it is, such as `Button`.
     pub kind: String,
-    /// What it says.
+    /// What it says. Checks look at this.
     pub name: String,
+    /// What describes it if it says nothing, such as the text beside a field. It is for a
+    /// model. No check looks at it, because it can be something that nobody sees.
+    pub hint: String,
+    /// More for a model, such as `checkbox, checked`.
+    pub state: String,
     /// Its left, top, right and bottom edge.
     pub edges: [i64; 4],
     /// It can be used.
@@ -40,12 +45,14 @@ pub struct Element {
 
 impl fmt::Display for Element {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = match self.name.trim_matches(is_space) {
-            "" => "(unnamed)",
-            name => name,
-        };
+        let names = [&self.name, &self.hint].map(|name| name.trim_matches(is_space));
+        let name = names.into_iter().find(|name| !name.is_empty());
+        let name = name.unwrap_or("(unnamed)");
         let indent = "  ".repeat(self.depth);
         write!(f, "{indent}[{}] {} \"{name}\"", self.id, self.kind)?;
+        if !self.state.is_empty() {
+            write!(f, " ({})", self.state)?;
+        }
         if !self.enabled {
             f.write_str(" [disabled]")?;
         }
@@ -155,6 +162,8 @@ mod tests {
             id: 7,
             kind: "Button".to_owned(),
             name: " Save ".to_owned(),
+            hint: String::new(),
+            state: String::new(),
             edges: [1, 2, 30, 40],
             enabled: true,
             depth: 1,
@@ -168,6 +177,13 @@ mod tests {
         assert_eq!(element.to_string(), text);
         element.actions = Some(vec!["click", "type"]);
         assert!(element.to_string().contains(" [actions: click, type] "));
+        element.hint = "I agree".to_owned();
+        element.state = "checkbox, checked".to_owned();
+        assert!(
+            element
+                .to_string()
+                .starts_with("  [7] Button \"I agree\" (checkbox, checked) ")
+        );
     }
 
     #[test]

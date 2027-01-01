@@ -1,0 +1,457 @@
+//! A browser of Argus's own, with one page.
+//!
+//! It has a profile of its own, so it knows nothing of the person and leaves nothing behind.
+//! Other browsers on the computer are never touched (ACT-07, TGT-04).
+
+use std::ffi::OsString;
+use std::fs;
+use std::io::Read as _;
+use std::path::Path;
+use std::process::{ChildStderr, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use argus_core::stop::Stop;
+use argus_platform::process::Program;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::line::{Line, Trouble};
+
+/// How long the browser may take to start, and to open a page.
+const STARTS: Duration = Duration::from_secs(30);
+/// How long it may take for anything else.
+const ANSWERS: Duration = Duration::from_secs(30);
+/// How long it may take to end by itself.
+const ENDS: Duration = Duration::from_secs(3);
+/// How long its files may still be in use then.
+const LETS_GO: Duration = Duration::from_secs(5);
+
+/// The size of the page, as in the Python version.
+pub(super) const WIDTH: i64 = 1280;
+pub(super) const HEIGHT: i64 = 720;
+
+/// What a browser doesn't need for a test, and what would ask the person something.
+const ARGUMENTS: [&str; 20] = [
+    "--headless=new",
+    "--remote-debugging-pipe",
+    "--no-startup-window",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-breakpad",
+    "--disable-component-update",
+    "--disable-default-apps",
+    "--disable-extensions",
+    "--disable-hang-monitor",
+    "--disable-search-engine-choice-screen",
+    "--disable-sync",
+    "--deny-permission-prompts",
+    "--hide-scrollbars",
+    "--metrics-recording-only",
+    "--mute-audio",
+    "--password-store=basic",
+    "--use-mock-keychain",
+    "--disable-features=Translate,MediaRouter,OptimizationHints",
+];
+
+const PAGE: &str = include_str!("page.js");
+
+/// A browser with one page. When it is dropped, it is ended.
+#[derive(Debug)]
+pub(super) struct Session {
+    program: Program,
+    line: Line,
+    complaints: Arc<Mutex<Vec<u8>>>,
+    profile: Option<TempDir>,
+    stop: Stop,
+    /// The line to the page.
+    page: String,
+    /// The page itself. Its main frame has the same name.
+    target: String,
+    /// The functions of Argus, in a world of their own.
+    tools: Option<String>,
+    /// The page is being replaced by another one.
+    loads: bool,
+    /// The document that has been read to its end.
+    loaded: String,
+    /// The page has crashed.
+    crashed: bool,
+    /// What dialogs said since somebody asked.
+    dialogs: Vec<String>,
+}
+
+impl Session {
+    /// Start a browser with an empty page.
+    pub(super) fn start(program: &Path, sandbox: bool, stop: &Stop) -> Result<Self, String> {
+        let profile = tempfile::Builder::new().prefix("argus-browser-").tempdir();
+        let profile =
+            profile.map_err(|error| format!("it gets no folder for its files: {error}"))?;
+        let mut command = Command::new(program);
+        command.args(ARGUMENTS);
+        command.arg(format!("--window-size={WIDTH},{HEIGHT}"));
+        if !sandbox {
+            command.arg("--no-sandbox");
+        }
+        let mut folder = OsString::from("--user-data-dir=");
+        folder.push(profile.path());
+        command.arg(folder);
+        command.current_dir(profile.path());
+        command.stdin(Stdio::null()).stdout(Stdio::null());
+        command.stderr(Stdio::piped());
+        let pipes = |reads, writes| format!("--remote-debugging-io-pipes={reads},{writes}").into();
+        let started = Program::start_controlled(command, pipes);
+        let (mut program, out, incoming) = started.map_err(|error| error.to_string())?;
+        let complaints = keep_end(program.pipes().2);
+        let line = Line::new(out, incoming).map_err(|error| error.to_string())?;
+        let mut session = Self {
+            program,
+            line,
+            complaints,
+            profile: Some(profile),
+            stop: stop.clone(),
+            page: String::new(),
+            target: String::new(),
+            tools: None,
+            loads: false,
+            loaded: String::new(),
+            crashed: false,
+            dialogs: Vec::new(),
+        };
+        match session.open_page() {
+            Ok(()) => Ok(session),
+            Err(trouble) => Err(session.why(trouble)),
+        }
+    }
+
+    fn open_page(&mut self) -> Result<(), Trouble> {
+        let until = Instant::now() + STARTS;
+        let page = json!({"url": "about:blank", "width": WIDTH, "height": HEIGHT});
+        let page = self.ask(None, "Target.createTarget", page, until)?;
+        self.target = text(&page, "targetId")?;
+        let attach = json!({"targetId": self.target, "flatten": true});
+        let attached = self.ask(None, "Target.attachToTarget", attach, until)?;
+        self.page = text(&attached, "sessionId")?;
+        // A test must not fill the disk of the person.
+        let downloads = json!({"behavior": "deny"});
+        self.ask(None, "Browser.setDownloadBehavior", downloads, until)?;
+        let size = json!({
+            "width": WIDTH, "height": HEIGHT, "deviceScaleFactor": 1, "mobile": false,
+        });
+        for (method, parameters) in [
+            ("Page.enable", json!({})),
+            ("Inspector.enable", json!({})),
+            ("Page.setLifecycleEventsEnabled", json!({"enabled": true})),
+            ("Emulation.setDeviceMetricsOverride", size),
+        ] {
+            self.of_page(method, parameters, until)?;
+        }
+        Ok(())
+    }
+
+    /// Why the browser doesn't work, in its own words if it has any.
+    fn why(&mut self, trouble: Trouble) -> String {
+        match trouble {
+            Trouble::Refused(why) => return why,
+            Trouble::TimedOut => return "it took too long".to_owned(),
+            Trouble::Stopped => return "the run was stopped".to_owned(),
+            Trouble::Gone => {}
+        }
+        // Its last words may still be on their way.
+        let began = Instant::now();
+        while matches!(self.program.exit_code(), Ok(None)) && began.elapsed() < ENDS {
+            thread::sleep(Duration::from_millis(20));
+        }
+        thread::sleep(Duration::from_millis(50));
+        let complaints = self.complaints.lock();
+        let complaints = complaints.unwrap_or_else(PoisonError::into_inner);
+        let complaints = String::from_utf8_lossy(&complaints);
+        if complaints.contains("sandbox") {
+            return "its sandbox can't start here. Install Google Chrome from its own package, \
+                    which allows that, and don't run Argus as root"
+                .to_owned();
+        }
+        let last = complaints
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty());
+        last.map_or_else(
+            || "it ended at once".to_owned(),
+            |line| line.trim().to_owned(),
+        )
+    }
+
+    /// Ask the page something that the browser knows.
+    pub(super) fn of_page(
+        &mut self,
+        method: &str,
+        parameters: Value,
+        until: Instant,
+    ) -> Result<Value, Trouble> {
+        let page = self.page.clone();
+        self.ask(Some(&page), method, parameters, until)
+    }
+
+    /// The same, with the usual time.
+    pub(super) fn tell(&mut self, method: &str, parameters: Value) -> Result<Value, Trouble> {
+        self.of_page(method, parameters, Instant::now() + ANSWERS)
+    }
+
+    fn ask(
+        &mut self,
+        session: Option<&str>,
+        method: &str,
+        parameters: Value,
+        until: Instant,
+    ) -> Result<Value, Trouble> {
+        let number = self.line.send(session, method, parameters)?;
+        loop {
+            if self.crashed {
+                return Err(Trouble::Gone);
+            }
+            let stop = self.stop.clone();
+            let mut message = self.line.next(until, &stop)?;
+            if message["id"] != number {
+                self.hear(&message)?;
+                continue;
+            }
+            if let Some(why) = message.pointer("/error/message").and_then(Value::as_str) {
+                return Err(Trouble::Refused(why.to_owned()));
+            }
+            return Ok(message["result"].take());
+        }
+    }
+
+    /// Something happened in the page.
+    fn hear(&mut self, event: &Value) -> Result<(), Trouble> {
+        let about = &event["params"];
+        let is_main = about["frameId"] == *self.target;
+        match event["method"].as_str().unwrap_or_default() {
+            "Page.frameStartedLoading" if is_main => self.loads = true,
+            "Page.frameStoppedLoading" if is_main => self.loads = false,
+            "Page.frameRequestedNavigation" if is_main => {
+                self.loads |= about["disposition"] == "currentTab";
+            }
+            "Page.lifecycleEvent" if is_main && about["name"] == "DOMContentLoaded" => {
+                self.loads = false;
+                about["loaderId"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .clone_into(&mut self.loaded);
+            }
+            "Page.frameNavigated" if about["frame"]["id"] == *self.target => {
+                self.tools = None;
+            }
+            "Inspector.targetCrashed" => self.crashed = true,
+            // While a dialog is open, nothing else in the page goes on.
+            "Page.javascriptDialogOpening" => {
+                let (kind, says) = (&about["type"], &about["message"]);
+                let may_leave = kind == "beforeunload";
+                if !may_leave {
+                    let (kind, says) = (kind.as_str(), says.as_str());
+                    let (kind, says) = (kind.unwrap_or_default(), says.unwrap_or_default());
+                    self.dialogs.push(format!("{kind}: {says}"));
+                }
+                let page = self.page.clone();
+                let answer = json!({"accept": may_leave});
+                self.line
+                    .send(Some(&page), "Page.handleJavaScriptDialog", answer)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// What dialogs said since the last time. Each was closed at once.
+    pub(super) fn dialogs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.dialogs)
+    }
+
+    /// Open an address, and wait until its text is there. Pictures may come later.
+    pub(super) fn open(&mut self, address: &str) -> Result<(), String> {
+        let until = Instant::now() + STARTS;
+        let opened = self.of_page("Page.navigate", json!({"url": address}), until);
+        let opened = opened.map_err(|trouble| self.why(trouble))?;
+        if let Some(why) = opened["errorText"].as_str().filter(|why| !why.is_empty()) {
+            return Err(why.to_owned());
+        }
+        // Without one, it was only another place on the same page.
+        let Some(document) = opened["loaderId"].as_str() else {
+            return Ok(());
+        };
+        while self.loaded != document {
+            let stop = self.stop.clone();
+            let heard = self.line.next(until, &stop);
+            let heard = heard.and_then(|event| self.hear(&event));
+            heard.map_err(|trouble| self.why(trouble))?;
+            if self.crashed {
+                return Err("the page crashed".to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    /// Wait until no other page is on its way, but not for long.
+    fn settle(&mut self) -> Result<(), Trouble> {
+        /// A page that loads for longer is looked at as it is.
+        const LONGEST: Duration = Duration::from_secs(10);
+        let until = Instant::now() + LONGEST;
+        while let Some(event) = self.line.ready() {
+            self.hear(&event)?;
+        }
+        while self.loads && !self.crashed {
+            let stop = self.stop.clone();
+            match self.line.next(until, &stop) {
+                Ok(event) => self.hear(&event)?,
+                Err(Trouble::TimedOut) => self.loads = false,
+                Err(trouble) => return Err(trouble),
+            }
+        }
+        Ok(())
+    }
+
+    /// Call one of the functions of Argus in the page. The answer is a value, or the name of
+    /// what stays in the page.
+    pub(super) fn call(
+        &mut self,
+        name: &str,
+        arguments: Vec<Value>,
+        stays: bool,
+    ) -> Result<Value, Trouble> {
+        let tools = self.tools()?;
+        let function = format!("async function (...all) {{ return await this.{name}(...all); }}");
+        self.of_object(&tools, &function, arguments, stays)
+    }
+
+    /// The functions of Argus. Every page needs them anew.
+    fn tools(&mut self) -> Result<String, Trouble> {
+        self.settle()?;
+        if let Some(tools) = &self.tools {
+            return Ok(tools.clone());
+        }
+        let world = json!({"frameId": self.target, "worldName": "argus"});
+        let world = self.tell("Page.createIsolatedWorld", world)?;
+        let world = world["executionContextId"].as_i64();
+        let world = world.ok_or_else(|| Trouble::Refused("the page has no world".to_owned()))?;
+        let tools = json!({"contextId": world, "expression": PAGE});
+        let tools = self.tell("Runtime.evaluate", tools)?;
+        let tools = result_of(tools, true)?;
+        let tools = tools.as_str().unwrap_or_default().to_owned();
+        self.tools = Some(tools.clone());
+        Ok(tools)
+    }
+
+    /// Ask something of an object that stayed in the page.
+    pub(super) fn of_object(
+        &mut self,
+        object: &str,
+        function: &str,
+        arguments: Vec<Value>,
+        stays: bool,
+    ) -> Result<Value, Trouble> {
+        let answer = self.tell(
+            "Runtime.callFunctionOn",
+            json!({
+                "objectId": object,
+                "functionDeclaration": function,
+                "arguments": arguments,
+                "awaitPromise": true,
+                "returnByValue": !stays,
+            }),
+        )?;
+        result_of(answer, stays)
+    }
+
+    /// Something that stayed in the page isn't needed any more.
+    pub(super) fn forget(&mut self, object: &str) -> Result<(), Trouble> {
+        self.tell("Runtime.releaseObject", json!({"objectId": object}))?;
+        Ok(())
+    }
+
+    /// Give the page the functions of Argus again.
+    pub(super) fn start_anew(&mut self) {
+        self.tools = None;
+    }
+
+    /// Whether the page can be used.
+    pub(super) fn is_alive(&self) -> bool {
+        !self.crashed && !self.line.is_closed()
+    }
+
+    /// End the browser and delete its files.
+    pub(super) fn end(&mut self) -> Result<(), String> {
+        let Some(profile) = self.profile.take() else {
+            return Ok(());
+        };
+        if self.line.send(None, "Browser.close", json!({})).is_ok() {
+            let began = Instant::now();
+            while matches!(self.program.exit_code(), Ok(None)) && began.elapsed() < ENDS {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        self.program.stop(Duration::ZERO);
+        // On Windows, files can't be deleted while anything still has them open.
+        let folder = profile.keep();
+        let began = Instant::now();
+        loop {
+            match fs::remove_dir_all(&folder) {
+                Err(error) if folder.exists() => {
+                    if began.elapsed() > LETS_GO {
+                        let folder = folder.display();
+                        return Err(format!("the files in {folder} can't be deleted: {error}"));
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+                _ => return Ok(()),
+            }
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // Whoever wants to know of a problem ends it before.
+        let _ = self.end();
+    }
+}
+
+fn text(answer: &Value, name: &str) -> Result<String, Trouble> {
+    let text = answer[name].as_str().map(str::to_owned);
+    text.ok_or_else(|| Trouble::Refused(format!("it said nothing about its {name}")))
+}
+
+/// What a function gave back.
+fn result_of(mut answer: Value, stays: bool) -> Result<Value, Trouble> {
+    if let Some(problem) = answer.get("exceptionDetails") {
+        let what = problem
+            .pointer("/exception/description")
+            .unwrap_or(&problem["text"]);
+        let what = what.as_str().unwrap_or("it failed");
+        return Err(Trouble::Refused(what.to_owned()));
+    }
+    let part = if stays { "objectId" } else { "value" };
+    Ok(answer["result"][part].take())
+}
+
+/// Keep the last of what the browser complains about.
+fn keep_end(stream: Option<ChildStderr>) -> Arc<Mutex<Vec<u8>>> {
+    const KEPT: usize = 64 * 1024;
+    let kept = Arc::<Mutex<Vec<u8>>>::default();
+    let Some(mut stream) = stream else {
+        return kept;
+    };
+    let fill = Arc::clone(&kept);
+    let reader = thread::Builder::new().name("argus-browser".to_owned());
+    // Without the thread, its complaints are only lost when it has too many of them.
+    let _ = reader.spawn(move || {
+        let mut part = [0; 4096];
+        while let Ok(length @ 1..) = stream.read(&mut part) {
+            let mut kept = fill.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.extend_from_slice(&part[..length]);
+            let more = kept.len().saturating_sub(KEPT);
+            kept.drain(..more);
+        }
+    });
+    kept
+}

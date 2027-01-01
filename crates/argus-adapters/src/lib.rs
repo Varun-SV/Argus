@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod abilities;
+pub mod browser;
 pub mod cli;
 mod observation;
 

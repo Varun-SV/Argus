@@ -138,6 +138,8 @@ impl Adapter for Application {
                 id,
                 kind,
                 name,
+                hint: String::new(),
+                state: String::new(),
                 edges: [1, 2, 3, 4],
                 enabled: true,
                 depth: 0,
