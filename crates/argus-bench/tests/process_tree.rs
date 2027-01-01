@@ -187,7 +187,8 @@ fn run_measures_peak_at_least_the_children_seen() {
     assert!(as_u64(&summary["peak_tree_bytes"]["median"]) > 0);
     // Environment metadata is limited to the documented fields.
     let env = json["environment"].as_object().unwrap();
-    let keys: Vec<&str> = env.keys().map(String::as_str).collect();
+    let mut keys: Vec<&str> = env.keys().map(String::as_str).collect();
+    keys.sort_unstable();
     assert_eq!(
         keys,
         [

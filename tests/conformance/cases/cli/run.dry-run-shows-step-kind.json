@@ -12,8 +12,7 @@
       "note": "Defect in argus/cli.py: the dry-run line is printed as rich markup, so the '[step]'/'[assert]'/'[teardown]' kind tag is swallowed as a style tag and the step kind never reaches the output. The same markup handling mangles spec errors that contain '[' (for example an invalid YAML flow sequence). Python line receives critical fixes only (R-7); fix in the Rust line."
     },
     "rust": {
-      "status": "pending",
-      "note": "argus-next implements only --help and --version in P0; commands arrive in later phases (spec section 12)"
+      "status": "active"
     }
   },
   "setup": {

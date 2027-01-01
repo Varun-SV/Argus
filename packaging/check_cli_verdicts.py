@@ -82,7 +82,7 @@ def check(executable: Path, root: Path, browser: bool = False) -> None:
 
     if browser:
         page = root / "page.html"
-        page.write_text("<title>Frozen page</title><h1>ARGUS_FROZEN_BROWSER</h1>", encoding="utf-8")
+        page.write_text("<title>Frozen page</title><p>ARGUS_FROZEN_BROWSER</p>", encoding="utf-8")
         (fixture_dir / "smoke-browser.test.yaml").write_text(
             "name: Frozen browser smoke\n"
             f"target: {{adapter: browser, launch: '{page.as_uri()}'}}\n"

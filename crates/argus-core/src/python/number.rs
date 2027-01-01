@@ -274,6 +274,30 @@ pub fn repr_float(value: f64) -> String {
     }
 }
 
+/// `format(value, "g")`: at most six digits, without zeros at the end.
+#[must_use]
+pub fn format_g(value: f64) -> String {
+    fn trim(digits: &str) -> &str {
+        if digits.contains('.') {
+            digits.trim_end_matches('0').trim_end_matches('.')
+        } else {
+            digits
+        }
+    }
+    if !value.is_finite() {
+        return repr_float(value);
+    }
+    let scientific = format!("{value:.5e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    if !(-4..6).contains(&exponent) {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        return format!("{}e{sign}{:02}", trim(mantissa), exponent.abs());
+    }
+    let places = usize::try_from(5 - exponent).unwrap_or(0);
+    trim(&format!("{value:.places$}")).to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,6 +413,26 @@ mod tests {
             (f64::NAN, "nan"),
         ] {
             assert_eq!(repr_float(value), expected);
+        }
+    }
+
+    #[test]
+    fn a_short_number_has_six_digits_at_most() {
+        for (value, shown) in [
+            (0.0, "0"),
+            (-0.0, "-0"),
+            (2.5, "2.5"),
+            (3600.0, "3600"),
+            (0.123_456_789, "0.123457"),
+            (1234.5678, "1234.57"),
+            (999_999.5, "1e+06"),
+            (100_000.0, "100000"),
+            (1e-5, "1e-05"),
+            (0.000_123_456_78, "0.000123457"),
+            (0.5, "0.5"),
+            (f64::INFINITY, "inf"),
+        ] {
+            assert_eq!(format_g(value), shown);
         }
     }
 }

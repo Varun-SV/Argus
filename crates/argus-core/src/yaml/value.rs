@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use crate::python::{Integer, repr_float, repr_str};
+use crate::python::{Integer, float_from_str, repr_float, repr_str};
 
 /// A value from a YAML file, with the types that PyYAML's safe loader produces.
 ///
@@ -125,6 +125,30 @@ impl Value {
             Self::Seq(_) | Self::Pairs(_) => "list",
             Self::Map(_) => "dict",
             Self::Set(_) => "set",
+        }
+    }
+
+    /// `int(value)`, if that is possible and the result is not too large.
+    #[must_use]
+    pub fn to_i64(&self) -> Option<i64> {
+        match self {
+            Self::Bool(value) => Some(i64::from(*value)),
+            Self::Int(value) => value.as_i64(),
+            Self::Float(value) => Integer::from_float(*value).ok()?.as_i64(),
+            Self::Str(text) => Integer::from_python_str(text).ok()?.as_i64(),
+            _ => None,
+        }
+    }
+
+    /// `float(value)`, if that is possible.
+    #[must_use]
+    pub fn to_f64(&self) -> Option<f64> {
+        match self {
+            Self::Bool(value) => Some(f64::from(u8::from(*value))),
+            Self::Int(value) => Some(value.as_f64()).filter(|value| value.is_finite()),
+            Self::Float(value) => Some(*value),
+            Self::Str(text) => float_from_str(text).ok(),
+            _ => None,
         }
     }
 
@@ -410,7 +434,7 @@ impl Date {
 }
 
 fn days_in_month(year: u16, month: u8) -> u8 {
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
     match month {
         4 | 6 | 9 | 11 => 30,
         2 if leap => 29,

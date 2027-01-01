@@ -302,10 +302,10 @@ impl Scanner {
     }
 
     fn remove_possible_simple_key(&mut self) -> Scan<()> {
-        if let Some(key) = self.possible_simple_keys.remove(&self.flow_level) {
-            if key.required {
-                return Err(self.missing_colon(&key));
-            }
+        if let Some(key) = self.possible_simple_keys.remove(&self.flow_level)
+            && key.required
+        {
+            return Err(self.missing_colon(&key));
         }
         Ok(())
     }

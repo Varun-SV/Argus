@@ -10,6 +10,12 @@ pub fn strip(text: &str) -> &str {
     text.trim_matches(is_space)
 }
 
+/// Every line break as `\n`, as Python reads a text file.
+#[must_use]
+pub fn universal_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// `repr()` of a one-character string.
 #[must_use]
 pub fn repr_char(ch: char) -> String {

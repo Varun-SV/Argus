@@ -100,6 +100,7 @@ def _observation_to_dict(obs: Observation) -> dict:
         "exit_code": obs.exit_code,
         "url": obs.url,
         "action_capabilities": obs.action_capabilities,
+        "visible_text": obs.visible_text,
     }
 
 

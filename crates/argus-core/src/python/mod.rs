@@ -5,8 +5,10 @@
 //! and Argus's own messages quote values the way Python shows them. This module holds
 //! those rules in one place; nothing here runs Python.
 
+mod json;
 mod number;
 mod text;
 
-pub use number::{Integer, NumberError, float_from_str, repr_float};
-pub use text::{is_space, repr_char, repr_str, strip};
+pub use json::{json_text, parse_json};
+pub use number::{Integer, NumberError, float_from_str, format_g, repr_float};
+pub use text::{is_space, repr_char, repr_str, strip, universal_newlines};

@@ -485,10 +485,10 @@ fn validate(case: &Case) -> Result<(), CaseError> {
             }
             crate::jsonpath::parse(&j.path)
                 .map_err(|m| err(format!("{at}.expect.json {:?}: {m}", j.path)))?;
-            if let Some(ty) = &j.value_type {
-                if !["null", "bool", "number", "string", "array", "object"].contains(&ty.as_str()) {
-                    return Err(err(format!("{at}.expect.json: unknown type {ty:?}")));
-                }
+            if let Some(ty) = &j.value_type
+                && !["null", "bool", "number", "string", "array", "object"].contains(&ty.as_str())
+            {
+                return Err(err(format!("{at}.expect.json: unknown type {ty:?}")));
             }
         }
     }
