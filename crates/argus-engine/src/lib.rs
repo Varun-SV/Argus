@@ -23,4 +23,4 @@ pub use clock::{Clock, RealClock};
 pub use model::{LiveModel, Model};
 pub use result::{RunResult, Status, StepResult};
 pub use run::{Environment, Run};
-pub use step::Limit;
+pub use step::{BudgetLimit, Limit};

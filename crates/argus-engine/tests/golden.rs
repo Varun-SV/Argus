@@ -236,7 +236,13 @@ impl Model for Answers {
 
     fn ask(&self, question: &Question<'_>, _: &Stop) -> Result<String, String> {
         let asked = self.questions.borrow().len();
-        let text = json!({ "text": question.user, "pictures": question.pictures.len() });
+        // Only the Rust version has limits, and tells the model about them.
+        let (limits, user): (Vec<&str>, Vec<&str>) = question
+            .user
+            .split('\n')
+            .partition(|line| line.starts_with("This test may only "));
+        assert_eq!(limits.len(), 1);
+        let text = json!({ "text": user.join("\n"), "pictures": question.pictures.len() });
         self.questions.borrow_mut().push(text);
         self.clock.pass(THINKS);
         match self.case.answers[asked].clone() {

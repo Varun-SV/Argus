@@ -126,6 +126,8 @@ pub struct RunResult {
     pub usage: Usage,
     /// Why there is no result, or what else went wrong.
     pub error: Option<String>,
+    /// The model wanted to do something that the test doesn't allow.
+    pub out_of_scope: bool,
     /// What unproven steps mean here.
     pub policy: Policy,
     /// The project chose that.

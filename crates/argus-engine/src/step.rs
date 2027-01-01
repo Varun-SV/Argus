@@ -1,14 +1,16 @@
 //! The steps of a test: sentences that a model carries out, and checks.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
-use argus_adapters::{Adapter, AdapterError, Observation};
+use argus_adapters::{Abilities, Ability, Adapter, AdapterError, Observation};
 use argus_ates::{AttemptEnd, CheckResult, EvidenceError, NoPicture, Recorder, Seen};
-use argus_core::actions::{Action, Scope};
+use argus_core::actions::{Action, ActionError, Scope};
 use argus_core::python::strip;
 use argus_core::spec::Check;
 use argus_core::stop::Stop;
+use argus_core::tokens::{Budget, Tracker};
 use argus_core::yaml;
 use argus_providers::Question;
 use serde_json::Value;
@@ -65,12 +67,29 @@ pub(crate) struct Watch<'a> {
     pub(crate) recorder: Recorder,
     /// See [`Trouble::Uncertain`].
     pub(crate) is_uncertain: bool,
+    /// The model wanted more than the test allows.
+    pub(crate) is_out_of_scope: bool,
 }
 
-/// Says why a run has to end, if it has to. `None` while it may go on.
+/// Says why a run has to end, if it has to.
 pub trait Limit: fmt::Debug {
-    /// The reason.
+    /// The reason, or `None` while it may go on.
     fn reason(&self) -> Option<String>;
+}
+
+/// The limits of a run in time and tokens.
+#[derive(Debug)]
+pub struct BudgetLimit {
+    /// The limits. Its clock has started.
+    pub budget: Budget,
+    /// What counts the tokens of the model.
+    pub tracker: Arc<Tracker>,
+}
+
+impl Limit for BudgetLimit {
+    fn reason(&self) -> Option<String> {
+        self.budget.exhausted(self.tracker.usage())
+    }
 }
 
 impl Watch<'_> {
@@ -252,7 +271,8 @@ impl Actor<'_> {
                     .unwrap_or_else(|| "target process exited".to_owned()),
             );
         }
-        let user = prompt::question(goal, history, &seen, &adapter.abilities());
+        let abilities = self.abilities(adapter);
+        let user = prompt::question(goal, history, &seen, &abilities);
         let pictures: Vec<Vec<u8>> = seen.picture.into_iter().filter(|_| self.sees).collect();
         let question = Question {
             system: prompt::SYSTEM,
@@ -295,6 +315,22 @@ impl Actor<'_> {
         }
     }
 
+    /// What can be done, with the limits of the test.
+    fn abilities(&self, adapter: &mut dyn Adapter) -> Abilities {
+        let mut abilities = adapter.abilities();
+        let limits = abilities
+            .actions
+            .iter()
+            .filter_map(|ability| match ability {
+                Ability::Run => self.scope.about_commands(),
+                Ability::Navigate => Some(self.scope.about_pages()),
+                _ => None,
+            });
+        let limits: Vec<String> = limits.collect();
+        abilities.notes.extend(limits);
+        abilities
+    }
+
     /// Carry out an action. From the moment when it is committed, nobody knows what it
     /// changed until it is done.
     fn act(
@@ -306,7 +342,10 @@ impl Actor<'_> {
         let proposed = watch.recorder.proposed(answer)?;
         let allowed = Action::from_model(answer)
             .and_then(|action| self.scope.check(&action).map(|()| action))
-            .map_err(|error| AdapterError::Refused(format!("action blocked: {error}")))
+            .map_err(|error| {
+                watch.is_out_of_scope |= matches!(error, ActionError::OutOfScope(_));
+                AdapterError::Refused(format!("action blocked: {error}"))
+            })
             .and_then(|action| adapter.check(&action).map(|()| action));
         let action = match allowed {
             Ok(action) => action,

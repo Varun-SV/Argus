@@ -9,6 +9,7 @@ use argus_core::actions::Scope;
 use argus_core::history;
 use argus_core::spec::{Step, TestSpec, unusable_checks};
 use argus_core::stop::Stop;
+use argus_core::tokens::Usage;
 use argus_core::verdicts::{self, Counts, Policy};
 
 use crate::clock::Clock;
@@ -89,8 +90,9 @@ impl Run<'_> {
             started_at: self.clock.date(),
             duration_s: 0.0,
             steps: Vec::new(),
-            usage: self.model.usage(),
+            usage: Usage::default(),
             error: None,
+            out_of_scope: false,
             policy: policy.unwrap_or_else(|| Policy::unless_chosen(argus_core::PREVIEW_VERSION)),
             policy_is_chosen: policy.is_some(),
             run: None,
@@ -115,10 +117,10 @@ impl Run<'_> {
             ));
             return result;
         }
-        let began = self.clock.now();
+        let (began, used) = (self.clock.now(), self.model.usage());
         self.record(&mut result);
         result.duration_s = (self.clock.now() - began).as_secs_f64();
-        result.usage = self.model.usage();
+        result.usage = self.model.usage().since(used);
         result
     }
 
@@ -146,8 +148,10 @@ impl Run<'_> {
             limit: self.limit,
             recorder,
             is_uncertain: false,
+            is_out_of_scope: false,
         };
         let reason = self.go(result, &mut watch);
+        result.out_of_scope = watch.is_out_of_scope;
         match watch.recorder.finish(reason, result.status.name()) {
             Ok(sealed) => {
                 result.status = match sealed.outcome.status {

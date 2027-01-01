@@ -32,7 +32,7 @@ pub trait Model: fmt::Debug {
     /// There is no usable answer. The text says why.
     fn ask(&self, question: &Question<'_>, stop: &Stop) -> Result<String, String>;
 
-    /// What it has cost so far.
+    /// What it has cost so far, also in other runs.
     fn usage(&self) -> Usage;
 }
 
