@@ -1,159 +1,309 @@
-//! Programs with windows, with real ones. The tests need a desktop.
+//! Programs with windows, with real ones (ARG-08, ACT-03). The tests need a desktop.
 #![cfg(windows)]
 #![allow(clippy::unwrap_used)] // a broken fixture should stop the test
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use argus_adapters::desktop::Desktop;
-use argus_adapters::{Adapter, Observation};
+use argus_adapters::{Adapter, AdapterError, Element, Observation};
 use argus_core::actions::Action;
 use argus_core::stop::Stop;
 use serde_json::{Value, json};
 
-fn script(name: &str) -> String {
+fn open(script: &str) -> Desktop {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), r"\tests\windows");
-    format!(r#"powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{folder}\{name}""#)
-}
-
-fn open(target: &str) -> Desktop {
+    let target =
+        format!(r#"powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{folder}\{script}""#);
     let mut desktop = Desktop::default();
-    desktop.launch(target, &Stop::default()).unwrap();
+    desktop.launch(&target, &Stop::default()).unwrap();
     desktop
 }
 
-fn show(seen: &Observation) {
-    println!(
-        "--- {} {:?} {:?} cut {}",
-        seen.title, seen.dialogs, seen.error, seen.is_cut
-    );
-    for element in &seen.elements {
-        println!(
-            "{element} = {:?} hint {:?} near {:?}",
-            element.value, element.hint, element.near
-        );
-    }
+/// Everything that is there, for the message of a failure.
+fn all(seen: &Observation) -> String {
+    let elements = seen.elements.iter().map(|element| {
+        let about = (&element.value, &element.hint, &element.near);
+        format!("{element} {about:?}\n")
+    });
+    let about = (&seen.title, &seen.dialogs, &seen.error, seen.is_cut);
+    format!("{about:?}\n{}", elements.collect::<String>())
 }
 
-fn look(desktop: &mut Desktop) -> Observation {
+/// Look until something is so.
+fn until(desktop: &mut Desktop, is_so: impl Fn(&Observation) -> bool) -> Observation {
     let began = Instant::now();
-    let seen = desktop.observe(true).unwrap();
-    println!("looked {:?}", began.elapsed());
-    show(&seen);
-    seen
-}
-
-fn act(desktop: &mut Desktop, action: &Value) {
-    let action = Action::from_model(action).unwrap();
-    let began = Instant::now();
-    let reached = desktop.reach(&action);
-    println!(">>> {action:?} reach {reached:?} {:?}", began.elapsed());
-    let began = Instant::now();
-    println!(
-        ">>> {:?} {:?}",
-        desktop.act(&action, &Stop::default()),
-        began.elapsed()
-    );
-}
-
-fn click(desktop: &mut Desktop, name: &str) {
-    let seen = desktop.observe(false).unwrap();
-    let Some(element) = seen.elements.iter().find(|element| element.name == name) else {
-        println!("no {name}");
-        show(&seen);
-        return;
-    };
-    act(
-        desktop,
-        &json!({"action": "click", "element_id": element.id}),
-    );
-}
-
-#[test]
-fn probe_forms() {
-    let mut desktop = open(&script("forms.ps1"));
-    let seen = look(&mut desktop);
-    std::fs::write("forms.png", seen.picture.unwrap()).unwrap();
-    for (kind, text) in [("Edit", "Maria"), ("Document", "x")] {
-        for element in seen.elements.iter().filter(|element| element.kind == kind) {
-            act(
-                &mut desktop,
-                &json!({"action": "type", "element_id": element.id, "text": text}),
-            );
+    loop {
+        let seen = desktop.observe(false).unwrap();
+        if is_so(&seen) {
+            return seen;
         }
+        assert!(began.elapsed() < Duration::from_secs(15), "{}", all(&seen));
+        std::thread::sleep(Duration::from_millis(50));
     }
-    for name in [
-        "I agree",
-        "Slow",
-        "Save",
-        "Not now",
-        "Another window",
-        "File",
+}
+
+fn find<'a>(seen: &'a Observation, kind: &str, name: &str) -> Option<&'a Element> {
+    let mut found = seen.elements.iter();
+    found.find(|element| element.kind == kind && (element.name == name || element.hint == name))
+}
+
+/// The state of an element, once it is there.
+fn look(desktop: &mut Desktop, kind: &str, name: &str) -> Element {
+    let seen = until(desktop, |seen| find(seen, kind, name).is_some());
+    find(&seen, kind, name).unwrap().clone()
+}
+
+fn act(desktop: &mut Desktop, what: &Value) -> Result<String, AdapterError> {
+    let action = Action::from_model(what).unwrap();
+    desktop.reach(&action)?;
+    desktop.act(&action, &Stop::default())
+}
+
+fn click(desktop: &mut Desktop, kind: &str, name: &str) -> String {
+    let id = look(desktop, kind, name).id;
+    let done = act(desktop, &json!({"action": "click", "element_id": id}));
+    done.unwrap_or_else(|error| panic!("{kind} {name}: {error}"))
+}
+
+fn write(desktop: &mut Desktop, kind: &str, name: &str, text: &str) -> String {
+    let id = look(desktop, kind, name).id;
+    let action = json!({"action": "type", "element_id": id, "text": text});
+    act(desktop, &action).unwrap_or_else(|error| panic!("{kind} {name}: {error}"))
+}
+
+fn says(desktop: &mut Desktop, text: &str) {
+    until(desktop, |seen| {
+        let mut names = seen.elements.iter().map(|element| element.name.as_str());
+        names.any(|name| name == text)
+    });
+}
+
+#[test]
+fn a_form_is_filled_in() {
+    let mut desktop = open("forms.ps1");
+    let seen = desktop.observe(true).unwrap();
+    assert_eq!((seen.title.as_str(), seen.alive), ("Shop", true));
+    let picture = seen.picture.unwrap();
+    assert!(picture.starts_with(b"\x89PNG") && picture.len() > 2000);
+    assert!(desktop.live_picture().unwrap().starts_with(b"\xff\xd8"));
+
+    assert_eq!(
+        write(&mut desktop, "Edit", "customer", "Maria \"1\""),
+        format!(
+            "filled element {} with 'Maria \"1\"'",
+            look(&mut desktop, "Edit", "customer").id
+        )
+    );
+    let done = write(&mut desktop, "Edit", "Word", "hunter2");
+    assert!(
+        done.ends_with("(password field) with 7 characters"),
+        "{done}"
+    );
+    write(&mut desktop, "Edit", "Notes", "one\ntwo");
+    click(&mut desktop, "CheckBox", "I agree");
+    click(&mut desktop, "RadioButton", "Slow");
+
+    let seen = desktop.observe(false).unwrap();
+    let get = |kind, name| find(&seen, kind, name).unwrap();
+    assert_eq!(get("CheckBox", "I agree").checked, Some(true));
+    assert_eq!(get("RadioButton", "Slow").checked, Some(true));
+    assert_eq!(get("RadioButton", "Fast").checked, Some(false));
+    let word = get("Edit", "Word");
+    assert!(
+        word.value.is_none() && word.state.contains("password"),
+        "{word:?}"
+    );
+    assert_eq!(get("Edit", "Notes").value.as_deref(), Some("one\ntwo"));
+    // What can't be done isn't offered, and nothing is done.
+    for (kind, name, action) in [
+        ("Button", "Not now", "click"),
+        ("Edit", "Log", "type"),
+        ("TitleBar", "TitleBar", "type"),
+        ("Text", "Welcome", "click"),
     ] {
-        click(&mut desktop, name);
-    }
-    look(&mut desktop);
-    click(&mut desktop, "Exit");
-    std::thread::sleep(std::time::Duration::from_secs(1));
-    look(&mut desktop);
-}
-
-#[test]
-fn probe_dialogs() {
-    let mut desktop = open(&script("forms.ps1"));
-    click(&mut desktop, "Size");
-    look(&mut desktop);
-    click(&mut desktop, "Large");
-    click(&mut desktop, "Ask");
-    let seen = look(&mut desktop);
-    std::fs::write("dialog.png", seen.picture.unwrap()).unwrap();
-    click(&mut desktop, "Save");
-    click(&mut desktop, "Yes");
-    look(&mut desktop);
-    click(&mut desktop, "Open a file");
-    println!("{:?}", desktop.observe(false).map(|seen| show(&seen)));
-    std::thread::sleep(std::time::Duration::from_secs(2));
-    println!("{:?}", desktop.observe(false).map(|seen| show(&seen)));
-}
-
-#[test]
-fn probe_presentation() {
-    let mut desktop = open(&script("presentation.ps1"));
-    let seen = look(&mut desktop);
-    std::fs::write("garden.png", seen.picture.unwrap()).unwrap();
-    for element in seen
-        .elements
-        .iter()
-        .filter(|element| element.kind == "Edit")
-    {
-        act(
-            &mut desktop,
-            &json!({"action": "type", "element_id": element.id, "text": "Rose"}),
+        let element = get(kind, name);
+        let offered = element.actions.as_ref().unwrap();
+        assert!(!offered.contains(&action), "{element}");
+        let what = json!({"action": action, "element_id": element.id, "text": "x"});
+        let refused = act(&mut desktop, &what).unwrap_err();
+        assert!(
+            matches!(refused, AdapterError::Refused(_)),
+            "{name}: {refused}"
         );
     }
-    for name in [
-        "Plants",
-        "Water all",
-        "Color",
-        "Blue",
-        "Trees",
-        "Trees",
-        "Tools",
-        "Spade",
-        "Spade",
-    ] {
-        click(&mut desktop, name);
-    }
-    look(&mut desktop);
+    let unknown = act(&mut desktop, &json!({"action": "click", "element_id": 999}));
+    assert!(unknown.unwrap_err().to_string().contains("look again"));
+
+    click(&mut desktop, "Button", "Save");
+    says(&mut desktop, "Saved Maria \"1\", 7, True, , True");
 }
 
+/// While a dialog waits for its answer, the click that opened it isn't over. All the same the
+/// dialog has to be read and answered.
+#[test]
+fn a_dialog_is_read_and_answered() {
+    let mut desktop = open("forms.ps1");
+    for (menu, button, answer, said) in [
+        (None, "Ask", "Yes", "Answer: Yes"),
+        (Some("File"), "Empty", "No", "Emptied: No"),
+    ] {
+        let kind = if let Some(menu) = menu {
+            click(&mut desktop, "MenuItem", menu);
+            "MenuItem"
+        } else {
+            "Button"
+        };
+        let done = click(&mut desktop, kind, button);
+        assert!(done.ends_with("a window has opened"), "{done}");
+        let began = Instant::now();
+        let seen = until(&mut desktop, |seen| seen.dialogs == ["Question"]);
+        assert!(find(&seen, "Button", answer).unwrap().enabled);
+        // What is behind it can't be used now.
+        let behind = find(&seen, "Button", "Save").unwrap();
+        assert!(!behind.enabled, "{}", all(&seen));
+        click(&mut desktop, "Button", answer);
+        says(&mut desktop, said);
+        assert!(began.elapsed() < Duration::from_secs(10));
+    }
+}
+
+#[test]
+fn a_list_and_more_windows() {
+    let mut desktop = open("forms.ps1");
+    write(&mut desktop, "ComboBox", "Size", "Large");
+    click(&mut desktop, "Button", "Save");
+    says(&mut desktop, "Saved , 0, False, Large, False");
+
+    click(&mut desktop, "Button", "Another window");
+    let seen = until(&mut desktop, |seen| seen.dialogs == ["Basket"]);
+    assert_eq!(seen.title, "Shop");
+    let close = |seen: &Observation| {
+        let mut buttons = seen
+            .elements
+            .iter()
+            .filter(|element| element.name == "Close");
+        buttons
+            .find(|button| button.near.as_deref() == Some("Basket"))
+            .map(|button| button.id)
+    };
+    let id = close(&seen).unwrap_or_else(|| panic!("{}", all(&seen)));
+    act(&mut desktop, &json!({"action": "click", "element_id": id})).unwrap();
+    until(&mut desktop, |seen| seen.dialogs.is_empty());
+
+    click(&mut desktop, "MenuItem", "File");
+    click(&mut desktop, "MenuItem", "Exit");
+    let seen = until(&mut desktop, |seen| !seen.alive);
+    assert_eq!(
+        (seen.title.as_str(), seen.exit_code),
+        ("(process exited)", Some(0))
+    );
+}
+
+/// It would show what else is on this computer.
+#[test]
+fn a_file_dialog_ends_the_test() {
+    let mut desktop = open("forms.ps1");
+    let _ = act_on(&mut desktop, "Button", "Open a file");
+    let began = Instant::now();
+    loop {
+        match desktop.observe(true) {
+            Err(error) => {
+                assert!(error.to_string().contains("stopped for privacy"), "{error}");
+                break;
+            }
+            Ok(seen) => assert!(seen.dialogs.is_empty(), "{}", all(&seen)),
+        }
+        assert!(began.elapsed() < Duration::from_secs(20));
+    }
+    assert!(desktop.live_picture().is_none());
+}
+
+fn act_on(desktop: &mut Desktop, kind: &str, name: &str) -> Result<String, AdapterError> {
+    let id = look(desktop, kind, name).id;
+    act(desktop, &json!({"action": "click", "element_id": id}))
+}
+
+/// Windows Presentation Foundation draws everything itself.
+#[test]
+fn a_window_of_another_kind_works_too() {
+    let mut desktop = open("presentation.ps1");
+    write(&mut desktop, "Edit", "plant", "Rose");
+    write(&mut desktop, "Edit", "secret", "hunter2");
+    click(&mut desktop, "ComboBox", "Color");
+    click(&mut desktop, "ListItem", "Blue");
+    until(&mut desktop, |seen| {
+        find(seen, "ComboBox", "Color").is_some_and(|list| list.state.contains("Blue"))
+    });
+    click(&mut desktop, "TreeItem", "Trees");
+    click(&mut desktop, "TreeItem", "Trees");
+    look(&mut desktop, "TreeItem", "Oak");
+    click(&mut desktop, "MenuItem", "Plants");
+    click(&mut desktop, "MenuItem", "Water all");
+    until(&mut desktop, |seen| {
+        find(seen, "Text", "said").is_some_and(|said| said.name != "Nothing grows yet")
+    });
+    click(&mut desktop, "TabItem", "Tools");
+    click(&mut desktop, "CheckBox", "Spade");
+    until(&mut desktop, |seen| {
+        find(seen, "CheckBox", "Spade").is_some_and(|spade| spade.checked == Some(true))
+    });
+}
+
+#[test]
+fn what_cannot_be_started_says_why() {
+    let mut desktop = Desktop::default();
+    for (target, why) in [
+        ("argus-has-no-such-program", "there is no program"),
+        ("", "doesn't say which program"),
+        (
+            "cmd.exe /c exit 3",
+            "ended with code 3 before it showed a window",
+        ),
+    ] {
+        let error = desktop.launch(target, &Stop::default()).unwrap_err();
+        assert!(error.to_string().contains(why), "{target}: {error}");
+    }
+}
+
+/// Trial only: an older program of Windows.
 #[test]
 fn probe_notepad() {
     let mut desktop = Desktop::default();
-    println!("{:?}", desktop.launch("notepad.exe", &Stop::default()));
-    println!("{:?}", desktop.observe(false).map(|seen| show(&seen)));
-    let windows = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object Name -like '*otepad*' | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine | Format-List; [Environment]::OSVersion.VersionString; (Get-CimInstance Win32_OperatingSystem).Caption"])
-        .output()
-        .unwrap();
-    println!("{}", String::from_utf8_lossy(&windows.stdout));
+    if let Err(error) = desktop.launch("notepad.exe", &Stop::default()) {
+        println!("{error}");
+        return;
+    }
+    let seen = desktop.observe(false).unwrap();
+    println!("{}", all(&seen));
+    for (kind, name, text) in [
+        ("Document", "Text Editor", Some("abc")),
+        ("MenuItem", "Help", None),
+        ("MenuItem", "About Notepad", None),
+        ("Button", "OK", None),
+        ("MenuItem", "File", None),
+        ("MenuItem", "Exit", None),
+        ("Button", "Don't Save", None),
+    ] {
+        let began = Instant::now();
+        let Ok(seen) = desktop.observe(false) else {
+            println!("no answer {:?}", desktop.observe(false));
+            continue;
+        };
+        println!("looked {:?} {:?}", began.elapsed(), seen.dialogs);
+        let Some(element) = find(&seen, kind, name) else {
+            println!("no {name}\n{}", all(&seen));
+            continue;
+        };
+        let began = Instant::now();
+        let action = match text {
+            Some(text) => json!({"action": "type", "element_id": element.id, "text": text}),
+            None => json!({"action": "click", "element_id": element.id}),
+        };
+        println!(
+            "{name}: {:?} {:?}",
+            act(&mut desktop, &action),
+            began.elapsed()
+        );
+    }
+    println!("{}", all(&desktop.observe(false).unwrap()));
 }

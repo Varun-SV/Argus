@@ -58,7 +58,7 @@ pub fn take(windows: &[WindowId], how: Picture) -> Option<Vec<u8>> {
     )?
 }
 
-/// Three bytes for each pixel: blue, green and red. Each line fills up whole groups of four.
+/// Three bytes for each pixel: blue, green and red. No line has anything after its pixels.
 struct Drawn {
     width: i32,
     height: i32,
@@ -95,9 +95,15 @@ fn draw(windows: &[WindowId]) -> Option<Drawn> {
     let mut is_empty = true;
     for (window, (whole, seen)) in places.into_iter().rev() {
         let one = Canvas::new(whole.right - whole.left, whole.bottom - whole.top).ok()?;
-        // SAFETY: the picture is there, and Windows checks the number of the window.
-        #[allow(unsafe_code)]
-        if unsafe { PrintWindow(window.handle(), one.context, WHOLE) } == 0 {
+        one.fill(GREY);
+        let is_drawn = [WHOLE, 0].into_iter().any(|flags| {
+            // SAFETY: the picture is there, and Windows checks the number of the window.
+            #[allow(unsafe_code)]
+            let result = unsafe { PrintWindow(window.handle(), one.context, flags) };
+            // Windows also says so when it has drawn nothing.
+            result != 0 && one.pixels().iter().any(|byte| *byte != GREY)
+        });
+        if !is_drawn {
             continue;
         }
         let (width, height) = size(&seen);
@@ -137,7 +143,8 @@ struct Canvas {
 
 impl Canvas {
     fn new(width: i32, height: i32) -> io::Result<Self> {
-        let length = stride(width) * usize::try_from(height).map_err(io::Error::other)?;
+        // The part of Windows that draws the desktop only knows pixels of four bytes.
+        let length = BYTES * count(width) * count(height);
         let about = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).map_err(io::Error::other)?,
@@ -145,7 +152,7 @@ impl Canvas {
                 // The first line is the one at the top.
                 biHeight: -height,
                 biPlanes: 1,
-                biBitCount: 24,
+                biBitCount: 32,
                 biCompression: BI_RGB,
                 ..Default::default()
             },
@@ -195,10 +202,14 @@ impl Canvas {
     fn pixels(&self) -> Vec<u8> {
         // SAFETY: as above. Everything is drawn after the first call.
         #[allow(unsafe_code)]
-        unsafe {
+        let bytes = unsafe {
             GdiFlush();
-            std::slice::from_raw_parts(self.bytes, self.length).to_vec()
-        }
+            std::slice::from_raw_parts(self.bytes, self.length)
+        };
+        // The fourth byte means nothing.
+        let (pixels, _) = bytes.as_chunks::<BYTES>();
+        let colors = pixels.iter().flat_map(|pixel| &pixel[..3]);
+        colors.copied().collect()
     }
 }
 
@@ -214,9 +225,11 @@ impl Drop for Canvas {
     }
 }
 
-/// The bytes of a line.
-fn stride(width: i32) -> usize {
-    (usize::try_from(width).unwrap_or_default() * 3).next_multiple_of(4)
+/// The bytes of a pixel while it is drawn.
+const BYTES: usize = 4;
+
+fn count(number: i32) -> usize {
+    usize::try_from(number).unwrap_or_default()
 }
 
 fn encode(drawn: &Drawn, how: Picture) -> windows::core::Result<Vec<u8>> {
@@ -237,7 +250,7 @@ fn encode(drawn: &Drawn, how: Picture) -> windows::core::Result<Vec<u8>> {
     unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let line = u32::try_from(stride(drawn.width)).unwrap_or_default();
+        let line = width * 3;
         let colors = &GUID_WICPixelFormat24bppBGR;
         let bitmap = factory.CreateBitmapFromMemory(width, height, colors, line, &drawn.pixels)?;
         let source: IWICBitmapSource = if size == (width, height) {
@@ -274,85 +287,43 @@ fn encode(drawn: &Drawn, how: Picture) -> windows::core::Result<Vec<u8>> {
     }
 }
 
-/// What each way of taking a picture shows, for the trial.
 #[cfg(test)]
-#[allow(unsafe_code, clippy::unwrap_used)]
-pub(super) fn ways(window: WindowId) -> Vec<String> {
-    use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleBitmap, GetDC, GetDIBits, GetWindowDC, ReleaseDC,
-    };
-    let work = move || {
-        let (whole, seen) = place_of(window).unwrap();
-        let (width, height) = (whole.right - whole.left, whole.bottom - whole.top);
-        let mut found = vec![format!(
-            "whole {:?} seen {:?}",
-            (whole.left, whole.top, whole.right, whole.bottom),
-            (seen.left, seen.top, seen.right, seen.bottom)
-        )];
-        let summary = |pixels: &[u8], bytes: usize| {
-            let count = pixels.len() / bytes;
-            let bright = pixels.chunks(bytes).filter(|pixel| pixel[1] > 128).count();
-            let dark = pixels.chunks(bytes).filter(|pixel| pixel[1] == 0).count();
-            format!("{count} pixels, {bright} bright, {dark} black")
-        };
-        for flags in [0, 1, 2, 3] {
-            let one = Canvas::new(width, height).unwrap();
-            one.fill(GREY);
-            let result = unsafe { PrintWindow(window.handle(), one.context, flags) };
-            found.push(format!(
-                "24 bits, flags {flags}: {result}, {}",
-                summary(&one.pixels(), 3)
-            ));
-            unsafe {
-                let screen = GetDC(null_mut());
-                let context = CreateCompatibleDC(screen);
-                let bitmap = CreateCompatibleBitmap(screen, width, height);
-                let before = SelectObject(context, bitmap);
-                let result = PrintWindow(window.handle(), context, flags);
-                SelectObject(context, before);
-                let mut about = BITMAPINFO {
-                    bmiHeader: BITMAPINFOHEADER {
-                        biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap(),
-                        biWidth: width,
-                        biHeight: -height,
-                        biPlanes: 1,
-                        biBitCount: 32,
-                        biCompression: BI_RGB,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                };
-                let mut pixels = vec![0_u8; usize::try_from(width * height * 4).unwrap()];
-                GetDIBits(
-                    context,
-                    bitmap,
-                    0,
-                    height.cast_unsigned(),
-                    pixels.as_mut_ptr().cast(),
-                    &raw mut about,
-                    DIB_RGB_COLORS,
-                );
-                found.push(format!(
-                    "like the screen, flags {flags}: {result}, {}",
-                    summary(&pixels, 4)
-                ));
-                DeleteObject(bitmap);
-                DeleteDC(context);
-                ReleaseDC(null_mut(), screen);
+#[allow(clippy::unwrap_used)] // a broken test should stop
+mod tests {
+    use std::process::Command;
+    use std::thread;
+    use std::time::Instant;
+
+    use super::*;
+    use crate::desktop::windows_of;
+    use crate::process::{Console, Program};
+
+    /// Windows says that it has drawn a window even if it has not.
+    #[test]
+    fn a_window_is_in_its_picture() {
+        let script = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            r"\..\argus-adapters\tests\windows\forms.ps1"
+        );
+        let mut command = Command::new("powershell.exe");
+        command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]);
+        let program = Program::start(command, Console::Hidden).unwrap();
+        let began = Instant::now();
+        loop {
+            let windows = windows_of(&program.processes().unwrap()).unwrap();
+            let windows: Vec<WindowId> = windows.iter().map(|window| window.id).collect();
+            let drawn = super::super::within(LIMIT, move || draw(&windows), || false).flatten();
+            // A window is light, and what is written in it is dark.
+            let share = |is_so: fn(&u8) -> bool| {
+                let pixels = drawn.as_ref().map_or(&[][..], |drawn| &drawn.pixels);
+                pixels.iter().filter(|byte| is_so(byte)).count() * 1000 / pixels.len().max(1)
+            };
+            let found = (share(|byte| *byte > 200), share(|byte| *byte < 80));
+            if found.0 > 700 && found.1 > 5 {
+                break;
             }
+            assert!(began.elapsed() < Duration::from_secs(60), "{found:?}");
+            thread::sleep(Duration::from_millis(200));
         }
-        let one = Canvas::new(width, height).unwrap();
-        unsafe {
-            let from = GetWindowDC(window.handle());
-            let result = BitBlt(one.context, 0, 0, width, height, from, 0, 0, SRCCOPY);
-            ReleaseDC(window.handle(), from);
-            found.push(format!(
-                "from the window: {result}, {}",
-                summary(&one.pixels(), 3)
-            ));
-        }
-        found
-    };
-    super::within(Duration::from_secs(20), work, || false)
-        .unwrap_or_else(|| vec!["nothing in time".to_owned()])
+    }
 }

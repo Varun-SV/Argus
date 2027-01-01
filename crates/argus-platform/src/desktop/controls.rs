@@ -5,19 +5,21 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, ExpandCollapseState_Expanded, ExpandCollapseState_LeafNode, IUIAutomation2,
-    IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
-    IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationTextPattern,
-    IUIAutomationTogglePattern, IUIAutomationTreeWalker, IUIAutomationValuePattern,
-    ToggleState_Off, ToggleState_On, UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId,
-    UIA_ControlTypePropertyId, UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_ExpandCollapsePatternId,
+    CUIAutomation8, ExpandCollapseState_Expanded, ExpandCollapseState_LeafNode, IAccessible,
+    IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
+    IUIAutomationTextPattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
+    IUIAutomationValuePattern, ToggleState_Off, ToggleState_On, UIA_AutomationIdPropertyId,
+    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_E_ELEMENTNOTAVAILABLE,
+    UIA_E_TIMEOUT, UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_ExpandCollapsePatternId,
     UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
-    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ProcessIdPropertyId,
-    UIA_SelectionItemIsSelectedPropertyId, UIA_SelectionItemPatternId, UIA_TextPatternId,
-    UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId,
-    UIA_ValuePatternId,
+    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_PATTERN_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId,
+    UIA_SelectionItemPatternId, UIA_TextPatternId, UIA_TogglePatternId,
+    UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
 };
 use windows::core::{BOOL, BSTR, Interface};
 use windows_sys::Win32::Foundation::RECT;
@@ -193,6 +195,7 @@ fn questions(automation: &IUIAutomation2) -> Answer<IUIAutomationCacheRequest> {
     for pattern in [
         UIA_ExpandCollapsePatternId,
         UIA_InvokePatternId,
+        UIA_LegacyIAccessiblePatternId,
         UIA_SelectionItemPatternId,
         UIA_TextPatternId,
         UIA_TogglePatternId,
@@ -363,7 +366,25 @@ impl Way {
             .or(opens)
     }
 
-    fn go(&self) -> Answer<()> {
+    /// Do it. What a click leads to can open a dialog, and then this doesn't come back until
+    /// somebody has answered that.
+    fn go(&self, element: &IUIAutomationElement, kind: &str) -> Answer<()> {
+        let can_wait = matches!(
+            kind,
+            "Button"
+                | "CheckBox"
+                | "Hyperlink"
+                | "MenuItem"
+                | "RadioButton"
+                | "SplitButton"
+                | "TabItem"
+        );
+        if can_wait
+            && !matches!(self, Self::Open(..))
+            && let Some(done) = press_directly(element)
+        {
+            return done;
+        }
         match self {
             Self::Open(pattern, false) => ask!(pattern.Expand()),
             Self::Open(pattern, true) => ask!(pattern.Collapse()),
@@ -371,6 +392,26 @@ impl Way {
             Self::Select(pattern) => ask!(pattern.Select()),
             Self::Toggle(pattern) => ask!(pattern.Toggle()),
         }
+    }
+}
+
+/// Click over the older interface of a control (MSAA), if it has that. A program has only one
+/// thread for all questions of UI Automation, and a click over UI Automation keeps it until the
+/// click is over. While a dialog waits for its answer, nobody could look at it. This interface
+/// goes straight to the window. `None` means that nothing was done.
+fn press_directly(element: &IUIAutomationElement) -> Option<Answer<()>> {
+    const E_NOTIMPL: u32 = 0x8000_4001;
+    const DISP_E_MEMBERNOTFOUND: u32 = 0x8002_0003;
+    let pattern = pattern::<IUIAutomationLegacyIAccessiblePattern>(element)?;
+    let object: IAccessible = ask!(pattern.GetIAccessible()).ok()?;
+    let part = VARIANT::from(ask!(pattern.CurrentChildId()).ok()?);
+    let name = ask!(object.get_accDefaultAction(&part)).ok()?;
+    if name.is_empty() {
+        return None;
+    }
+    match ask!(object.accDoDefaultAction(&part)) {
+        Err(error) if [E_NOTIMPL, DISP_E_MEMBERNOTFOUND].contains(&code(&error)) => None,
+        done => Some(done),
     }
 }
 
@@ -390,6 +431,7 @@ macro_rules! patterns {
 patterns! {
     IUIAutomationExpandCollapsePattern => UIA_ExpandCollapsePatternId,
     IUIAutomationInvokePattern => UIA_InvokePatternId,
+    IUIAutomationLegacyIAccessiblePattern => UIA_LegacyIAccessiblePatternId,
     IUIAutomationSelectionItemPattern => UIA_SelectionItemPatternId,
     IUIAutomationTextPattern => UIA_TextPatternId,
     IUIAutomationTogglePattern => UIA_TogglePatternId,
@@ -517,7 +559,7 @@ impl Controls {
     pub fn press(&self, number: usize, is_enough: impl FnMut() -> bool) -> Result<(), Problem> {
         self.act(number, is_enough, |element, kind| {
             let way = Way::of(element, kind).ok_or(Problem::Impossible)?;
-            way.go().map_err(|error| problem(&error))
+            way.go(element, kind).map_err(|error| problem(&error))
         })
     }
 
@@ -602,9 +644,19 @@ fn code(error: &windows::core::Error) -> u32 {
 
 /// What went wrong after a control was asked to do something.
 fn problem(error: &windows::core::Error) -> Problem {
+    // The program, or only the window, has ended meanwhile: RPC_E_SERVER_DIED,
+    // RPC_E_SERVER_DIED_DNE, RPC_E_DISCONNECTED, RPC_S_SERVER_UNAVAILABLE and RPC_S_CALL_FAILED.
+    const GONE: [u32; 5] = [
+        0x8001_0007,
+        0x8001_0012,
+        0x8001_0108,
+        0x8007_06BA,
+        0x8007_06BE,
+    ];
     match code(error) {
         UIA_E_TIMEOUT => Problem::Waits,
         UIA_E_ELEMENTNOTAVAILABLE => Problem::Vanished,
+        code if GONE.contains(&code) => Problem::Vanished,
         code => Problem::Failed(format!("{} ({code:#010x})", error.message())),
     }
 }
