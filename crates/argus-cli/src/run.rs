@@ -29,15 +29,22 @@ use crate::output::{
 pub(crate) struct Options {
     /// A test file, also by its name in .argus/.
     test: Option<String>,
+    #[command(flatten)]
+    how: How,
+    /// Show the steps without running them.
+    #[arg(long)]
+    dry_run: bool,
+}
+
+/// How tests are run.
+#[derive(Debug, clap::Args)]
+pub(crate) struct How {
     /// Time budget in minutes.
     #[arg(long)]
     minutes: Option<f64>,
     /// Token budget (ignored for ollama, which is local and free).
     #[arg(long)]
     max_tokens: Option<i64>,
-    /// Show the steps without running them.
-    #[arg(long)]
-    dry_run: bool,
     /// Let the model run every command that it wants on this computer, in this run only.
     /// Otherwise a test runs only the command that it starts, and those under `allow:` in its
     /// file.
@@ -79,6 +86,25 @@ pub(crate) fn run(options: &Options) -> ExitCode {
         Ok(paths) => paths,
         Err(message) => return failed(message),
     };
+    print_provider(&config);
+    if options.dry_run {
+        let show = |name: &str, test: &TestSpec| {
+            print_steps(name, test);
+            0
+        };
+        return ExitCode::from(for_each(&paths, show));
+    }
+    let stop = Stop::default();
+    let runner = match Runner::new(&options.how, &config, &stop) {
+        Ok(runner) => runner,
+        Err(message) => return failed(message),
+    };
+    stop_on_interrupt(&stop, "the test");
+    ExitCode::from(runner.run_all(&paths))
+}
+
+/// Say which model is asked.
+pub(crate) fn print_provider(config: &Config) {
     let provider = format!("{}:{}", config.provider.name, config.provider.model);
     anstream::println!(
         "{} {}",
@@ -88,49 +114,10 @@ pub(crate) fn run(options: &Options) -> ExitCode {
         ),
         styled(PATH, shown(&provider)),
     );
-    if options.dry_run {
-        let show = |name: &str, test: &TestSpec| {
-            print_steps(name, test);
-            0
-        };
-        return for_each(&paths, show);
-    }
-    if let Err(message) = runs_here(&config) {
-        return failed(message);
-    }
-
-    // Whoever wants signed results should hear before the run that there won't be one.
-    let signer = match signing_key() {
-        Ok(signer) => signer,
-        Err(message) => return failed(message),
-    };
-    let tracker = Arc::new(Tracker::default());
-    let model = match LiveModel::new(&config.provider, Arc::clone(&tracker)) {
-        Ok(model) => model,
-        Err(error) => return failed(format!("Can't make web requests: {error}")),
-    };
-    let stop = Stop::default();
-    stop_on_interrupt(&stop, "the test");
-    let runner = Runner {
-        options,
-        config: &config,
-        model,
-        tracker,
-        signer,
-        stop,
-    };
-    let exit_code = for_each(&paths, |name, test| runner.run(name, test));
-    let used = runner.tracker.usage();
-    if used.calls > 0
-        && let Err(error) = used.add_to_project(&config.project_dir)
-    {
-        warn(&format!("the token usage was not saved: {error}"));
-    }
-    exit_code
 }
 
 /// Do something with every test that can be read. The highest exit code counts.
-fn for_each(paths: &[PathBuf], mut act: impl FnMut(&str, &TestSpec) -> u8) -> ExitCode {
+fn for_each(paths: &[PathBuf], mut act: impl FnMut(&str, &TestSpec) -> u8) -> u8 {
     let mut exit_code = 0;
     for path in paths {
         let name = path.file_name().unwrap_or(path.as_os_str());
@@ -144,7 +131,7 @@ fn for_each(paths: &[PathBuf], mut act: impl FnMut(&str, &TestSpec) -> u8) -> Ex
         };
         exit_code = exit_code.max(code);
     }
-    ExitCode::from(exit_code)
+    exit_code
 }
 
 /// Tests that belong in a Capsule must never run on the computer itself.
@@ -192,18 +179,47 @@ pub(crate) fn stop_on_interrupt(stop: &Stop, what: &'static str) {
     let _ = std::thread::Builder::new().spawn(wait);
 }
 
-/// Runs the tests of one call.
-struct Runner<'a> {
-    options: &'a Options,
+/// Runs some tests, one after the other.
+pub(crate) struct Runner<'a> {
+    how: &'a How,
     config: &'a Config,
     model: LiveModel,
     /// Counts the tokens of all its tests.
     tracker: Arc<Tracker>,
     signer: Option<SigningKey>,
-    stop: Stop,
+    stop: &'a Stop,
 }
 
-impl Runner<'_> {
+impl<'a> Runner<'a> {
+    /// Get everything ready that the tests need.
+    pub(crate) fn new(how: &'a How, config: &'a Config, stop: &'a Stop) -> Result<Self, String> {
+        runs_here(config)?;
+        // Whoever wants signed results should hear before the run that there won't be one.
+        let signer = signing_key()?;
+        let tracker = Arc::new(Tracker::default());
+        let model = LiveModel::new(&config.provider, Arc::clone(&tracker));
+        Ok(Self {
+            how,
+            config,
+            model: model.map_err(|error| format!("Can't make web requests: {error}"))?,
+            tracker,
+            signer,
+            stop,
+        })
+    }
+
+    /// Run these tests, and keep how many tokens they have used. The highest exit code counts.
+    pub(crate) fn run_all(&self, paths: &[PathBuf]) -> u8 {
+        let exit_code = for_each(paths, |name, test| self.run(name, test));
+        let used = self.tracker.usage();
+        if used.calls > 0
+            && let Err(error) = used.add_to_project(&self.config.project_dir)
+        {
+            warn(&format!("the token usage was not saved: {error}"));
+        }
+        exit_code
+    }
+
     /// Run a test, print what happens and keep the result. The answer is an exit code.
     fn run(&self, name: &str, test: &TestSpec) -> u8 {
         if self.stop.is_stopped() {
@@ -230,12 +246,10 @@ impl Runner<'_> {
             styled(QUIET, "…")
         );
         let mut scope = Scope::of_test(test);
-        if self.options.allow_any_command {
+        if self.how.allow_any_command {
             scope.commands = Commands::Any;
         }
-        let limits = self
-            .config
-            .limits(self.options.minutes, self.options.max_tokens);
+        let limits = self.config.limits(self.how.minutes, self.how.max_tokens);
         let result = Run {
             test,
             project_dir: &self.config.project_dir,
@@ -244,8 +258,8 @@ impl Runner<'_> {
             model: &self.model,
             scope: &scope,
             policy: self.config.verdict_policy,
-            replay: self.options.replay.into(),
-            stop: &self.stop,
+            replay: self.how.replay.into(),
+            stop: self.stop,
             limit: &BudgetLimit {
                 budget: Budget::start(limits),
                 tracker: Arc::clone(&self.tracker),
@@ -448,7 +462,7 @@ pub(crate) fn this_computer() -> Environment {
 
 /// The named test, looked for in the current folder and then in `.argus/`, or every test
 /// of the project.
-fn test_files(test: Option<&str>, project_dir: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn test_files(test: Option<&str>, project_dir: &Path) -> Result<Vec<PathBuf>, String> {
     if let Some(test) = test.filter(|test| !test.is_empty()) {
         return [PathBuf::from(test), project_dir.join(".argus").join(test)]
             .into_iter()
