@@ -218,7 +218,7 @@ impl EnrollmentAcknowledgement {
 }
 
 /// What a Node could take on. Nobody uses it while runs are only watched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capacity {
     /// Most runs at once.

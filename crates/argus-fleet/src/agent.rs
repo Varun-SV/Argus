@@ -19,7 +19,7 @@ use crate::files::Lease;
 use crate::identity::random;
 use crate::local::{End, LocalRun, LocalRuns};
 use crate::member::{Link, Membership};
-use crate::messages::{ClockAnswer, ClockProbe, Heartbeat, SyncStatus, new_id};
+use crate::messages::{Capacity, ClockAnswer, ClockProbe, Heartbeat, SyncStatus, new_id};
 use crate::pc;
 use crate::runs::{Announcement, MOST_EVENTS, Profile};
 use crate::store::now;
@@ -102,6 +102,7 @@ struct Reporter {
     next_clock: Instant,
     profile: Option<Profile>,
     system: String,
+    capacity: (Capacity, Vec<String>),
     /// Nobody sets this one.
     began: Instant,
     pause: Duration,
@@ -127,6 +128,7 @@ impl Reporter {
             next_clock: Instant::now(),
             profile: None,
             system: pc::system(),
+            capacity: (Capacity::default(), Vec::new()),
             began: Instant::now(),
             pause: LOOK,
             told: None,
@@ -230,13 +232,24 @@ impl Reporter {
         Ok(())
     }
 
+    /// Find out what this PC has left. A drive in the network can make that wait for long, and
+    /// then the last answer must do.
+    async fn look_at_pc(&mut self) {
+        let folder = self.member.folder.clone();
+        let look = tokio::task::spawn_blocking(move || pc::capacity(&folder));
+        if let Ok(Ok(found)) = tokio::time::timeout(Duration::from_secs(3), look).await {
+            self.capacity = found;
+        }
+    }
+
     /// Say that this PC is there, if it is time.
     async fn heartbeat(&mut self) -> Result<(), FleetError> {
         if Instant::now() < self.next_heartbeat {
             return Ok(());
         }
         self.sequence += 1;
-        let (capacity, degraded_conditions) = pc::capacity(&self.member.folder);
+        self.look_at_pc().await;
+        let (capacity, degraded_conditions) = self.capacity.clone();
         let heartbeat = Heartbeat {
             heartbeat_id: new_id("HEARTBEAT")?,
             node_id: self.member.record.node_id.clone(),

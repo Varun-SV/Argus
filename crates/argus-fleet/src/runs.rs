@@ -4,7 +4,7 @@
 //! copy of its evidence, byte for byte. What people look at is made from that copy. When an
 //! event came, and how the clocks stood, is kept beside it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ use crate::store::Store;
 pub(crate) const MOST_EVENTS: usize = 256;
 /// Size of a live picture.
 pub(crate) const LARGEST_PICTURE: usize = 512 * 1024;
-/// Finished runs of a PC that are kept.
+/// Finished runs of a PC that are kept, and as many that aren't finished.
 const KEPT: u32 = 200;
 /// Copies that stay open.
 const OPEN: usize = 32;
@@ -315,22 +315,13 @@ impl Runs {
             self.forget(database, node, &run)?;
         }
         database.execute("DELETE FROM fleet_node_profiles WHERE node_id = ?1", [node])?;
-        if let Err(error) = fs::remove_dir_all(files::in_folder(&self.copies, node))
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            return Err(error.into());
-        }
+        remove_folder(&files::in_folder(&self.copies, node));
         Ok(())
     }
 
     fn forget(&mut self, database: &Connection, node: &str, run: &RunId) -> Result<(), Refusal> {
         self.open.remove(run);
-        let folder = copy_folder(self.center(), node, run);
-        if let Err(error) = fs::remove_dir_all(folder)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            return Err(error.into());
-        }
+        remove_folder(&copy_folder(self.center(), node, run));
         self.remove_picture(run);
         for table in ["fleet_observed_receipts", "fleet_observed_runs"] {
             database.execute(
@@ -341,23 +332,54 @@ impl Runs {
         Ok(())
     }
 
-    /// Remove pictures that nothing refers to.
+    /// Remove files that nothing refers to. Somebody had them open when they should have gone.
     pub(crate) fn clean_up(&self, database: &Connection) -> Result<(), Refusal> {
         let mut query = database
-            .prepare("SELECT run_id FROM fleet_observed_runs WHERE frame_json IS NOT NULL")?;
-        let runs = query.query_map([], |row| row.get::<_, String>(0))?;
-        let mut kept = Vec::new();
+            .prepare("SELECT run_id, node_id, frame_json IS NOT NULL FROM fleet_observed_runs")?;
+        let runs = query.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, bool>(2)?))
+        })?;
+        let (mut nodes, mut copies, mut pictures) =
+            (HashSet::new(), HashSet::new(), HashSet::new());
         for run in runs {
-            kept.push(picture_file(self.center(), &run_id(&run?)?));
+            let (run, node, has_picture): (String, String, bool) = run?;
+            let run = run_id(&run)?;
+            if has_picture {
+                pictures.insert(picture_file(self.center(), &run));
+            }
+            copies.insert(copy_folder(self.center(), &node, &run));
+            nodes.insert(files::in_folder(&self.copies, &node));
         }
-        for entry in fs::read_dir(&self.pictures)? {
-            let path = entry?.path();
-            if !kept.contains(&path) {
-                files::remove(&path)?;
+        for picture in entries(&self.pictures)? {
+            if !pictures.contains(&picture) {
+                files::remove(&picture)?;
+            }
+        }
+        for node in entries(&self.copies)? {
+            if !nodes.contains(&node) {
+                remove_folder(&node);
+                continue;
+            }
+            for copy in entries(&node.join(".argus/runs"))? {
+                if !copies.contains(&copy) {
+                    remove_folder(&copy);
+                }
             }
         }
         Ok(())
     }
+}
+
+fn entries(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    fs::read_dir(folder)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect()
+}
+
+/// Windows keeps a file that somebody has open. Then it goes away with the next start of the
+/// program, because nothing refers to it any more.
+fn remove_folder(folder: &Path) {
+    let _ = fs::remove_dir_all(folder);
 }
 
 fn name_of(state: State) -> String {
@@ -451,11 +473,13 @@ impl Store {
                         serde_json::to_string(&Progress::default()).unwrap_or_default()
                     ],
                 )?;
-                let old = format!(
-                    "AND ended_at IS NOT NULL ORDER BY first_seen_at DESC LIMIT -1 OFFSET {KEPT}"
-                );
-                for run in runs_of(database, node, &old)? {
-                    runs.forget(database, node, &run)?;
+                // A PC that never ends its runs must not fill this one.
+                for which in ["ended_at IS NOT NULL", "ended_at IS NULL"] {
+                    let old =
+                        format!("AND {which} ORDER BY first_seen_at DESC LIMIT -1 OFFSET {KEPT}");
+                    for run in runs_of(database, node, &old)? {
+                        runs.forget(database, node, &run)?;
+                    }
                 }
             }
             // A PC that stopped sharing may still have a message on the way.
@@ -938,9 +962,11 @@ mod tests {
         let (folder, store) = store();
         let (_, node) = node(&store, CENTER);
         for number in 0..205 {
-            let run = format!("RUN-{number}");
             let now = NOW + f64::from(number);
-            store.announce(&node, &run, told(true, ""), now).unwrap();
+            for (kind, ended) in [("a", true), ("b", false)] {
+                let run = format!("RUN-{kind}{number}");
+                store.announce(&node, &run, told(ended, ""), now).unwrap();
+            }
         }
         let runs = folder
             .path()
@@ -948,6 +974,25 @@ mod tests {
             .join(&node)
             .join(".argus/runs");
         let left = fs::read_dir(runs).unwrap().count();
-        assert!((200..=201).contains(&left), "{left}");
+        assert!((400..=401).contains(&left), "{left}");
+    }
+
+    /// Windows doesn't remove a file that somebody reads. The rest of the work goes on, and
+    /// the file goes away later.
+    #[test]
+    fn what_was_left_behind_goes_away() {
+        let (folder, store) = store();
+        let (_, node) = node(&store, CENTER);
+        store.announce(&node, RUN, told(false, ""), NOW).unwrap();
+        let observed = folder.path().join("observed");
+        let own = observed.join(&node).join(".argus/runs");
+        for left in [own.join("RUN-9"), observed.join("NODE-9/.argus/runs/RUN-9")] {
+            fs::create_dir_all(&left).unwrap();
+        }
+        store
+            .with_runs(|database, runs| runs.clean_up(database))
+            .unwrap();
+        assert!(!observed.join("NODE-9").exists() && !own.join("RUN-9").exists());
+        assert!(own.join(RUN).exists());
     }
 }
