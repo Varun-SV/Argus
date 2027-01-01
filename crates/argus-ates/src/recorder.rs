@@ -1,4 +1,4 @@
-//! Writes down what happens in the run of a test.
+//! Writes down what happens in the run of a test, or while Argus explores an application.
 //!
 //! Only facts go into evidence that say nothing about the application or the test: how many
 //! elements there were, whether a check held, where a click went. Every text is left out, and
@@ -74,6 +74,19 @@ pub enum AttemptEnd {
     Failed,
     /// Nobody can tell, because something else went wrong.
     Error,
+    /// Somebody stopped it.
+    Cancelled,
+    /// An action went wrong, and nobody knows what it changed.
+    Unknown,
+}
+
+/// What something looks like that a picture shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shows<'a> {
+    /// A failure of the step that goes on.
+    Failure,
+    /// A finding, by the name that [`Recorder::finding`] gave it.
+    Finding(&'a str),
 }
 
 /// How a check ended.
@@ -87,7 +100,7 @@ pub enum CheckResult {
     Error,
 }
 
-/// Why there is no picture of a failure.
+/// Why there is no picture of a failure or finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoPicture {
     /// The application has none, as on the command line.
@@ -129,6 +142,9 @@ pub struct Proposed {
     attempt: String,
 }
 
+const SEVERITIES: [&str; 4] = ["low", "medium", "high", "critical"];
+/// What can find something.
+const FINDERS: [&str; 5] = ["model", "crash", "dialog", "hang", "runtime"];
 const PROVIDERS: [&str; 7] = [
     "base",
     "ollama",
@@ -145,6 +161,13 @@ const ENVIRONMENTS: [&str; 4] = ["base", "direct", "local", "capsule"];
 fn known<'a>(name: &str, names: &[&'a str], other: &'a str) -> &'a str {
     let name = name.trim().to_lowercase();
     names.iter().find(|known| **known == name).unwrap_or(&other)
+}
+
+fn model_of<'a>(about: &About<'a>) -> &'a str {
+    match about.model.trim() {
+        "" => "unknown-model",
+        model => model,
+    }
 }
 
 fn time() -> String {
@@ -209,28 +232,92 @@ impl Recorder {
         about: &About<'_>,
     ) -> Result<Self, EvidenceError> {
         let identity = Identity::of_project(project_dir)?;
+        let case = identity::test_of(project_dir, test);
+        let source = identity::source_of(test);
+        let source = json!({
+            "kind": "test_spec",
+            "test_case_id": identity.name("TEST", "test-case", &case),
+            "commitment": identity.commitment(&source, "ates-runtime-scripted-source-v1"),
+        });
+        let settings = json!({
+            "continue_on_failure": test.continue_on_failure,
+            "retries": test.retries,
+            "staging_count": test.staging.len(),
+            "collect_count": test.collect.len(),
+        });
+        let steps = test.steps.iter();
+        let steps = steps.map(|step| (step.kind(), hidden("authored_text")));
+        Self::new(
+            project_dir,
+            &identity,
+            about,
+            ("scripted", source, settings),
+            steps.collect(),
+        )
+    }
+
+    /// Begin to record how Argus explores an application. That is one long step. Call
+    /// [`begin`](Self::begin) with 0 before the application is started.
+    ///
+    /// # Errors
+    /// As above.
+    pub fn of_roam(
+        project_dir: &Path,
+        target: &str,
+        about: &About<'_>,
+    ) -> Result<Self, EvidenceError> {
+        let identity = Identity::of_project(project_dir)?;
+        let source = json!({
+            "kind": "roam_session",
+            "target": target,
+            "provider_type": known(about.provider, &PROVIDERS, "custom-provider"),
+            "provider_model": model_of(about),
+            "adapter_type": known(about.adapter, &ADAPTERS, "custom-adapter"),
+            "privacy_policy": PRIVACY,
+        });
+        let source = json!({
+            "kind": "roam_session",
+            "objective_present": false,
+            "objective_commitment": null,
+            "policy_ref": null,
+            "config_commitment": identity.commitment(&source, "ates-runtime-roam-source-v1"),
+        });
+        let settings = json!({
+            "target_identity": identity.name("TARGET", "roam-target", &target.into()),
+        });
+        Self::new(
+            project_dir,
+            &identity,
+            about,
+            ("roam", source, settings),
+            vec![("roam", hidden("target_value"))],
+        )
+    }
+
+    /// `what` is the kind of the run, what it was made from, and the settings that only this
+    /// kind has. Each step has a kind and its text.
+    fn new(
+        project_dir: &Path,
+        identity: &Identity,
+        about: &About<'_>,
+        (kind, source, settings): (&str, Value, Value),
+        steps: Vec<(&str, Value)>,
+    ) -> Result<Self, EvidenceError> {
         let run = RunId::random()?;
         let provider = known(about.provider, &PROVIDERS, "custom-provider");
         let adapter = known(about.adapter, &ADAPTERS, "custom-adapter");
         let environment = known(about.environment, &ENVIRONMENTS, "custom-environment");
-        let model = match about.model.trim() {
-            "" => "unknown-model",
-            model => model,
-        };
-        let model = identity.name("MODEL", "model", &model.into());
+        let model = identity.name("MODEL", "model", &model_of(about).into());
         let mut configuration = payload(json!({
-            "execution_kind": "scripted",
+            "execution_kind": kind,
             "provider_type": provider,
             "model_identity": model,
             "adapter_type": adapter,
             "environment_type": environment,
             "isolated": about.isolated,
-            "continue_on_failure": test.continue_on_failure,
-            "retries": test.retries,
-            "staging_count": test.staging.len(),
-            "collect_count": test.collect.len(),
             "privacy_policy": PRIVACY,
         }));
+        configuration.extend(payload(settings));
         // Both versions give the same number to a run that has neither.
         if about.any_command {
             configuration.insert("any_command".to_owned(), true.into());
@@ -239,28 +326,17 @@ impl Recorder {
             configuration.insert("verdict_policy".to_owned(), policy.name().into());
         }
         let configuration = configuration.into();
-        let case = identity::test_of(project_dir, test);
-        let source = identity::source_of(test);
-        let mut steps = Vec::new();
-        let mut records = Vec::new();
-        for step in &test.steps {
+        let (mut ids, mut records) = (Vec::new(), Vec::new());
+        for (kind, text) in steps {
             let id = ids::random("STEP")?;
-            records.push(json!({
-                "step_id": id,
-                "instruction": hidden("authored_text"),
-                "kind": step.kind(),
-            }));
-            steps.push(id);
+            records.push(json!({"step_id": id, "instruction": text, "kind": kind}));
+            ids.push(id);
         }
         let begin = json!({
             "run": {
                 "run_id": run.as_str(),
-                "execution_kind": "scripted",
-                "source": {
-                    "kind": "test_spec",
-                    "test_case_id": identity.name("TEST", "test-case", &case),
-                    "commitment": identity.commitment(&source, "ates-runtime-scripted-source-v1"),
-                },
+                "execution_kind": kind,
+                "source": source,
                 "started_at": time(),
                 "argus_version": about.argus,
                 "adapter_type": adapter,
@@ -277,7 +353,7 @@ impl Recorder {
         let mut recorder = Self {
             writer: EvidenceWriter::open(project_dir, run)?,
             adapter: adapter.to_owned(),
-            steps,
+            steps: ids,
             attempt: None,
             closed: false,
         };
@@ -382,6 +458,8 @@ impl Recorder {
             AttemptEnd::Passed => "passed",
             AttemptEnd::Failed => "failed",
             AttemptEnd::Error => "error",
+            AttemptEnd::Cancelled => "cancelled",
+            AttemptEnd::Unknown => "outcome_unknown",
         };
         self.write(
             EventKind::StepAttemptCompleted,
@@ -543,20 +621,41 @@ impl Recorder {
         )
     }
 
-    /// Keep a picture (PNG) of a failure. It stays in the folder of the run.
+    /// Something looks wrong in the application. `finder` is what noticed it, such as `model`
+    /// or `crash`. The answer is the name of the finding.
     ///
     /// # Errors
     /// As above.
-    pub fn picture(&mut self, picture: &[u8]) -> Result<(), EvidenceError> {
+    pub fn finding(&mut self, finder: &str, severity: &str) -> Result<String, EvidenceError> {
+        let attempt = self.attempt.as_ref().ok_or_else(no_attempt)?;
+        let id = ids::random("FINDING")?;
+        let seen: Vec<&String> = attempt.seen.iter().collect();
+        let finding = json!({
+            "finding_id": id,
+            "title": left_out(true, "finding_text"),
+            "description": left_out(true, "finding_text"),
+            "evidence_refs": seen,
+            "classification_source": known(finder, &FINDERS, "runtime"),
+            "classification": known(severity, &SEVERITIES, "unclassified"),
+        });
+        self.write(EventKind::FindingRecorded, json!({"finding": finding}))?;
+        Ok(id)
+    }
+
+    /// Keep a picture (PNG) of a failure or a finding. It stays in the folder of the run.
+    ///
+    /// # Errors
+    /// As above.
+    pub fn picture(&mut self, picture: &[u8], of: Shows<'_>) -> Result<(), EvidenceError> {
         if picture.len() > LARGEST_PICTURE {
-            return self.no_picture(NoPicture::TooLarge);
+            return self.no_picture(NoPicture::TooLarge, of);
         }
         let id = ids::random("ART")?;
         let mut record = self.writer.keep_picture(&id, picture)?;
         record["artifact_id"] = id.into();
         for (name, value) in [
             ("kind", "screenshot"),
-            ("sensitivity", "failure_screenshot"),
+            ("sensitivity", of.name()),
             ("capture_policy", PICTURES),
             ("protection_state", "protected_ref"),
             ("access_policy", "ates.host-filesystem-protected-v1"),
@@ -567,19 +666,25 @@ impl Recorder {
         }
         let reference = ids::random_digits()?;
         record["protected_ref"] = format!("protected://ates/{reference}").into();
-        let picture = json!({
-            "artifact": record,
-            "context": "failure_screenshot",
-            "step_attempt_id": self.attempt.as_ref().map(|attempt| &attempt.id),
-        });
+        let picture = self.belongs_to(of, json!({"artifact": record}));
         self.write(EventKind::CheckpointCaptured, picture)
     }
 
-    /// There is no picture of a failure.
+    /// What a picture shows, and when.
+    fn belongs_to(&self, of: Shows<'_>, mut picture: Value) -> Value {
+        picture["context"] = of.name().into();
+        picture["step_attempt_id"] = self.attempt.as_ref().map(|attempt| &*attempt.id).into();
+        if let Shows::Finding(finding) = of {
+            picture["finding_id"] = finding.into();
+        }
+        picture
+    }
+
+    /// There is no picture of a failure or a finding.
     ///
     /// # Errors
     /// As above.
-    pub fn no_picture(&mut self, why: NoPicture) -> Result<(), EvidenceError> {
+    pub fn no_picture(&mut self, why: NoPicture, of: Shows<'_>) -> Result<(), EvidenceError> {
         let reason = match why {
             NoPicture::NotShown => "artifact.screenshot_unavailable",
             NoPicture::NotSeen => "artifact.screenshot_observation_failed",
@@ -587,12 +692,11 @@ impl Recorder {
         };
         let picture = json!({
             "artifact_id": ids::random("ART")?,
-            "context": "failure_screenshot",
             "kind": "screenshot",
             "capture_policy": PICTURES,
             "reason": reason,
-            "step_attempt_id": self.attempt.as_ref().map(|attempt| &attempt.id),
         });
+        let picture = self.belongs_to(of, picture);
         self.write(EventKind::ArtifactSuppressed, picture)
     }
 
@@ -611,6 +715,15 @@ impl Recorder {
             json!({"reason": reason, "execution_result": found}),
         )?;
         self.writer.finish()
+    }
+}
+
+impl Shows<'_> {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Failure => "failure_screenshot",
+            Self::Finding(_) => "finding_screenshot",
+        }
     }
 }
 

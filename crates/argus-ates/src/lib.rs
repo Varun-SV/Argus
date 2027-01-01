@@ -29,7 +29,7 @@ pub use event::{Event, EventKind};
 pub use history::status_from;
 pub use ids::{EventId, FinalizationId, IdError, RunId};
 pub use reader::EvidenceReader;
-pub use recorder::{About, AttemptEnd, CheckResult, NoPicture, Proposed, Recorder, Seen};
+pub use recorder::{About, AttemptEnd, CheckResult, NoPicture, Proposed, Recorder, Seen, Shows};
 pub use report::{Format, complete, verify_reports};
 pub use sealed::{Outcome, RunStatus, Sealed, verify};
 pub use writer::EvidenceWriter;

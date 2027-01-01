@@ -204,7 +204,7 @@ fn a_command_line_test_runs_only_what_it_names() {
     ));
     assert_eq!(
         refused.unwrap_err().to_string(),
-        "\"rm -r 'x'\" is not a command that this test may run (python, npm run *, echo a; echo b)"
+        "\"rm -r 'x'\" is not a command that may run here (python, npm run *, echo a; echo b)"
     );
     scope.commands = Commands::Any;
     assert!(runs(&scope, "anything; at all"));

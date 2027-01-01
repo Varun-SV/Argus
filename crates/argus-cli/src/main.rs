@@ -10,6 +10,7 @@ mod init;
 mod output;
 mod providers;
 mod report;
+mod roam;
 mod run;
 mod secrets;
 mod table;
@@ -42,6 +43,9 @@ enum Command {
     /// Run one test file, or every .argus/*.test.yaml when TEST is omitted. So far only tests
     /// of websites (adapter: browser) and of the command line (adapter: cli).
     Run(run::Options),
+    /// Explore TARGET without a test, look for bugs and write a report. TARGET is the address
+    /// of a website, or a command (with --adapter cli).
+    Roam(roam::Options),
     /// Manage per-user Argus secrets without putting values in command arguments.
     #[command(subcommand)]
     Secrets(secrets::Command),
@@ -66,6 +70,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Init => init::run(),
         Command::Run(options) => run::run(&options),
+        Command::Roam(options) => roam::run(&options),
         Command::Secrets(command) => secrets::run(command),
         Command::Fleet(command) => fleet::run(command),
         Command::Providers => providers::run(),
@@ -86,7 +91,7 @@ mod tests {
 
     #[test]
     fn a_command_that_is_not_there_yet_is_refused() {
-        let err = Cli::try_parse_from(["argus-next", "roam"]).unwrap_err();
+        let err = Cli::try_parse_from(["argus-next", "watch"]).unwrap_err();
         assert_eq!(err.kind(), clap::error::ErrorKind::InvalidSubcommand);
     }
 }

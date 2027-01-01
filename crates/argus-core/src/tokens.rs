@@ -148,6 +148,18 @@ pub struct Budget {
 }
 
 impl Budget {
+    /// The limits in a few words.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        let seconds = self.limits.max_seconds.map(|time| format!("{time:.0}s"));
+        let tokens = self.limits.max_tokens.map(|most| format!("{most} tokens"));
+        let parts: Vec<String> = seconds.into_iter().chain(tokens).collect();
+        if parts.is_empty() {
+            return "unbounded".to_owned();
+        }
+        parts.join(" + ")
+    }
+
     /// The clock starts now.
     #[must_use]
     pub fn start(limits: Limits) -> Self {

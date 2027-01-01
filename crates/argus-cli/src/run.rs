@@ -76,7 +76,7 @@ pub(crate) fn run(options: &Options) -> ExitCode {
         Err(error) => return failed(format!("Can't make web requests: {error}")),
     };
     let stop = Stop::default();
-    stop_on_interrupt(&stop);
+    stop_on_interrupt(&stop, "the test");
     let runner = Runner {
         options,
         config: &config,
@@ -113,7 +113,7 @@ fn for_each(paths: &[PathBuf], mut act: impl FnMut(&str, &TestSpec) -> u8) -> Ex
 }
 
 /// Tests that belong in a Capsule must never run on the computer itself.
-fn runs_here(config: &Config) -> Result<(), String> {
+pub(crate) fn runs_here(config: &Config) -> Result<(), String> {
     let variable = process_environment("ARGUS_EXECUTION_ENVIRONMENT");
     let chosen = variable.filter(|name| !name.is_empty());
     let chosen = chosen.unwrap_or_else(|| config.execution.environment.clone());
@@ -131,9 +131,9 @@ fn runs_here(config: &Config) -> Result<(), String> {
     }
 }
 
-/// Let Ctrl+C end the test, so that its application is closed and its result is kept. The
-/// second time it ends Argus at once.
-fn stop_on_interrupt(stop: &Stop) {
+/// Let Ctrl+C end the test or the roam, so that its application is closed and its result is
+/// kept. The second time it ends Argus at once.
+pub(crate) fn stop_on_interrupt(stop: &Stop, what: &'static str) {
     let stop = stop.clone();
     let wait = move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -147,7 +147,7 @@ fn stop_on_interrupt(stop: &Stop) {
                 return;
             }
             stop.stop();
-            anstream::eprintln!("\nStopping the test. Press Ctrl+C again to end at once.");
+            anstream::eprintln!("\nStopping {what}. Press Ctrl+C again to end at once.");
             if tokio::signal::ctrl_c().await.is_ok() {
                 std::process::exit(130);
             }
@@ -173,18 +173,14 @@ impl Runner<'_> {
         if self.stop.is_stopped() {
             return 2;
         }
-        let adapter: Result<Box<dyn Adapter>, String> =
-            match test.adapter.trim().to_lowercase().as_str() {
-                "cli" => Ok(Box::new(CommandLine::default())),
-                "browser" => browser(&self.config.browser).map(|browser| Box::new(browser) as _),
-                other => Err(format!(
-                    "this preview can only test websites and programs of the command line so far \
-                     (adapter: browser or cli), not '{}'. `argus run` of the argus-app-testing \
-                     package can.",
-                    shown(other)
-                )),
-            };
-        let mut adapter = match adapter {
+        if let Some(missing) = test.missing() {
+            let _ = failed(format!(
+                "{name}: this is a draft. Put what you mean in place of {} first.",
+                shown(missing)
+            ));
+            return 2;
+        }
+        let mut adapter = match adapter(&test.adapter, self.config) {
             Ok(adapter) => adapter,
             Err(why) => {
                 let _ = failed(format!("{name}: {why}"));
@@ -208,11 +204,7 @@ impl Runner<'_> {
             test,
             project_dir: &self.config.project_dir,
             adapter: adapter.as_mut(),
-            environment: Environment {
-                kind: "local".to_owned(),
-                isolated: false,
-                location: "host".to_owned(),
-            },
+            environment: this_computer(),
             model: &self.model,
             scope: &scope,
             policy: self.config.verdict_policy,
@@ -234,6 +226,19 @@ impl Runner<'_> {
     }
 }
 
+/// What starts and controls an application of this kind.
+pub(crate) fn adapter(name: &str, config: &Config) -> Result<Box<dyn Adapter>, String> {
+    match name.trim().to_lowercase().as_str() {
+        "cli" => Ok(Box::new(CommandLine::default())),
+        "browser" => browser(&config.browser).map(|browser| Box::new(browser) as _),
+        other => Err(format!(
+            "this preview can only test websites and programs of the command line so far \
+             (adapter: browser or cli), not '{}'. The argus-app-testing package can.",
+            shown(other)
+        )),
+    }
+}
+
 /// The browser that the settings ask for.
 fn browser(settings: &BrowserConfig) -> Result<Browser, String> {
     if !settings.sandbox {
@@ -251,7 +256,7 @@ fn browser(settings: &BrowserConfig) -> Result<Browser, String> {
     })
 }
 
-fn warn(message: &str) {
+pub(crate) fn warn(message: &str) {
     anstream::println!("{} {}", styled(WARNING, "!"), shown(message));
 }
 
@@ -306,11 +311,7 @@ fn print_summary(result: &RunResult) {
         anstream::println!("{name} {verdicts}");
     }
     if let Some(reports) = &result.reports {
-        let report = reports.join("report.html");
-        let here = std::env::current_dir().unwrap_or_default();
-        let report = report.strip_prefix(&here).unwrap_or(&report);
-        let name = styled(QUIET, "report:");
-        anstream::println!("{name} {}", shown(&report.display().to_string()));
+        print_report(&reports.join("report.html"));
     }
     if let Some(warning) = result.pass_warning() {
         warn(&format!("passed, but {warning}"));
@@ -322,6 +323,22 @@ fn print_summary(result: &RunResult) {
              origins: [\"https://example.com\"]}`. `--allow-any-command` allows every command \
              for one run.",
         );
+    }
+}
+
+/// Say where a report is.
+pub(crate) fn print_report(report: &Path) {
+    let here = std::env::current_dir().unwrap_or_default();
+    let report = report.strip_prefix(&here).unwrap_or(report);
+    let name = styled(QUIET, "report:");
+    anstream::println!("{name} {}", shown(&report.display().to_string()));
+}
+
+pub(crate) fn this_computer() -> Environment {
+    Environment {
+        kind: "local".to_owned(),
+        isolated: false,
+        location: "host".to_owned(),
     }
 }
 
@@ -356,7 +373,7 @@ fn print_steps(name: &str, spec: &TestSpec) {
 }
 
 /// Text from a file, without characters that could change the terminal.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     text.replace(
         |ch: char| ch.is_control() && !matches!(ch, '\n' | '\t'),
         " ",
