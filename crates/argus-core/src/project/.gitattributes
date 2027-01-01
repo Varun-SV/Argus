@@ -1,0 +1,2 @@
+# `init` writes these files as they are, with the same line endings on every system.
+*.yaml text eol=lf

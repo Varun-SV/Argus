@@ -189,6 +189,8 @@ jobs:
         run: |
           "target/release/${{ matrix.binary }}" --version
           "target/release/${{ matrix.binary }}" --help
+      - name: Conformance suite against the Rust preview
+        run: cargo run --locked -p argus-conformance -- run --impl rust --bin "target/release/${{ matrix.binary }}"
       - name: Verify binary architecture
         if: matrix.file_pattern != ''
         shell: bash

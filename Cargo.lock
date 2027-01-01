@@ -86,8 +86,11 @@ dependencies = [
 name = "argus-cli"
 version = "0.0.0"
 dependencies = [
+ "anstream",
+ "anstyle",
  "argus-core",
  "clap",
+ "tempfile",
 ]
 
 [[package]]
@@ -107,6 +110,7 @@ name = "argus-core"
 version = "0.0.0"
 dependencies = [
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
