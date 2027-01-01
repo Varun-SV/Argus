@@ -9,41 +9,10 @@ import shutil
 import sys
 
 from argus.adapters.base import Adapter, AdapterError, Observation, UIElement, plain_text
+from argus.adapters.page_text import MAX_PAGE_TEXT, PAGE_TEXT_JS
 
 _OBSERVED_SELECTOR = "a, button, input, select, textarea, h1, h2, h3, [aria-label], [role]"
 _MAX_ELEMENTS = 150
-_MAX_PAGE_TEXT = 1_000_000
-# The text a page shows, in reading order, with a new line around every block. Like innerText,
-# but it leaves out what is fully transparent and goes on into open shadow roots, where the
-# selector above goes too. What is put in a slot stands where the slot is.
-_PAGE_TEXT_JS = """limit => {
-    let text = '';
-    const read = (node, parent) => {
-        if (text.length >= limit) return;
-        if (node.nodeType === Node.TEXT_NODE) {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            const style = getComputedStyle(parent);
-            if (style.visibility !== 'visible' || !range.getClientRects().length) return;
-            text += style.whiteSpace.startsWith('pre') ? node.data : node.data.replace(/\\s+/g, ' ');
-        }
-        if (node.nodeType !== Node.ELEMENT_NODE) return;
-        const style = getComputedStyle(node);
-        if (style.display !== 'contents' && !node.checkVisibility({opacityProperty: true})) return;
-        if (style.contentVisibility === 'hidden') return;
-        const gap = node.localName === 'br' ? '\\n' : /^(inline|contents)/.test(style.display) ? ''
-            : style.display === 'table-cell' ? ' ' : '\\n';
-        const slotted = node.localName === 'slot' ? node.assignedNodes() : [];
-        const closed = node.localName === 'details' && !node.open;
-        text += gap;
-        for (const child of slotted.length ? slotted : (node.shadowRoot || node).childNodes) {
-            if (!closed || child.localName === 'summary') read(child, node);
-        }
-        text += gap;
-    };
-    if (document.body) read(document.body, document.body);
-    return text.slice(0, limit);
-}"""
 _PROBE_JS = """e => ({
     connected: e.isConnected,
     tag: e.tagName.toLowerCase(),
@@ -207,7 +176,7 @@ class BrowserAdapter(Adapter):
     def _page_text(self) -> str | None:
         """All text the page shows. The elements are only what can be used or finds the way."""
         try:
-            return plain_text(str(self._page.evaluate(_PAGE_TEXT_JS, _MAX_PAGE_TEXT)))
+            return plain_text(str(self._page.evaluate(PAGE_TEXT_JS, MAX_PAGE_TEXT)))
         except Exception:
             return None  # the page is changing; a check that waits looks again
 

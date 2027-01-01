@@ -777,6 +777,14 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
         "<div style='visibility:hidden'>Invisible<p style='visibility:visible'>Shown again</p></div>"
         "<details><summary>Closed part</summary>Tucked away<p>Folded paragraph</p></details>"
         "<details open><summary>Open part</summary>Unfolded text</details>"
+        "<div style='display:flex; gap:8px'><span>Tax</span><span>2 parts</span></div>"
+        "<div><b style='display:inline-block'>Lo</b><b style='display:inline-block'>go</b></div>"
+        "<div style='height:0; overflow:hidden'><p>Collapsed panel</p>"
+        "<span style='position:absolute'>Popped out</span></div>"
+        "<div style='height:40px; overflow:auto'><p style='margin-top:900px'>Scroll to me</p></div>"
+        "<p style='position:fixed; left:-900px; width:300px'>Off screen</p>"
+        "<p style='position:absolute; left:-900px; width:300px'>Left of the page</p>"
+        "<i style='position:absolute; width:1px; height:1px; overflow:hidden'>For readers</i>"
         "<textarea>Typed in</textarea><script>var written = 'In a script'</script>"
         "<div>Price: <span id='host'><i>slotted</i><i slot='none'>Nowhere</i></span></div>"
     )
@@ -786,12 +794,14 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
         "<p>In the shadow</p><p hidden>Unused</p><div id='inner'></div>"
     )
     shown = [
-        "Order placed", "Total 5 items", "Thank you", "very much", "left right", "left    right", "Last line",
-        "Shown again", "Closed part", "Open part", "Unfolded text",
+        "Order placed", "Total 5 items", "Thank you", "very much", "left right", "left    right",
+        "More More", "Last line", "Tax 2 parts", "Logo", "Popped out", "Scroll to me", "Shown again",
+        "Closed part", "Open part", "Unfolded text",
         "Price: Shipped today, slotted in place", "Fallback", "In the shadow", "Deeper",
     ]
     hidden = [
-        "you very", "Not displayed", "See-through", "Invisible", "Tucked away", "Folded paragraph", "Typed in",
+        "you very", "Not displayed", "See-through", "Invisible", "Tucked away", "Folded paragraph",
+        "Collapsed panel", "Off screen", "Left of the page", "For readers", "Typed in",
         "In a script", "color: red", "Nowhere", "Unused", "margin",
     ]
     add_shadow_roots = f"""() => {{
