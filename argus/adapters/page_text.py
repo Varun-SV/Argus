@@ -86,7 +86,7 @@ PAGE_TEXT_JS = r"""limit => {
         if (!shown.length) return;
         const part = all.every(r => isWhole(r, area)) ? node.data : shownPart(node, area);
         text += separator(shown[0]);
-        text += style.whiteSpace.startsWith('pre') ? part : part.replace(/\s+/g, ' ');
+        text += /^(pre|break)/.test(style.whiteSpace) ? part : part.replace(/\s+/g, ' ');
         last = shown[shown.length - 1];
         apart = false;
     };
@@ -95,20 +95,20 @@ PAGE_TEXT_JS = r"""limit => {
     const root = getComputedStyle(document.documentElement);
     const bodyScrollsWindow = root.overflowX === 'visible' && root.overflowY === 'visible';
 
-    // ``positioned`` is the area for what is placed absolutely, which a box only cuts off
-    // when it is positioned itself.
-    const read = (node, area, positioned) => {
+    // What is placed absolutely or fixed is cut off by the box that it is placed in, not by the
+    // ones between. ``placed`` has the area for each: that of the last box that holds such content.
+    const moves = ['transform', 'translate', 'rotate', 'scale', 'perspective', 'filter', 'backdropFilter'];
+    const holdsFixed = style => moves.some(way => style[way] && style[way] !== 'none')
+        || /paint|layout|strict|content/.test(style.contain) || /transform|perspective|filter/.test(style.willChange);
+    const read = (node, area, placed) => {
         if (text.length >= limit) return;
         const style = getComputedStyle(node);
         if (style.display !== 'contents' && !node.checkVisibility({opacityProperty: true})) return;
         if (style.contentVisibility === 'hidden') return;
-        if (style.position === 'fixed') {
-            area = positioned = {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
-        } else if (style.position === 'absolute') {
-            area = positioned;
-        }
+        if (style.position === 'fixed' || style.position === 'absolute') area = placed[style.position];
         if (node !== document.body || !bodyScrollsWindow) area = inside(node, style, area);
-        if (style.position !== 'static' || style.transform !== 'none') positioned = area;
+        if (holdsFixed(style)) placed = {absolute: area, fixed: area};
+        else if (style.position !== 'static') placed = {...placed, absolute: area};
 
         const ownBox = node.localName === 'br' || !/^(inline|contents)$/.test(style.display);
         const closed = node.localName === 'details' && !node.open;
@@ -123,7 +123,7 @@ PAGE_TEXT_JS = r"""limit => {
         for (const child of children) {
             if (child.nodeType === Node.TEXT_NODE && !closed) readText(child, style, area);
             if (child.nodeType === Node.ELEMENT_NODE && (!closed || child.localName === 'summary')) {
-                read(child, area, positioned);
+                read(child, area, placed);
             }
         }
         apart = apart || ownBox;
@@ -138,7 +138,8 @@ PAGE_TEXT_JS = r"""limit => {
             right: lockedX ? innerWidth : Infinity,
             top: lockedY ? 0 : -scrollY, bottom: lockedY ? innerHeight : Infinity,
         };
-        read(document.body, page, page);
+        const view = {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
+        read(document.body, page, {absolute: page, fixed: view});
     }
     return text.slice(0, limit);
 }"""

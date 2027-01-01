@@ -789,6 +789,10 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
         "<div style='height:40px; overflow:auto'><p style='margin-top:900px'>Scroll to me</p></div>"
         "<div style='height:20px; overflow:hidden'><div style='height:100px; overflow:auto'>"
         "<p style='margin-top:60px'>Under the edge</p></div></div>"
+        "<div style='transform:translateZ(0); height:0; overflow:hidden'>"
+        "<p style='position:fixed; top:0'>Held back</p></div>"
+        "<div style='height:0; overflow:hidden'><p style='position:fixed; top:300px'>Floating note</p></div>"
+        "<p style='white-space:break-spaces'>Upper\nlower</p>"
         "<p style='position:fixed; left:-900px; width:300px'>Off screen</p>"
         "<p style='position:absolute; left:-900px; width:300px'>Left of the page</p>"
         "<i style='position:absolute; width:1px; height:1px; overflow:hidden'>For readers</i>"
@@ -803,13 +807,13 @@ def test_real_browser_sees_the_text_a_page_shows_and_no_other():
     shown = [
         "Order placed", "Total 5 items", "Thank you", "very much", "left right", "left    right",
         "More More", "Last line", "Tax 2 parts", "Fee 3 partsial", "Well sorted", "Back forth", "Logo",
-        "First row", "Short", "Popped out", "Scroll to me", "Shown again",
+        "First row", "Short", "Upper\nlower", "Floating note", "Popped out", "Scroll to me", "Shown again",
         "Closed part", "Open part", "Unfolded text",
         "Price: Shipped today, slotted in place", "Fallback", "In the shadow", "Deeper",
     ]
     hidden = [
         "you very", "Not displayed", "See-through", "Invisible", "Tucked away", "Folded paragraph",
-        "Cut row", "too long", "Collapsed panel", "Under the edge", "Off screen", "Left of the page", "For readers", "Typed in",
+        "Cut row", "too long", "Collapsed panel", "Under the edge", "Held back", "Upper lower", "Off screen", "Left of the page", "For readers", "Typed in",
         "In a script", "color: red", "Nowhere", "Unused", "margin",
     ]
     add_shadow_roots = f"""() => {{
