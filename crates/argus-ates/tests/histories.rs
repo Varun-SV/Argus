@@ -80,3 +80,29 @@ fn runs_end_as_in_python() {
     assert!(wrong.is_empty(), "{count} differ:\n{}", wrong.join("\n"));
     assert_eq!(status_from(&[]).ok(), None::<RunStatus>);
 }
+
+/// Only the Rust version writes this, and only into runs that use it (Linux platform 4).
+#[test]
+fn a_browser_without_its_sandbox_is_on_record() {
+    let mut events = golden("runs.json")["script"].as_array().unwrap().clone();
+    let plain = status_from(&read(&events)).unwrap();
+    let right = json!({"schema": "argus-browser-v1", "sandbox": false});
+    events[0][1]["browser"] = right.clone();
+    assert_eq!(status_from(&read(&events)).unwrap(), plain);
+    for (name, value) in [
+        ("sandbox", json!(true)),
+        ("sandbox", json!("false")),
+        ("sandbox", Value::Null),
+        ("schema", json!("argus-browser-v2")),
+        ("more", json!(1)),
+    ] {
+        let mut wrong = right.clone();
+        wrong[name] = value;
+        events[0][1]["browser"] = wrong;
+        assert!(status_from(&read(&events)).is_err(), "{name}");
+    }
+    for wrong in [Value::Null, json!({}), json!([])] {
+        events[0][1]["browser"] = wrong;
+        assert!(status_from(&read(&events)).is_err());
+    }
+}

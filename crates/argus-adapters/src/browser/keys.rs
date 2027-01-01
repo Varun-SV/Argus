@@ -153,6 +153,23 @@ impl Key {
     }
 }
 
+/// What a chord does in a text field. On macOS a browser knows that only for the Cmd key, and
+/// Argus has Ctrl on every system, so that a test means the same everywhere.
+fn edit(chord: &KeyChord) -> Option<&'static str> {
+    if !cfg!(target_os = "macos") || !chord.ctrl() || chord.alt() {
+        return None;
+    }
+    Some(match (chord.key(), chord.shift()) {
+        ("a", false) => "selectAll",
+        ("c", false) => "copy",
+        ("x", false) => "cut",
+        ("v", false) => "paste",
+        ("z", false) => "undo",
+        ("z", true) | ("y", false) => "redo",
+        _ => return None,
+    })
+}
+
 /// Everything that happens on the keyboard for these keys.
 pub(super) fn of_chord(chord: &KeyChord) -> Vec<Value> {
     let held: Vec<(u8, &str, u32)> = [
@@ -181,7 +198,11 @@ pub(super) fn of_chord(chord: &KeyChord) -> Vec<Value> {
         modifiers |= bit;
         events.push(side("rawKeyDown", name, *number, modifiers));
     }
-    events.extend(key.events(modifiers));
+    let [mut down, up] = key.events(modifiers);
+    if let Some(command) = edit(chord) {
+        down["commands"] = json!([command]);
+    }
+    events.extend([down, up]);
     for (bit, name, number) in held.iter().rev() {
         modifiers &= !bit;
         events.push(side("keyUp", name, *number, modifiers));

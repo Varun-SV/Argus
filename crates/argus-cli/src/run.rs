@@ -8,7 +8,7 @@ use argus_adapters::Adapter;
 use argus_adapters::browser::Browser;
 use argus_adapters::cli::CommandLine;
 use argus_core::actions::{Commands, Scope};
-use argus_core::config::{Config, process_environment};
+use argus_core::config::{BrowserConfig, Config, process_environment};
 use argus_core::spec::{TestSpec, discover};
 use argus_core::stop::Stop;
 use argus_core::tokens::{Budget, Tracker};
@@ -175,7 +175,7 @@ impl Runner<'_> {
         }
         let mut adapter: Box<dyn Adapter> = match test.adapter.trim().to_lowercase().as_str() {
             "cli" => Box::new(CommandLine::default()),
-            "browser" => Box::new(browser()),
+            "browser" => Box::new(browser(&self.config.browser)),
             other => {
                 let _ = failed(format!(
                     "{name}: this preview can only test websites and programs of the command line \
@@ -229,18 +229,18 @@ impl Runner<'_> {
     }
 }
 
-/// The browser for a test. Two variables change it, for computers where none is installed or
-/// where a browser can't wall off its pages, such as some containers.
-fn browser() -> Browser {
-    let mut browser = Browser::default();
-    let set = |name: &str| process_environment(name).filter(|value| !value.is_empty());
-    if let Some(program) = set("ARGUS_BROWSER") {
-        browser = browser.with_program(program);
+fn browser(settings: &BrowserConfig) -> Browser {
+    let browser = settings
+        .path
+        .as_ref()
+        .map_or_else(Browser::default, |path| {
+            Browser::default().with_program(path)
+        });
+    if settings.sandbox {
+        browser
+    } else {
+        browser.without_sandbox()
     }
-    if set("ARGUS_BROWSER_SANDBOX").is_some_and(|value| value == "0") {
-        browser = browser.without_sandbox();
-    }
-    browser
 }
 
 fn warn(message: &str) {

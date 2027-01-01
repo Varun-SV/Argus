@@ -48,6 +48,12 @@ pub trait Adapter: fmt::Debug + Send {
     /// Its name in evidence.
     fn name(&self) -> &'static str;
 
+    /// Whether the application is less walled off than it usually is, because somebody wanted
+    /// it. Evidence says so.
+    fn is_without_sandbox(&self) -> bool {
+        false
+    }
+
     /// Start the application.
     ///
     /// # Errors

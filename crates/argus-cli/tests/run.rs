@@ -222,28 +222,33 @@ fn site(page: String) -> String {
     address
 }
 
-/// The browser for this test, as in the tests of `argus-adapters`. `None` if there is none.
-fn with_browser(command: &mut Command) -> Option<()> {
+/// The settings of the browser for this test, as in the tests of `argus-adapters`. `None` if
+/// there is no browser.
+fn browser() -> Option<Value> {
+    let mut settings = json!({});
     match std::env::var("ARGUS_TEST_BROWSER") {
-        Ok(name) if name != "installed" => {
-            command.env("ARGUS_BROWSER", name);
-        }
+        Ok(name) if name != "installed" => settings["path"] = name.into(),
         named => {
+            let named = named.ok().filter(|name| !name.is_empty());
             let found = argus_adapters::browser::Browser::installed();
-            assert!(found.is_some() || named.is_err(), "no browser is installed");
+            assert!(
+                found.is_some() || named.is_none(),
+                "no browser is installed"
+            );
             found?;
         }
     }
     // Root has no walls in Linux, so the browser can't build any.
     if cfg!(target_os = "linux") && fs::read("/etc/shadow").is_ok() {
-        command.env("ARGUS_BROWSER_SANDBOX", "0");
+        settings["sandbox"] = false.into();
     }
-    Some(())
+    Some(settings)
 }
 
 /// A link can lead to any page. The test may look at it, but do nothing there (UNT-02).
 #[test]
 fn a_website_is_tested_within_its_limits() {
+    let Some(browser) = browser() else { return };
     let other = site("<title>Help</title><input aria-label='Ask us'>".to_owned());
     let page = format!(
         "<title>Shop</title><input aria-label='Name'><button onclick='hello.textContent = \
@@ -279,15 +284,20 @@ fn a_website_is_tested_within_its_limits() {
         ];
         let (model, questions) = ollama(answers);
         let here = project(&model, &test);
-        let mut command = argus_next(here.path());
-        let Some(()) = with_browser(&mut command) else {
-            return;
-        };
-        let output = command.arg("run").output().unwrap();
-        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
-        assert_eq!(output.status.code(), Some(code), "{text}");
+        let settings = here.path().join(".argus/config.yaml");
+        let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        config["browser"] = browser.clone();
+        fs::write(settings, config.to_string()).unwrap();
+        let (exit_code, text) = run(here.path(), &["run"]);
+        assert_eq!(exit_code, code, "{text}");
         let hint = text.contains("the model wanted to do something that this test doesn't allow");
         assert_eq!(hint, !may_ask, "{text}");
+        let runs = fs::read_dir(here.path().join(".argus/runs")).unwrap();
+        let mut runs = runs.map(|run| run.unwrap().path().join("evidence.jsonl"));
+        let evidence = runs.find(|file| file.is_file()).unwrap();
+        let evidence = fs::read_to_string(evidence).unwrap();
+        let without = evidence.contains(r#""browser":{"sandbox":false,"#);
+        assert_eq!(without, browser.get("sandbox").is_some());
         let questions: Vec<String> = questions.try_iter().collect();
         assert!(
             questions[0].contains("[1] button \"Sign in\""),

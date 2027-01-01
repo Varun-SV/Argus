@@ -133,6 +133,7 @@ impl Run<'_> {
             adapter: self.adapter.name(),
             environment: &self.environment.kind,
             isolated: self.environment.isolated,
+            without_sandbox: self.adapter.is_without_sandbox(),
         };
         let recorder = match Recorder::of_test(self.project_dir, self.test, &about) {
             Ok(recorder) => recorder,

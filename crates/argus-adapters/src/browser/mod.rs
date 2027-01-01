@@ -293,6 +293,10 @@ impl Adapter for Browser {
         "browser"
     }
 
+    fn is_without_sandbox(&self) -> bool {
+        !self.sandbox
+    }
+
     fn launch(&mut self, target: &str, stop: &Stop) -> Result<(), AdapterError> {
         self.close()?;
         let program = self.program()?;

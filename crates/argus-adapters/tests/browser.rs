@@ -84,8 +84,12 @@ fn program() -> Option<PathBuf> {
     match std::env::var("ARGUS_TEST_BROWSER") {
         Ok(name) if name != "installed" => Some(PathBuf::from(name)),
         named => {
+            let named = named.ok().filter(|name| !name.is_empty());
             let found = Browser::installed();
-            assert!(found.is_some() || named.is_err(), "no browser is installed");
+            assert!(
+                found.is_some() || named.is_none(),
+                "no browser is installed"
+            );
             found
         }
     }
@@ -564,6 +568,20 @@ fn another_page_is_waited_for() {
     }
 }
 
+/// Whoever runs a test, and wherever, sees the same page.
+#[test]
+fn a_page_looks_the_same_everywhere() {
+    let site = Site::new();
+    let page = "<p id='seen'></p><script>seen.textContent = [navigator.language, innerWidth, \
+                innerHeight, devicePixelRatio]\
+                </script>";
+    let Some(mut browser) = open(&site.page("/", page)) else {
+        return;
+    };
+    let text = look(&mut browser).page_text.unwrap();
+    assert_eq!(text, "en-US,1280,720,1");
+}
+
 /// A dialog would stop the page until somebody answers.
 #[test]
 fn dialogs_are_closed_and_told() {
@@ -589,7 +607,7 @@ fn a_crash_is_seen_and_the_next_browser_works() {
         return;
     };
     look(&mut browser);
-    let crash = json!({"action": "navigate", "url": "chrome://crash"});
+    let crash = json!({"action": "navigate", "url": "chrome://kill"});
     act(&mut browser, &crash).unwrap_err();
     let seen = look(&mut browser);
     assert!(!seen.alive && seen.error.is_some());

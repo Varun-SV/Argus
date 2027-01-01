@@ -33,7 +33,7 @@ pub(super) const WIDTH: i64 = 1280;
 pub(super) const HEIGHT: i64 = 720;
 
 /// What a browser doesn't need for a test, and what would ask the person something.
-const ARGUMENTS: [&str; 20] = [
+const ARGUMENTS: [&str; 21] = [
     "--headless=new",
     "--remote-debugging-pipe",
     "--no-startup-window",
@@ -49,13 +49,23 @@ const ARGUMENTS: [&str; 20] = [
     "--disable-sync",
     "--deny-permission-prompts",
     "--hide-scrollbars",
+    // A test sees the same pages on every computer, as in the Python version.
+    "--lang=en-US",
     "--metrics-recording-only",
     "--mute-audio",
     "--password-store=basic",
     "--use-mock-keychain",
     "--disable-features=Translate,MediaRouter,OptimizationHints,NetworkTimeServiceQuerying,\
-     AimServerEligibilityEnabled",
+     AutofillServerCommunication,AimEnabled,AimServerEligibilityEnabled",
 ];
+
+/// Without these, the browser would fetch a dictionary, and offer to keep passwords.
+const SETTINGS: &str = r#"{
+    "browser": {"enable_spellchecking": false},
+    "spellcheck": {"blocked_dictionaries": ["en-US"]},
+    "credentials_enable_service": false,
+    "profile": {"password_manager_enabled": false}
+}"#;
 
 const PAGE: &str = include_str!("page.js");
 
@@ -89,6 +99,10 @@ impl Session {
         let profile = tempfile::Builder::new().prefix("argus-browser-").tempdir();
         let profile =
             profile.map_err(|error| format!("it gets no folder for its files: {error}"))?;
+        let settings = profile.path().join("Default");
+        let settings = fs::create_dir(&settings)
+            .and_then(|()| fs::write(settings.join("Preferences"), SETTINGS));
+        settings.map_err(|error| format!("its settings can't be written: {error}"))?;
         let mut command = Command::new(program);
         command.args(ARGUMENTS);
         command.arg(format!("--window-size={WIDTH},{HEIGHT}"));
@@ -99,6 +113,8 @@ impl Session {
         folder.push(profile.path());
         command.arg(folder);
         command.current_dir(profile.path());
+        // Chrome on Linux takes its language from here.
+        command.env("LANGUAGE", "en_US");
         command.stdin(Stdio::null()).stdout(Stdio::null());
         command.stderr(Stdio::piped());
         let pipes = |reads, writes| format!("--remote-debugging-io-pipes={reads},{writes}").into();
