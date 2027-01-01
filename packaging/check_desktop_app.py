@@ -4,6 +4,9 @@ Everything runs in a temporary user folder. The first start opens "My workspace"
 the sample test, verifies its evidence and closes the window. The second start reaches
 the same user folder through a junction, as on a computer whose user folder was moved
 to another drive, and has to find the same workspace and result again.
+
+Made for a build machine: it needs administrator rights, because WebView2 takes the
+address for tests from an elevated process only out of the machine's registry.
 """
 
 from __future__ import annotations
@@ -14,22 +17,37 @@ import socket
 import subprocess
 import sys
 import time
+import winreg
+from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, sync_playwright
 
 START_S = 120  # the first start of a new build is scanned by the virus checker
 STEP_MS = 60_000
 CLOSE_S = 60
 WM_CLOSE = 0x0010
+WEBVIEW_ARGUMENTS = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
 
 
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+@contextmanager
+def _reachable_window(executable: Path, port: int):
+    """Let this check reach the window of ``executable``; take the setting back afterwards."""
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, WEBVIEW_ARGUMENTS, 0, winreg.KEY_ALL_ACCESS) as key:
+        winreg.SetValueEx(key, executable.name, 0, winreg.REG_SZ, f"--remote-debugging-port={port}")
+        try:
+            yield
+        finally:
+            winreg.DeleteValue(key, executable.name)
 
 
 def _windows(pid: int) -> list[int]:
@@ -65,8 +83,8 @@ def _connect(playwright, port: int, app: subprocess.Popen):
     def ready():
         try:
             return playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
-        except Exception:
-            return None
+        except PlaywrightError:
+            return None  # nothing answers there yet
 
     return _until("its window can be reached", ready, app, START_S)
 
@@ -101,27 +119,28 @@ def _session(executable: Path, folder: Path, home: Path, use) -> None:
     env = {**os.environ,
            "USERPROFILE": str(home), "HOME": str(home),
            "APPDATA": str(home / "AppData" / "Roaming"),
-           "LOCALAPPDATA": str(home / "AppData" / "Local"),
-           "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port}"}
+           "LOCALAPPDATA": str(home / "AppData" / "Local")}
     for name in ("ARGUS_GUI_STATE_DIR", "PYTHONPATH", "PYTHONHOME"):
         env.pop(name, None)
-    app = subprocess.Popen([executable], cwd=folder, env=env)
-    try:
-        with sync_playwright() as playwright:
-            browser = _connect(playwright, port, app)
-            start = _page(browser, app, "Start testing")
-            start.get_by_role("button", name="My workspace").click()
-            workspace = _page(browser, app, "How can I help?")
-            workspace.set_default_timeout(STEP_MS)
-            errors: list[str] = []
-            workspace.on("pageerror", lambda error: errors.append(str(error)))
-            use(workspace)
-            if errors:
-                raise RuntimeError(f"the window reported script errors: {errors}")
-        _close(app)
-    finally:
-        if app.poll() is None:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(app.pid)], capture_output=True)
+    with _reachable_window(executable, port):
+        app = subprocess.Popen([executable], cwd=folder, env=env)
+        try:
+            with sync_playwright() as playwright:
+                browser = _connect(playwright, port, app)
+                start = _page(browser, app, "Start testing")
+                start.get_by_role("button", name="My workspace").click()
+                workspace = _page(browser, app, "How can I help?")
+                workspace.set_default_timeout(STEP_MS)
+                errors: list[str] = []
+                workspace.on("pageerror", lambda error: errors.append(str(error)))
+                use(workspace)
+                if errors:
+                    raise RuntimeError(f"the window reported script errors: {errors}")
+            _close(app)
+        finally:
+            if app.poll() is None:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(app.pid)],
+                               capture_output=True, check=False)
 
 
 def _first_use(page: Page) -> None:

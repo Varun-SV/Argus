@@ -15,7 +15,6 @@ jobs:
       matrix:
         include:
           - {label: x64, runner: windows-2025, arch: x64}
-          - {label: arm64, runner: windows-11-arm, arch: arm64}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
@@ -36,14 +35,4 @@ jobs:
           Get-ChildItem got | Format-Table Name, Length
           Expand-Archive (Get-ChildItem got -Filter *portable.zip).FullName app
           Get-ChildItem app | Format-Table Name, Length
-          foreach ($hive in 'HKLM:', 'HKCU:') {
-            $key = "$hive\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
-            New-Item -Force $key | Out-Null
-            New-ItemProperty -Force $key -Name 'Argus.exe' -Value '--remote-debugging-port=9333' | Out-Null
-          }
-          python packaging/try_diag.py app/Argus/Argus.exe
-          gh release download v0.1.12 --repo ${{ github.repository }} --pattern '*windows-${{ matrix.label }}-portable.zip' --dir old
-          Expand-Archive (Get-ChildItem old -Filter *portable.zip).FullName oldapp
-          python packaging/try_diag.py oldapp/Argus/Argus.exe
-        env:
-          GH_TOKEN: ${{ github.token }}
+          python packaging/check_desktop_app.py app/Argus/Argus.exe
