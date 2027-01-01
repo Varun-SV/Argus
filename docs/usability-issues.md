@@ -71,10 +71,11 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 | ARG-30 | P2 | `argus providers` says "this model cannot do any vision-related testing" when the check for pictures could not be made, for example after a time limit. | An OpenAI-compatible provider now answers "could not be verified"; the command reads that as "no" (`providers` in `argus/cli.py`). The desktop app shows "Unverified". | Three answers in both places: yes, no, not known (CFG-04). |
 | ARG-31 | P1 | When the home folder is reached through a link or junction, saved keys and Capsule tokens can no longer be read and the desktop app cannot open a project. | Reproduced on Linux with `XDG_DATA_HOME` and `ARGUS_GUI_STATE_DIR` below a link: the same key that 0.1.12 reads is refused with "must not be a symlink or reparse point". The check looks at every folder above, not only at Argus's own (`argus/_path_safety.py`). Not tried on Windows, where a user folder moved to another drive with a junction would be the same case. | Accept the user's data folder as the system gives it, and refuse links only below it. |
 | ARG-32 | P1 | In a browser test, `text_visible` does not find text in an ordinary paragraph or table, so a correct page fails. | `argus/adapters/browser_adapter.py` lists only links, buttons, form fields, headings of the first three levels and labelled elements, 80 characters of each and 150 in all; the check looks only there. Found in the review of the older pull requests. | The check reads all text that the page shows, and nothing that it hides. |
+| ARG-33 | P1, **can give a false pass** | In a browser test, `text_visible` also passes on text that the page hides, when it belongs to a listed element: a link, a button, a heading of the first three levels, or an element with a label or a role. Example: an alert that says "Payment failed" and is not displayed. | `observe` in `argus/adapters/browser_adapter.py` takes the name of each such element without asking whether it is shown, and the check searches those names. For an element that is not displayed, a browser hands out its whole text. By reading; version 0.1.12 does the same. Found in the review of PR #58. | A name counts only for an element that the page shows. `element_exists` keeps its own meaning. |
 
 ### State of the items on 2027-01-01
 
-"On `main`" means `fb0cbfe`, and for ARG-19 to ARG-28 the merge of PR #57. The newest published version is 0.1.12; it contains everything merged on December 31 but not the desktop app of December 25.
+"On `main`" means `fb0cbfe`, and for ARG-19 to ARG-29 and ARG-32 the pull request named in the row. The newest published version is 0.1.12; it contains everything merged on December 31 but not the desktop app of December 25.
 
 | Item | State |
 |---|---|
@@ -102,7 +103,8 @@ Found while reading the desktop app of December 25, 2026 (PR #52) as it stands o
 | ARG-29 | Fixed on `main`, not published ([PR #59](https://github.com/Varun-SV/Argus/pull/59)) |
 | ARG-30 | Open |
 | ARG-31 | Fixed on `main` after `fb0cbfe`, not published: links on the way to the user's own folders are accepted, links below them are refused ([PTH-02](desktop-app-rules.md#8-folders-that-lead-elsewhere)). Tested with junctions on Windows and links on Linux and macOS |
-| ARG-32 | The operator decided on 2027-01-01 to fix it in the Python version as a critical fix ([PR #58](https://github.com/Varun-SV/Argus/pull/58)) |
+| ARG-32 | Fixed on `main`, not published ([PR #58](https://github.com/Varun-SV/Argus/pull/58)). The check reads the page in the order of its layout, also in web components, and leaves out text that is hidden, transparent, cut off or out of reach. Not read, on purpose: text inside frames, text that only a stylesheet adds, text in pictures, and what is typed into a field. The names of hidden elements still count (ARG-33) |
+| ARG-33 | Open. It meets the rule for critical fixes, because it can give a false pass. Whether the Python version gets the repair is the operator's decision |
 
 ## Reproduction status and follow-up
 
