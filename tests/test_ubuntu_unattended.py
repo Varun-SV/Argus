@@ -198,6 +198,7 @@ def test_libvirt_builder_uses_verified_source_and_private_seed(
     assert result.manifest.evidence_run_id is not None
     assert domain_xml and "<kernel>" in domain_xml[0] and "<initrd>" in domain_xml[0]
     assert "<cmdline>autoinstall</cmdline>" in domain_xml[0]
+    assert "<features><acpi />" in domain_xml[0], "the installer ends by powering the machine off"
     assert "seed.iso" in domain_xml[0]
     assert "argus-build-payload.iso" in domain_xml[0]
     assert user_data_seen
