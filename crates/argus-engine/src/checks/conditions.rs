@@ -66,7 +66,8 @@ impl Text<'_> {
                 let found = pattern.find_at(&whole, before.len())?;
                 let (start, end) = (found.start() - before.len(), found.end() - before.len());
                 let end = end.min(self.text.len());
-                // It may go on into what is missing, but must not need it.
+                // It may go on into what is missing, but must neither begin there nor need it.
+                self.text.get(start..)?;
                 let own = pattern.find_at(self.text, start)?.range();
                 if own != (start..end) {
                     return None;

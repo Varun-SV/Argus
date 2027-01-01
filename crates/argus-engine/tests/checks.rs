@@ -275,6 +275,16 @@ fn a_cut_text_has_no_edge() {
         ("cli", output(), "stderr_matches: '^$'", "pass"),
         ("browser", shown(), "text_matches: 'brea$'", "error"),
         ("browser", shown(), r"text_matches: 'brea\b'", "error"),
+        // This one could be found behind the end.
+        (
+            "browser",
+            Observation {
+                is_cut: true,
+                ..page("1a")
+            },
+            r"text_matches: 'a(?-u:\B)|a\b$|(?-u:\B)\b$'",
+            "error",
+        ),
         ("browser", shown(), "text_matches: '(?m)^brea$'", "error"),
         ("browser", shown(), "text_matches: 'brea'", "pass"),
         ("browser", shown(), r"text_matches: 'bre\w+'", "pass"),
