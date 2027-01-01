@@ -23,7 +23,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from argus.capsule.base import CapsuleSettings
-from argus.capsule.hyperv import _ps_quote
+from argus.capsule.hyperv import _ps_quote, powershell_environment
+from argus.capsule.hyperv_isolated import IsolatedHyperVProvider
 from argus.capsule.permissions import ensure_private_directory
 from argus.provisioning.baseline import validate_secure_capsule_baseline
 from argus.provisioning.build import (
@@ -67,10 +68,10 @@ def _require_default_guest_port(settings: CapsuleSettings | None) -> None:
         raise ProvisioningError("provisioned guest runtime requires guest_port=8765")
 
 
-def _command(argv: Sequence[str], timeout: float) -> str:
+def _command(argv: Sequence[str], timeout: float, env: dict[str, str] | None = None) -> str:
     try:
         completed = subprocess.run(
-            list(argv), text=True, capture_output=True, timeout=timeout, check=False
+            list(argv), text=True, capture_output=True, timeout=timeout, check=False, env=env
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ProvisioningError("provisioning hypervisor command failed or timed out") from exc
@@ -122,7 +123,7 @@ class HyperVProvisioner(EnvironmentProvisioner):
         return _command([
             self._powershell, "-NoProfile", "-NonInteractive", "-Command",
             "$ErrorActionPreference='Stop'; " + script,
-        ], timeout)
+        ], timeout, powershell_environment())
 
     def install_candidate(self, definition: EnvironmentDefinition, parent: Path, *,
                           terms_accepted: bool) -> Path:
@@ -362,6 +363,16 @@ class HyperVProvisioner(EnvironmentProvisioner):
             raise ProvisioningError("baseline test hook requires an injected hypervisor runner")
         if self._baseline_validator is None and self._baseline_settings is None:
             raise ProvisioningError("secure Capsule baseline settings are required")
+        if (
+            self._baseline_validator is None
+            and not IsolatedHyperVProvider.provider_capabilities.protected_bootstrap_media
+        ):
+            # The finished image has to start once as a Capsule, which this provider refuses.
+            # Say so now rather than after an hour of installing Windows.
+            raise ProvisioningError(
+                "Windows images cannot be published yet: starting one needs a protected way to "
+                "hand the guest its credentials, and that is not verified. Nothing was installed."
+            )
 
         def validate(image: Path) -> None:
             if self._baseline_validator is not None:

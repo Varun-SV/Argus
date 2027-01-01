@@ -10,6 +10,7 @@ import pytest
 
 from argus.capsule.base import (
     CapsuleCleanupError,
+    CapsuleError,
     CapsuleHandle,
     CapsuleProvider,
     CapsuleProviderCapabilities,
@@ -338,6 +339,59 @@ def test_failed_media_rendering_destroys_secrets_and_abandons_generation(tmp_pat
     assert not list((env.settings.resolved_control_root / "bootstrap-media").iterdir())
     assert not calls[0].exists()
     env.close()
+
+
+def test_interrupted_startup_is_cleaned_up_and_not_retried(tmp_path, monkeypatch):
+    env, provider = _environment(tmp_path)
+
+    def interrupted(handle, request):
+        provider.starts.append(request)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(provider, "start_existing", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        env.prepare()
+    assert [request.control_generation for request in provider.starts] == [1]
+    assert provider.destroyed == 1
+    assert not provider.attached[0].exists()
+    assert not list((env.settings.resolved_control_root / "bootstrap-attempts").iterdir())
+    record = CapsuleControlRegistry(env.settings.resolved_control_root).load(env._capsule_id)
+    assert record.lifecycle_state == CapsuleLifecycleState.DESTROYED.value
+
+
+@pytest.mark.parametrize("error, reported", [
+    (CapsuleError("guest got no address within 120 seconds"), "guest got no address within 120 seconds"),
+    (OSError("/private/path and other host detail"), "(OSError)"),
+])
+def test_failed_startup_reports_a_safe_cause(tmp_path, monkeypatch, error, reported):
+    env, provider = _environment(tmp_path)
+
+    def fail(handle, request):
+        raise error
+
+    monkeypatch.setattr(provider, "start_existing", fail)
+    with pytest.raises(ExecutionEnvironmentError) as raised:
+        env.prepare()
+    assert reported in str(raised.value)
+    assert "/private/path" not in str(raised.value)
+
+
+def test_uncertain_cleanup_names_the_cause_and_what_was_kept(tmp_path, monkeypatch):
+    env, provider = _environment(tmp_path)
+
+    def fail_start(handle, request):
+        raise CapsuleError("guest got no address")
+
+    def fail_destroy(handle):
+        raise CapsuleError("virtual switch is busy")
+
+    monkeypatch.setattr(provider, "start_existing", fail_start)
+    monkeypatch.setattr(provider, "destroy", fail_destroy)
+    with pytest.raises(ExecutionEnvironmentError) as raised:
+        env.prepare()
+    message = str(raised.value)
+    for part in ("guest got no address", "virtual switch is busy", "Argus-stable", str(provider.root)):
+        assert part in message
 
 
 def test_start_reply_failure_stops_the_same_capsule_before_retry(tmp_path, monkeypatch):

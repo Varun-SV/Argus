@@ -159,3 +159,16 @@ def test_failure_capsule_contract_contains_no_restart_secret_or_recovery_path(tm
     assert "token" not in serialized
     assert "credential" not in serialized
     assert "recovery" not in serialized
+
+
+def test_kept_failure_storage_can_be_removed(tmp_path):
+    from argus.capsule.hyperv import _remove_tree
+
+    root = tmp_path / "capsule"
+    root.mkdir()
+    FailureCapsule(
+        "failure", "session", "hyperv", "Argus-test", str(root), "assertion",
+        "2026-10-04T00:00:00Z", "Off",
+    ).persist(root / "failure-capsule.json")
+    _remove_tree(root)
+    assert not root.exists()

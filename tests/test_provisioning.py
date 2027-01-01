@@ -1218,6 +1218,26 @@ def test_hyperv_allocation_failure_verifies_cleanup_ownership(
     assert any("Remove-VM" in script for script in commands) == (ownership in {"partial", "remains"})
 
 
+def test_windows_image_is_refused_before_anything_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The image could only fail its first start, after an hour of installing Windows."""
+    monkeypatch.setattr(platform, "system", lambda: "Windows")
+    definition = _unattended_runtime_definition(tmp_path, "hyperv")
+    commands = []
+    provider = HyperVProvisioner(
+        switch_name="Argus-Internal", runner=lambda script, timeout: commands.append(script),
+        baseline_settings=CapsuleSettings(provider="hyperv", guest_transport="https"),
+    )
+    plan = build_provisioning_plan(
+        definition, provider.capabilities(), output_format="vhdx", cache_root=tmp_path / "cache",
+    )
+    with pytest.raises(ProvisioningError, match="Nothing was installed"):
+        provider.provision(definition, plan)
+    assert commands == []
+    assert not plan.cache_dir.exists()
+
+
 def test_hyperv_collision_lookup_errors_prevent_allocation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
