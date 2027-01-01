@@ -6,14 +6,8 @@ import ipaddress
 from dataclasses import replace
 from pathlib import Path
 
-from argus.capsule.base import (
-    CapsuleCleanupError,
-    CapsuleError,
-    CapsuleHandle,
-    CapsuleRequest,
-    describe_error,
-    raise_cleanup_failure,
-)
+from argus.capsule.base import CapsuleCleanupError, CapsuleError, CapsuleHandle, CapsuleRequest
+from argus.capsule.cleanup import describe_error, raise_cleanup_failure
 from argus.capsule.hyperv import HOST_SWITCH_IPV4_FUNCTION, HyperVProvider, _ps_quote
 from argus.capsule.provider_identity import (
     mutable_disk_identity,

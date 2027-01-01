@@ -14,9 +14,8 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from argus.capsule.base import (
-    CapsuleCleanupError, CapsuleError, CapsuleRequest, CapsuleSettings, raise_cleanup_failure,
-)
+from argus.capsule.base import CapsuleCleanupError, CapsuleError, CapsuleRequest, CapsuleSettings
+from argus.capsule.cleanup import raise_cleanup_failure
 from argus.capsule.control import new_capsule_id
 from argus.capsule.hyperv_isolated import IsolatedHyperVProvider
 from argus.capsule.libvirt import LibvirtProvider

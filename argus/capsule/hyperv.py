@@ -19,9 +19,8 @@ from argus.capsule.base import (
     CapsuleProvider,
     CapsuleRequest,
     FailureCapsule,
-    describe_error,
-    raise_cleanup_failure,
 )
+from argus.capsule.cleanup import describe_error, raise_cleanup_failure
 
 
 def _remove_tree(root: Path, attempts: int = 5, delay: float = 0.1) -> None:

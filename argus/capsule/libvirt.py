@@ -43,9 +43,8 @@ from argus.capsule.base import (
     CapsuleRequest,
     CapsuleSettings,
     FailureCapsule,
-    describe_error,
-    raise_cleanup_failure,
 )
+from argus.capsule.cleanup import describe_error, raise_cleanup_failure
 from argus.capsule.files import validate_session_id
 from argus.capsule.provider_identity import (
     mutable_disk_identity,
