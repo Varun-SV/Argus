@@ -178,6 +178,43 @@ pub(crate) fn short_digest(path: &str) -> String {
     start.map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// A folder in a project, created where it is missing. A link in place of one of the `names`
+/// would send files out of the project.
+pub(crate) fn own_folder(project_dir: &Path, names: &[&str]) -> io::Result<PathBuf> {
+    let mut folder = fs::canonicalize(project_dir).and_then(|_| resolve(project_dir))?;
+    for name in names {
+        folder.push(name);
+        refuse_link(&folder)?;
+        match fs::create_dir(&folder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        refuse_link(&folder)?;
+        if !folder.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotADirectory,
+                format!("{} is not a folder", folder.display()),
+            ));
+        }
+    }
+    Ok(folder)
+}
+
+/// # Errors
+/// There is a link, or it can't be looked at.
+pub(crate) fn refuse_link(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(found) if is_link(&found) => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} cannot be a link to somewhere else", path.display()),
+        )),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Windows answers with `\\?\C:\...`, which other programs and Python do not use.
 fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     if !cfg!(windows) {
