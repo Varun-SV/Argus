@@ -455,6 +455,17 @@ fn a_page_with_too_much_says_so() {
     let mut names: Vec<_> = names.collect();
     names.sort_unstable();
     assert_eq!(names, [[0; 3].as_slice(), &[879_999; 5]].concat());
+    // One that is only read in part has no name either.
+    let text = "<button title=Whole><span>Prefix</span><span>Suffix</span></button>";
+    let part = format!("<p>{}</p>{text}", "x".repeat(999_995));
+    let part = site.page("/part", &part);
+    act(&mut browser, &json!({"action": "navigate", "url": part})).unwrap();
+    let seen = look(&mut browser);
+    let [button] = seen.elements.as_slice() else {
+        panic!("{:#?}", seen.elements);
+    };
+    assert!(seen.is_cut);
+    assert_eq!((button.name.as_str(), button.hint.as_str()), ("", "Whole"));
 }
 
 /// A check for what isn't there must see all of a name, and all that a field holds.
