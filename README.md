@@ -52,7 +52,7 @@ ExecutionEnvironment
 
 Use a **Capsule** for production, destructive, exploratory, or otherwise high-risk testing. Capsules execute inside disposable virtual machines and preserve the isolation boundary between Argus-driven input and the operator's desktop.
 
-> **Current state (2027-01-01):** up to version 0.1.12 no Capsule can start, on Windows or on Linux. The repairs are on `main` and come with the next release. They pass on real Hyper-V and KVM hosts with Linux guests ([native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml)). Not tried yet: a Windows guest, and Windows 10 or 11 as the host. See the [issue register](docs/usability-issues.md#state-of-the-items-on-2027-01-01).
+> **Current state (2027-01-01):** up to version 0.1.12 no Capsule can start, on Windows or on Linux. Version 0.1.14 has the repairs. They pass on real Hyper-V and KVM hosts with Linux guests ([native checks](https://github.com/Varun-SV/Argus/actions/workflows/capsule-native.yml)). Not tried yet: a Windows guest, and Windows 10 or 11 as the host. See the [issue register](docs/usability-issues.md#state-of-the-items-on-2027-01-01).
 
 Capsule providers in the code:
 
@@ -111,9 +111,9 @@ Each production release publishes native desktop packages from the same tagged s
 
 [**Download the latest packaged release →**](https://github.com/Varun-SV/Argus/releases/latest)
 
-> **Windows on ARM:** the desktop app in the ARM64 packages does not open up to version 0.1.12 ([ARG-34](docs/usability-issues.md#added-on-2027-01-01)). The command line in them works.
+> **Windows on ARM:** the desktop app in the ARM64 packages does not open, in version 0.1.14 either ([ARG-34](docs/usability-issues.md#added-on-2027-01-01)). The command line in them works.
 
-> **Portable ZIP for Windows, up to version 0.1.12:** after a normal download the app shows only an error ([ARG-35](docs/usability-issues.md#added-on-2027-01-01)). Use the setup EXE or the MSI, or open the properties of the ZIP and tick **Unblock** before you unpack it. This is repaired on `main`.
+> **Portable ZIP for Windows, up to version 0.1.12:** after a normal download the app shows only an error ([ARG-35](docs/usability-issues.md#added-on-2027-01-01)). Use the setup EXE or the MSI, or open the properties of the ZIP and tick **Unblock** before you unpack it. This is repaired in version 0.1.14.
 
 > **Signing status:** Windows packages are not yet Authenticode-signed. The macOS app is ad-hoc signed but is not Apple Developer ID signed or notarized because the project does not currently have those signing credentials. Release workflows still publish SHA-256 checksums and GitHub build-provenance attestations.
 
