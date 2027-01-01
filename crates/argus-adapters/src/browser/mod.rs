@@ -224,6 +224,7 @@ impl Browser {
 
     fn press(&mut self, events: impl IntoIterator<Item = Value>) -> Result<(), AdapterError> {
         let session = self.session()?;
+        session.be_drawn()?;
         for event in events {
             session.tell("Input.dispatchKeyEvent", event)?;
         }
@@ -459,7 +460,9 @@ impl Adapter for Browser {
                         self.press(events)?;
                     } else {
                         let text = json!({"text": ch.to_string()});
-                        self.session()?.tell("Input.insertText", text)?;
+                        let session = self.session()?;
+                        session.be_drawn()?;
+                        session.tell("Input.insertText", text)?;
                     }
                 }
                 Ok(format!("typed {}", repr_str(text)))

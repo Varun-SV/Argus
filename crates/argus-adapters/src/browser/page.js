@@ -9,6 +9,15 @@
 //
 // Beyond that it lists the elements that can be used. Only what the page shows is in the list.
 ({
+    // A page is drawn for the first time a moment after it has loaded. Only then does a field
+    // with ``autofocus`` get the keyboard. A page that is never drawn isn't waited for.
+    drawn() {
+        return new Promise((done) => {
+            requestAnimationFrame(() => setTimeout(done));
+            setTimeout(done, 2000);
+        });
+    },
+
     look(limit, most) {
         let text = '';
         const nodes = [];     // what can be used or finds the way
