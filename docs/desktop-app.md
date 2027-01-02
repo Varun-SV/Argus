@@ -1,6 +1,6 @@
 # Desktop app
 
-This guide describes the app on `main`. The newest published version, 0.1.12, still has the older app. What must stay true when the app changes is in [Desktop app: rules](desktop-app-rules.md).
+This guide describes the app on `main`. Version 0.1.14 is the first published version with this app; 0.1.12 and older have the earlier one. What must stay true when the app changes is in [Desktop app: rules](desktop-app-rules.md).
 
 The desktop app uses the same runner, adapters, execution environments, knowledge store, and ATES authority as the CLI. Use **Tests** to build and run checks, **Roam** to explore a target, and **Run history** to review results and verify evidence. Chat and the live view show progress during execution.
 
@@ -154,7 +154,7 @@ The effective project and session environment accepts `local` or `capsule`. To f
 
 Capsule sessions accept only `auto`, `hyperv`, or `libvirt` as the effective provider. Invalid selections are rejected before jobs start; choose a valid session provider or correct the project/environment setting. Local execution remains usable when an unused Capsule provider setting is invalid.
 
-> **Versions up to 0.1.12** cannot start a Capsule. The repairs are on `main`. They are tested with Linux guests only, so **Test guest boot** with a Windows guest is a first try ([issue register](usability-issues.md#state-of-the-items-on-2027-01-01)).
+> **Versions up to 0.1.12** cannot start a Capsule. Version 0.1.14 has the repairs. They are tested with Linux guests only, so **Test guest boot** with a Windows guest is a first try ([issue register](usability-issues.md#state-of-the-items-on-2027-01-01)).
 
 Open **Settings → Capsules → Readiness** or ask “Check Hyper-V”. The read-only check lists what needs attention. Expand the passed checks to see what Argus could verify. If a Capsule run is blocked, choose **Capsule setup** in chat.
 
